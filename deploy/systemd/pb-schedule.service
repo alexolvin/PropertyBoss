@@ -1,0 +1,8 @@
+[Unit]
+Description=PropertyBoss Scanner Schedule Run
+
+[Service]
+Type=oneshot
+WorkingDirectory=REDACTED_PATH/myhub/PropertyBoss
+ExecStart=REDACTED_PATH/myhub/PropertyBoss/bin/pb schedule run
+Environment="PATH=REDACTED_PATH/.local/go/bin:/usr/local/bin:/usr/bin:/bin"

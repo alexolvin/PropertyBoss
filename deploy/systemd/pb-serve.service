@@ -1,0 +1,14 @@
+[Unit]
+Description=PropertyBoss API and Dashboard Server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=REDACTED_PATH/myhub/PropertyBoss
+ExecStart=REDACTED_PATH/myhub/PropertyBoss/bin/pb serve
+Restart=always
+RestartSec=10
+Environment="PATH=REDACTED_PATH/.local/go/bin:/usr/local/bin:/usr/bin:/bin"
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=PropertyBoss Restore Verification Test
+
+[Service]
+Type=oneshot
+WorkingDirectory=REDACTED_PATH/myhub/PropertyBoss
+ExecStart=REDACTED_PATH/myhub/PropertyBoss/bin/pb backup verify
+Environment="PATH=REDACTED_PATH/.local/go/bin:/usr/local/bin:/usr/bin:/bin"
