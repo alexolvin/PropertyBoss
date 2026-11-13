@@ -1,0 +1,118 @@
+package lovec_realit
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+const probeRunID = "20260911T035617Z"
+
+func loadFixture(t *testing.T, filename, expectedSHA string) string {
+	t.Helper()
+	candidates := []string{
+		filepath.Join("../../../artifacts/probes/lovec-realit.cz", probeRunID, "bodies", filename),
+		filepath.Join("testdata", filename),
+	}
+	var path string
+	for _, c := range candidates {
+		if _, err := os.Stat(c); err == nil {
+			path = c
+			break
+		}
+	}
+	if path == "" {
+		t.Fatalf("фикстура %s не найдена", filename)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("чтение %s: %v", path, err)
+	}
+	sum := sha256.Sum256(b)
+	actualSHA := hex.EncodeToString(sum[:])
+	if expectedSHA != "" && actualSHA != expectedSHA {
+		t.Fatalf("sha256 mismatch для %s: ждали %s, получили %s", filename, expectedSHA, actualSHA)
+	}
+	return string(b)
+}
+
+func TestG2_1_ParseListingPage(t *testing.T) {
+	const expectedSHA = "976de6d65a9ee52bf61ba522b671670062da918725afbdcd1af180d8a205e4e8"
+	html := loadFixture(t, "04-listing.html", expectedSHA)
+
+	data, err := ParseListingPage(html)
+	if err != nil {
+		t.Fatalf("ParseListingPage: %v", err)
+	}
+
+	if data.Total != 2493 {
+		t.Errorf("Total = %d, ждали 2493", data.Total)
+	}
+	if len(data.Items) != 20 {
+		t.Fatalf("len(Items) = %d, ждали 20", len(data.Items))
+	}
+
+	it0 := data.Items[0]
+	if it0.ExternalID != "112890" {
+		t.Errorf("it0.ExternalID = %s, ждали 112890", it0.ExternalID)
+	}
+	if it0.URL != "https://lovec-realit.cz/inzerat/112890" {
+		t.Errorf("it0.URL = %s", it0.URL)
+	}
+	if it0.PriceMinor == nil || *it0.PriceMinor != 22500000 {
+		t.Errorf("it0.PriceMinor = %v, ждали 22500000", it0.PriceMinor)
+	}
+	if it0.Currency == nil || *it0.Currency != "CZK" {
+		t.Errorf("it0.Currency = %v, ждали CZK", it0.Currency)
+	}
+	if it0.PropertyType == nil || *it0.PropertyType != "flat" {
+		t.Errorf("it0.PropertyType = %v, ждали flat", it0.PropertyType)
+	}
+	if it0.AreaSqM == nil || *it0.AreaSqM != "79.00" {
+		t.Errorf("it0.AreaSqM = %v, ждали 79.00", it0.AreaSqM)
+	}
+	if it0.Rooms == nil || *it0.Rooms != 3 {
+		t.Errorf("it0.Rooms = %v, ждали 3 (subCategory=6 -> 3+1)", it0.Rooms)
+	}
+	if it0.Lat == nil || it0.Lng == nil || *it0.Lat != 42.531095 || *it0.Lng != 14.141641 {
+		t.Errorf("it0 coords = %v, %v", it0.Lat, it0.Lng)
+	}
+	if it0.Attributes["seller_type"] != "agency" {
+		t.Errorf("it0.Attributes[seller_type] = %v, ждали agency", it0.Attributes["seller_type"])
+	}
+}
+
+func TestG2_1_ParseDetail(t *testing.T) {
+	const expectedSHA = "a4073f939cb8f469726670b2b0c659ea4d5e416a6a64fb127d00e29614cfda40"
+	html := loadFixture(t, "07-detail.html", expectedSHA)
+
+	det, err := ParseDetail(html)
+	if err != nil {
+		t.Fatalf("ParseDetail: %v", err)
+	}
+
+	if det.ExternalID != "112890" {
+		t.Errorf("ExternalID = %s, ждали 112890", det.ExternalID)
+	}
+	if det.URL != "https://lovec-realit.cz/inzerat/112890/via-figlie-della-sapienzasilville-prodej-bytu-31" {
+		t.Errorf("URL = %s", det.URL)
+	}
+	if det.PriceMinor == nil || *det.PriceMinor != 22500000 {
+		t.Errorf("PriceMinor = %v, ждали 22500000", det.PriceMinor)
+	}
+	if det.AreaSqM == nil || *det.AreaSqM != "79.00" {
+		t.Errorf("AreaSqM = %v, ждали 79.00", det.AreaSqM)
+	}
+	if det.Rooms == nil || *det.Rooms != 3 {
+		t.Errorf("Rooms = %v, ждали 3", det.Rooms)
+	}
+	if det.PropertyType == nil || *det.PropertyType != "flat" {
+		t.Errorf("PropertyType = %v, ждали flat", det.PropertyType)
+	}
+	if det.Attributes["seller_type"] != "agency" {
+		t.Errorf("seller_type = %v, ждали agency", det.Attributes["seller_type"])
+	}
+}

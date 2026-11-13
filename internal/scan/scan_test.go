@@ -579,3 +579,144 @@ func TestDedupeDifferentDealTypeNotMerged(t *testing.T) {
 		t.Fatalf("ЛОЖНОЕ СЛИЯНИЕ: аренда (deal_type=rent) слита с продажей (deal_type=sale) в объект %d", saleObjID)
 	}
 }
+
+func TestDedupeR25_Order1_Order2(t *testing.T) {
+	pool := openTestPool(t)
+	ctx := t.Context()
+	t.Cleanup(func() { sweepTestFixtures(t, context.Background(), pool) })
+	sweepTestFixtures(t, ctx, pool)
+	cfgSaleID, _ := seedTestFixtures(t, ctx, pool)
+
+	runner := NewRunner(pool, map[string]config.DedupeParams{
+		"CZ": {RadiusM: 50, AreaTolerancePct: 10, AddressSimilarity: 0.9},
+	}, nil)
+
+	cfgSale := SearchConfig{ID: cfgSaleID, SourceID: testSrcID, Country: "CZ", DealType: "sale"}
+	cfgSale2 := SearchConfig{ID: cfgSaleID, SourceID: testSrc2ID, Country: "CZ", DealType: "sale"}
+
+	// 1. Исходное объявление от testSrcID
+	confStreet := "street"
+	list1 := Listing{
+		ExternalID:    "src1-01",
+		URL:           "https://test.invalid/original-url-101",
+		PriceMinor:    ptr(int64(500000000)), // 5 000 000 CZK
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+	}
+	rep1 := runner.Run(ctx, testSrcID, &fakeConn{id: testSrcID, listings: []Listing{list1}}, cfgSale)
+	if rep1.Err != nil || rep1.NewObjects != 1 {
+		t.Fatalf("run 1: %v, new=%d", rep1.Err, rep1.NewObjects)
+	}
+	obj1ID := objectIDByLink(t, ctx, pool, testSrcID, "src1-01")
+
+	// 2. Order 1 test: testSrc2ID передаёт source_platform_url = original-url-101
+	// Даже если координаты не street или отсутствуют, совпадение по Order 1 должно слить объект!
+	listOrder1 := Listing{
+		ExternalID:   "src2-order1",
+		URL:          "https://aggregator.invalid/offer-999",
+		PriceMinor:   ptr(int64(500000000)),
+		Currency:     ptr("CZK"),
+		AreaSqM:      ptr("60.00"),
+		Rooms:        ptr(2),
+		PropertyType: ptr("flat"),
+		Attributes: map[string]any{
+			"source_platform_url": "https://test.invalid/original-url-101",
+		},
+	}
+	rep2 := runner.Run(ctx, testSrc2ID, &fakeConn{id: testSrc2ID, listings: []Listing{listOrder1}}, cfgSale2)
+	if rep2.Err != nil || rep2.NewObjects != 0 {
+		t.Fatalf("run Order1: %v, new=%d (ждали 0 newObjects при слиянии по Order 1)", rep2.Err, rep2.NewObjects)
+	}
+	objOrder1ID := objectIDByLink(t, ctx, pool, testSrc2ID, "src2-order1")
+	if obj1ID != objOrder1ID {
+		t.Fatalf("Order 1 merge failed: obj1=%d, objOrder1=%d", obj1ID, objOrder1ID)
+	}
+
+	// Проверим match_method = 'source_url' в object_listings
+	var meth string
+	if err := pool.QueryRow(ctx, `SELECT match_method FROM object_listings WHERE source_id=$1 AND external_id=$2`,
+		testSrc2ID, "src2-order1").Scan(&meth); err != nil {
+		t.Fatalf("query match_method: %v", err)
+	}
+	if meth != "source_url" {
+		t.Errorf("match_method = %s, want 'source_url'", meth)
+	}
+
+	// 3. Order 2 test: другой объект с теми же критериями
+	// Дистанция ~12 м, street level у обоих, rooms=2, area 61.00 (|Δ|=1 <= 2), price 5.1M (|Δ|=2% <= 3%)
+	listOrder2Match := Listing{
+		ExternalID:    "src2-order2-match",
+		URL:           "https://test2.invalid/order2-match",
+		PriceMinor:    ptr(int64(510000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("61.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08010),
+		Lng:           ptr(14.42010),
+		GeoConfidence: &confStreet,
+	}
+	// Для чистоты проверяем против нового объекта
+	listOrig2 := Listing{
+		ExternalID:    "src1-02",
+		URL:           "https://test.invalid/orig-02",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+	}
+	sweepTestFixtures(t, ctx, pool)
+	cfgSaleID, _ = seedTestFixtures(t, ctx, pool)
+	cfgSale = SearchConfig{ID: cfgSaleID, SourceID: testSrcID, Country: "CZ", DealType: "sale"}
+	cfgSale2 = SearchConfig{ID: cfgSaleID, SourceID: testSrc2ID, Country: "CZ", DealType: "sale"}
+
+	runner.Run(ctx, testSrcID, &fakeConn{id: testSrcID, listings: []Listing{listOrig2}}, cfgSale)
+	obj2ID := objectIDByLink(t, ctx, pool, testSrcID, "src1-02")
+
+	repO2 := runner.Run(ctx, testSrc2ID, &fakeConn{id: testSrc2ID, listings: []Listing{listOrder2Match}}, cfgSale2)
+	if repO2.Err != nil || repO2.NewObjects != 0 {
+		t.Fatalf("run Order2 match: %v, new=%d (ждали слияние по Order 2)", repO2.Err, repO2.NewObjects)
+	}
+	objO2ID := objectIDByLink(t, ctx, pool, testSrc2ID, "src2-order2-match")
+	if obj2ID != objO2ID {
+		t.Fatalf("Order 2 merge failed: obj2=%d, objO2=%d", obj2ID, objO2ID)
+	}
+
+	// 4. Order 2 negative: coarse geo (< street) -> НЕ должно сливаться
+	confTown := "municipality"
+	listCoarse := Listing{
+		ExternalID:    "src2-coarse",
+		URL:           "https://test2.invalid/coarse",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confTown,
+	}
+	sweepTestFixtures(t, ctx, pool)
+	cfgSaleID, _ = seedTestFixtures(t, ctx, pool)
+	cfgSale = SearchConfig{ID: cfgSaleID, SourceID: testSrcID, Country: "CZ", DealType: "sale"}
+	cfgSale2 = SearchConfig{ID: cfgSaleID, SourceID: testSrc2ID, Country: "CZ", DealType: "sale"}
+	runner.Run(ctx, testSrcID, &fakeConn{id: testSrcID, listings: []Listing{listOrig2}}, cfgSale)
+	origID := objectIDByLink(t, ctx, pool, testSrcID, "src1-02")
+	repCoarse := runner.Run(ctx, testSrc2ID, &fakeConn{id: testSrc2ID, listings: []Listing{listCoarse}}, cfgSale2)
+	if repCoarse.Err != nil || repCoarse.NewObjects != 1 {
+		t.Fatalf("coarse should create separate object, new=%d", repCoarse.NewObjects)
+	}
+	coarseID := objectIDByLink(t, ctx, pool, testSrc2ID, "src2-coarse")
+	if origID == coarseID {
+		t.Fatalf("ЛОЖНОЕ СЛИЯНИЕ: объект с geo_confidence=municipality слит по Order 2!")
+	}
+}

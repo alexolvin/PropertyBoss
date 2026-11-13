@@ -1,7 +1,9 @@
 package bezrealitky
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,28 +11,51 @@ import (
 	"time"
 
 	"propertyboss/internal/ratelimit"
-	"propertyboss/internal/robots"
 	"propertyboss/internal/scan"
 )
 
 const SourceID = "bezrealitky"
 
 const (
-	origin    = "https://www.bezrealitky.cz"
-	userAgent = "PropertyBoss/0.3 (real-estate price monitoring)"
+	origin          = "https://www.bezrealitky.cz"
+	graphqlEndpoint = "https://api.bezrealitky.cz/graphql/"
+	userAgent       = "PropertyBoss/0.3 (real-estate price monitoring)"
+	pageSize        = 50
+	regionIDCzech   = "161" // Česká republika
 )
 
-var dealPath = map[string]string{
-	"sale": "prodej",
-	"rent": "pronajem",
+const advertsQuery = `
+query ListAdverts($offerType: [OfferType!], $estateType: [EstateType!], $regionId: ID, $limit: Int!, $offset: Int!) {
+  listAdverts(offerType: $offerType, estateType: $estateType, regionId: $regionId, limit: $limit, offset: $offset) {
+    totalCount
+    list {
+      id
+      uri
+      estateType
+      offerType
+      disposition
+      address(locale: CS)
+      surface
+      price
+      charges
+      currency
+      gps {
+        lat
+        lng
+      }
+      mainImage {
+        url(filter: RECORD_MAIN)
+      }
+      ruianId
+      type
+    }
+  }
 }
-var typePath = map[string]string{
-	"flat":  "byt",
-	"house": "dum",
-	"land":  "pozemek",
-}
+`
 
-func init() { scan.Register(&Connector{http: &http.Client{Timeout: 30 * time.Second}}) }
+func init() {
+	scan.Register(&Connector{http: &http.Client{Timeout: 30 * time.Second}})
+}
 
 type Connector struct {
 	http  *http.Client
@@ -41,102 +66,141 @@ func (c *Connector) SetPageDelay(d time.Duration) { c.delay = d }
 func (c *Connector) SourceID() string             { return SourceID }
 
 func (c *Connector) Scan(ctx context.Context, cfg scan.SearchConfig) ([]scan.Listing, *scan.Issue, error) {
-	deal, ok := dealPath[cfg.DealType]
-	if !ok {
-		return nil, nil, fmt.Errorf("bezrealitky: deal_type %q", cfg.DealType)
-	}
-	if cfg.PropertyType == nil {
-		return nil, nil, fmt.Errorf("bezrealitky: нужен property_type")
-	}
-	cat, ok := typePath[strings.ToLower(*cfg.PropertyType)]
-	if !ok {
-		return nil, nil, fmt.Errorf("bezrealitky: property_type %q не в byt/dum/pozemek", *cfg.PropertyType)
-	}
-	if err := c.checkRobots(ctx, "/vypis/nabidka-"+deal+"/"+cat); err != nil {
+	offerType, err := resolveOfferType(cfg.DealType)
+	if err != nil {
 		return nil, nil, err
 	}
-	base := origin + "/vypis/nabidka-" + deal + "/" + cat
+	estateType, err := resolveEstateType(cfg.PropertyType)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	var all []scan.Listing
 	seen := map[string]bool{}
-	for page := 1; page <= 5000; page++ {
+	total := 0
+
+	for offset := 0; offset <= 20000; offset += pageSize {
 		if err := ctx.Err(); err != nil {
 			return all, &scan.Issue{Kind: scan.FailNetwork, Message: err.Error()}, nil
 		}
-		u := base
-		if page > 1 {
-			u = fmt.Sprintf("%s?page=%d", base, page)
+
+		if c.delay > 0 && offset > 0 {
+			select {
+			case <-ctx.Done():
+				return all, &scan.Issue{Kind: scan.FailNetwork, Message: ctx.Err().Error()}, nil
+			case <-time.After(c.delay):
+			}
 		}
-		body, err := c.fetch(ctx, u)
+
+		vars := map[string]any{
+			"offerType":  []string{offerType},
+			"estateType": []string{estateType},
+			"regionId":   regionIDCzech,
+			"limit":      pageSize,
+			"offset":     offset,
+		}
+
+		body, err := c.postGraphQL(ctx, advertsQuery, vars)
 		if err != nil {
 			if len(all) == 0 {
 				return nil, nil, err
 			}
-			return all, &scan.Issue{Kind: scan.Classify(err), Message: fmt.Sprintf("страница %d: %v", page, err)}, nil
+			return all, &scan.Issue{Kind: scan.Classify(err), Message: fmt.Sprintf("offset %d: %v", offset, err)}, nil
 		}
-		ls, err := ParseListingPage(body, origin)
+
+		totalCount, items, err := ParseGraphQLResponse(body, origin)
 		if err != nil {
 			if len(all) == 0 {
 				return nil, &scan.Issue{Kind: scan.FailLayoutChange, Message: err.Error()}, nil
 			}
 			return all, &scan.Issue{Kind: scan.FailLayoutChange, Message: err.Error()}, nil
 		}
-		for _, l := range ls {
-			if !InCZbbox(l.Lat, l.Lng) {
-				continue
-			}
-			if seen[l.ExternalID] {
-				continue
-			}
-			seen[l.ExternalID] = true
-			all = append(all, l)
+
+		if offset == 0 {
+			total = totalCount
 		}
-		if len(ls) == 0 {
+
+		if len(items) == 0 {
+			break
+		}
+
+		for _, item := range items {
+			if seen[item.ExternalID] {
+				continue
+			}
+			seen[item.ExternalID] = true
+			all = append(all, item)
+		}
+
+		if len(all) >= total || len(items) < pageSize {
 			break
 		}
 	}
-	if len(all) == 0 {
-		return []scan.Listing{}, nil, nil
-	}
+
 	return all, nil, nil
 }
 
-func (c *Connector) checkRobots(ctx context.Context, path string) error {
-	body, err := c.fetch(ctx, origin+"/robots.txt")
-	if err != nil {
-		return err
-	}
-	f := robots.Parse(body)
-	u := origin + path
-	if !f.Allowed(userAgent, u) {
-		return fmt.Errorf("bezrealitky: robots.txt запрещает %s", path)
-	}
-	return nil
-}
-
-func (c *Connector) fetch(ctx context.Context, u string) (string, error) {
+func (c *Connector) postGraphQL(ctx context.Context, query string, variables map[string]any) ([]byte, error) {
 	if err := ratelimit.WaitSource(ctx); err != nil {
-		return "", scan.NewFail(scan.FailNetwork, err)
+		return nil, scan.NewFail(scan.FailNetwork, err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+
+	payload := map[string]any{
+		"query":     query,
+		"variables": variables,
+	}
+	raw, err := json.Marshal(payload)
 	if err != nil {
-		return "", scan.NewFail(scan.FailNetwork, err)
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, graphqlEndpoint, bytes.NewReader(raw))
+	if err != nil {
+		return nil, scan.NewFail(scan.FailNetwork, err)
 	}
 	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", scan.NewFail(scan.FailNetwork, err)
+		return nil, scan.NewFail(scan.FailNetwork, err)
 	}
 	defer resp.Body.Close()
+
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return "", scan.NewFailf(scan.FailHTTP429, "GET %s: 429", u)
+		return nil, scan.NewFailf(scan.FailHTTP429, "POST %s: 429", graphqlEndpoint)
 	}
-	if resp.StatusCode/100 != 2 {
-		return "", scan.NewFailf(scan.FailNetwork, "GET %s: HTTP %d", u, resp.StatusCode)
+	if resp.StatusCode >= 400 {
+		return nil, scan.NewFailf(scan.FailNetwork, "POST %s: HTTP %d", graphqlEndpoint, resp.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return "", scan.NewFailf(scan.FailNetwork, "GET %s: %v", u, err)
+
+	return io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+}
+
+func resolveOfferType(dealType string) (string, error) {
+	switch strings.ToLower(dealType) {
+	case "sale":
+		return "PRODEJ", nil
+	case "rent":
+		return "PRONAJEM", nil
+	default:
+		return "", fmt.Errorf("bezrealitky: неизвестный deal_type %q", dealType)
 	}
-	return string(b), nil
+}
+
+func resolveEstateType(propertyType *string) (string, error) {
+	if propertyType == nil {
+		return "BYT", nil
+	}
+	switch strings.ToLower(*propertyType) {
+	case "flat":
+		return "BYT", nil
+	case "house":
+		return "DUM", nil
+	case "land":
+		return "POZEMEK", nil
+	default:
+		return "", fmt.Errorf("bezrealitky: неизвестный property_type %q", *propertyType)
+	}
 }

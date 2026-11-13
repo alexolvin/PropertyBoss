@@ -1,16 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"time"
 
 	"propertyboss/internal/config"
 	"propertyboss/internal/connectors/bazos"
+	"propertyboss/internal/connectors/bezrealitky"
+	"propertyboss/internal/connectors/lovec_realit"
+	"propertyboss/internal/connectors/realingo"
+	"propertyboss/internal/connectors/ulovdomov"
 	"propertyboss/internal/db"
 	"propertyboss/internal/probe"
 )
@@ -91,6 +97,7 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "fetch", OK: false, Note: string(kind) + " status=" + fmt.Sprint(rec.Status)})
 			continue
 		}
+		var livePriceMinor *int64
 		switch sourceID {
 		case bazos.SourceID:
 			d, err := bazos.ParseDetail(string(body))
@@ -98,34 +105,97 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parse", OK: false, Note: err.Error()})
 				continue
 			}
-			// цена: расхождение допустимо, если raw_listings скана уже имел то же, что БД
-			liveP := ""
-			if d.PriceMinor != nil {
-				liveP = fmt.Sprintf("%d", *d.PriceMinor)
+			livePriceMinor = d.PriceMinor
+
+		case realingo.SourceID:
+			d, err := realingo.ParseDetail(string(body))
+			if err != nil {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parse", OK: false, Note: err.Error()})
+				continue
 			}
-			dbP := ""
-			if r.price != nil {
-				dbP = fmt.Sprintf("%d", *r.price)
+			livePriceMinor = d.PriceMinor
+
+		case ulovdomov.SourceID:
+			d, err := ulovdomov.ParseDetailHTML(string(body))
+			if err != nil {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parse", OK: false, Note: err.Error()})
+				continue
 			}
-			priceOK := liveP == dbP
-			if !priceOK {
-				var rawP *int64
-				_ = pool.QueryRow(ctx, `SELECT price_minor FROM raw_listings WHERE source_id=$1 AND external_id=$2 ORDER BY fetched_at DESC LIMIT 1`,
-					sourceID, r.ext).Scan(&rawP)
-				if (rawP == nil && r.price == nil) || (rawP != nil && r.price != nil && *rawP == *r.price) {
-					diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: true, Note: "цена площадки изменилась; БД=raw_listings"})
-					okN++
-					continue
-				}
+			livePriceMinor = d.PriceMinor
+
+		case lovec_realit.SourceID:
+			d, err := lovec_realit.ParseDetail(string(body))
+			if err != nil {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parse", OK: false, Note: err.Error()})
+				continue
 			}
-			if priceOK {
-				okN++
-			} else {
-				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: false})
+			livePriceMinor = d.PriceMinor
+
+		case bezrealitky.SourceID:
+			// Для bezrealitky запрашиваем актуальную цену через GraphQL
+			reqPayload, _ := json.Marshal(map[string]string{
+				"query": fmt.Sprintf(`query { advert(id: %q) { price currency } }`, r.ext),
+			})
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.bezrealitky.cz/graphql/", bytes.NewReader(reqPayload))
+			if err != nil {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "fetch", OK: false, Note: err.Error()})
+				continue
 			}
+			req.Header.Set("User-Agent", ua)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "fetch", OK: false, Note: err.Error()})
+				continue
+			}
+			var gqlResp struct {
+				Data struct {
+					Advert *struct {
+						Price int64 `json:"price"`
+					} `json:"advert"`
+				} `json:"data"`
+			}
+			decodeErr := json.NewDecoder(resp.Body).Decode(&gqlResp)
+			resp.Body.Close()
+			if decodeErr != nil || gqlResp.Data.Advert == nil {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parse", OK: false, Note: "не удалось получить advert из GraphQL"})
+				continue
+			}
+			if gqlResp.Data.Advert.Price > 0 {
+				m := gqlResp.Data.Advert.Price * 100
+				livePriceMinor = &m
+			}
+
 		default:
 			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parser", OK: false,
 				Note: "НЕ ИЗМЕРЕНО: парсер источника не зарегистрирован в verify-sample"})
+			continue
+		}
+
+		// цена: расхождение допустимо, если raw_listings скана уже имел то же, что БД
+		liveP := ""
+		if livePriceMinor != nil {
+			liveP = fmt.Sprintf("%d", *livePriceMinor)
+		}
+		dbP := ""
+		if r.price != nil {
+			dbP = fmt.Sprintf("%d", *r.price)
+		}
+		priceOK := liveP == dbP
+		if !priceOK {
+			var rawP *int64
+			_ = pool.QueryRow(ctx, `SELECT price_minor FROM raw_listings WHERE source_id=$1 AND external_id=$2 ORDER BY fetched_at DESC LIMIT 1`,
+				sourceID, r.ext).Scan(&rawP)
+			if (rawP == nil && r.price == nil) || (rawP != nil && r.price != nil && *rawP == *r.price) {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: true, Note: "цена площадки изменилась; БД=raw_listings"})
+				okN++
+				continue
+			}
+		}
+		if priceOK {
+			okN++
+		} else {
+			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: false})
 		}
 	}
 	out := map[string]any{

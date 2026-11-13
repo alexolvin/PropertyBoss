@@ -4,16 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// Методы сопоставления (object_listings.match_method, ТЗ §8.1).
+// Методы сопоставления (object_listings.match_method, ТЗ §8.1, R2.5).
 const (
 	matchSourceExternal = "source_external"
+	matchSourceURL      = "source_url"
 	matchGeo            = "geo"
 	matchAddress        = "address"
 )
@@ -31,7 +34,17 @@ const (
 //
 // Возвращает true, если объект создан.
 func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, cfg SearchConfig, l Listing, rawID int64, known map[string]bool, now time.Time) (bool, error) {
-	kAttrs, uAttrs, err := splitAttributes(known, l.Attributes)
+	attrs := make(map[string]any, len(l.Attributes)+2)
+	for k, v := range l.Attributes {
+		attrs[k] = v
+	}
+	if l.AreaSqM != nil && *l.AreaSqM != "" {
+		attrs["area_sqm"] = *l.AreaSqM
+	}
+	if l.Rooms != nil {
+		attrs["rooms"] = *l.Rooms
+	}
+	kAttrs, uAttrs, err := splitAttributes(known, attrs)
 	if err != nil {
 		return false, err
 	}
@@ -201,26 +214,39 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 		return 0, "", false, errors.New("нет параметров дедупликации для страны (config: dedupe.by_country)")
 	}
 
-	// geo: координаты в радиусе + критерии §8.1.
-	if l.Lat != nil && l.Lng != nil {
+	// Ключ 1-го порядка (R2.5): исходный URL или id площадки
+	if matchID, ok, err := matchOrder1(ctx, tx, sourceID, cfg, l); err != nil {
+		return 0, "", false, err
+	} else if ok {
+		return matchID, matchSourceURL, false, nil
+	}
+
+	// Ключ 2-го порядка (R2.5): все условия одновременно:
+	// - расстояние ≤ 50 м при уровне ≥ street у обоих;
+	// - одинаковая диспозиция;
+	// - |Δ площади| ≤ 2 м²;
+	// - |Δ цены| ≤ 3%.
+	if l.Lat != nil && l.Lng != nil && isStreetLevel(l.GeoConfidence) {
 		geog := ewkt(l.Lat, l.Lng)
+		radiusM := 50.0
 		rows, err := tx.Query(ctx, `
-			SELECT id, area_sqm, rooms, property_type
+			SELECT id, area_sqm, rooms, property_type, current_price_minor, geo_confidence
 			FROM objects
 			WHERE country = $1 AND deal_type = $2 AND status = 'active' AND geom IS NOT NULL
+			  AND geo_confidence IN ('building', 'street', 'exact', 'address')
 			  AND NOT EXISTS (SELECT 1 FROM object_listings ol
 			                  WHERE ol.object_id = objects.id AND ol.source_id = $3)
 			  AND ST_DWithin(geom, ST_GeogFromText($4::text), $5)
 			ORDER BY geom <-> ST_GeogFromText($4::text)
 			LIMIT 20`,
-			cfg.Country, cfg.DealType, sourceID, *geog, ded.RadiusM)
+			cfg.Country, cfg.DealType, sourceID, *geog, radiusM)
 		if err != nil {
 			return 0, "", false, err
 		}
 		var candidates []dedupeCandidate
 		for rows.Next() {
 			var c dedupeCandidate
-			if err := rows.Scan(&c.id, &c.area, &c.rooms, &c.propertyType); err != nil {
+			if err := rows.Scan(&c.id, &c.area, &c.rooms, &c.propertyType, &c.priceMinor, &c.geoConfidence); err != nil {
 				rows.Close()
 				return 0, "", false, err
 			}
@@ -231,13 +257,12 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 			return 0, "", false, err
 		}
 		for _, c := range candidates {
-			if criteriaMatch(l, c, ded.AreaTolerancePct) {
+			if matchOrder2(l, c) {
 				return c.id, matchGeo, false, nil
 			}
 		}
-	} else if l.Address != nil && strings.TrimSpace(*l.Address) != "" {
-		// address: нет координат — сравнение нормализованных адресов
-		// (порог сходства из конфига, ТЗ §8.1).
+	} else if l.Address != nil && strings.TrimSpace(*l.Address) != "" && l.Lat == nil {
+		// address: только при отсутствии координат
 		rows, err := tx.Query(ctx, `
 			SELECT id, area_sqm, rooms, property_type, address
 			FROM objects
@@ -272,13 +297,99 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 	return id, matchSourceExternal, true, nil
 }
 
-// dedupeCandidate — существующий объект-кандидат для §8.1.
+func matchOrder1(ctx context.Context, tx pgx.Tx, sourceID string, cfg SearchConfig, l Listing) (int64, bool, error) {
+	sourcePlatformURL := ""
+	if v, ok := l.Attributes["source_platform_url"].(string); ok {
+		sourcePlatformURL = strings.TrimSpace(v)
+	}
+	if l.URL == "" && sourcePlatformURL == "" {
+		return 0, false, nil
+	}
+
+	var objectID int64
+	err := tx.QueryRow(ctx, `
+		SELECT o.id
+		FROM objects o
+		JOIN object_listings ol ON ol.object_id = o.id
+		JOIN raw_listings rl ON rl.id = ol.raw_listing_id
+		WHERE o.country = $1 AND o.deal_type = $2 AND o.status = 'active'
+		  AND NOT EXISTS (SELECT 1 FROM object_listings ol2 WHERE ol2.object_id = o.id AND ol2.source_id = $3)
+		  AND (
+		    (rl.source_url IS NOT NULL AND (rl.source_url = $4 OR ($5 != '' AND rl.source_url = $5)))
+		    OR (rl.attributes->>'source_platform_url' IS NOT NULL AND (rl.attributes->>'source_platform_url' = $4 OR ($5 != '' AND rl.attributes->>'source_platform_url' = $5)))
+		  )
+		LIMIT 1`,
+		cfg.Country, cfg.DealType, sourceID, l.URL, sourcePlatformURL,
+	).Scan(&objectID)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return objectID, true, nil
+}
+
+func isStreetLevel(conf *string) bool {
+	if conf == nil {
+		return false
+	}
+	switch strings.ToLower(*conf) {
+	case "exact", "street", "building", "address":
+		return true
+	default:
+		return false
+	}
+}
+
+func matchOrder2(l Listing, c dedupeCandidate) bool {
+	// 1. Уровень геометрии >= street у обоих
+	if !isStreetLevel(l.GeoConfidence) || !isStreetLevel(c.geoConfidence) {
+		return false
+	}
+	// 2. property_type совпадает
+	if l.PropertyType == nil || c.propertyType == nil || *l.PropertyType != *c.propertyType {
+		return false
+	}
+	// 3. одинаковая диспозиция (rooms)
+	if l.Rooms == nil || c.rooms == nil || *l.Rooms != *c.rooms {
+		return false
+	}
+	// 4. |Δ площади| <= 2 м²
+	if l.AreaSqM == nil || c.area == nil {
+		return false
+	}
+	a1, err1 := strconv.ParseFloat(*l.AreaSqM, 64)
+	a2, err2 := strconv.ParseFloat(*c.area, 64)
+	if err1 != nil || err2 != nil || a1 <= 0 || a2 <= 0 {
+		return false
+	}
+	if math.Abs(a1-a2) > 2.0 {
+		return false
+	}
+	// 5. |Δ цены| <= 3%
+	if l.PriceMinor == nil || c.priceMinor == nil || *l.PriceMinor <= 0 || *c.priceMinor <= 0 {
+		return false
+	}
+	p1 := float64(*l.PriceMinor)
+	p2 := float64(*c.priceMinor)
+	maxP := math.Max(p1, p2)
+	if math.Abs(p1-p2)/maxP > 0.03 {
+		return false
+	}
+	return true
+}
+
+// dedupeCandidate — существующий объект-кандидат для §8.1 и R2.5.
 type dedupeCandidate struct {
-	id           int64
-	area         *string
-	rooms        *int
-	propertyType *string
-	address      *string
+	id            int64
+	area          *string
+	rooms         *int
+	propertyType  *string
+	address       *string
+	priceMinor    *int64
+	geoConfidence *string
 }
 
 // criteriaMatch — критерии §8.1: площадь в допуске, комнаты и тип объекта
@@ -311,20 +422,24 @@ func criteriaMatch(l Listing, c dedupeCandidate, areaTolerancePct int) bool {
 // createObject — новый объект: status 'active' (default), match_confidence
 // 'high', first_seen = last_seen = время скана.
 func createObject(ctx context.Context, tx pgx.Tx, cfg SearchConfig, l Listing, kAttrs, uAttrs string, now time.Time) (int64, error) {
+	var sellerType *string
+	if st, ok := l.Attributes["seller_type"].(string); ok && st != "" {
+		sellerType = &st
+	}
 	var id int64
 	err := tx.QueryRow(ctx, `
 		INSERT INTO objects (country, deal_type, geom, address, area_sqm, rooms, property_type,
 			attributes, attributes_unmapped, current_price_minor, currency,
 			description_original, language_original, match_confidence, first_seen_at, last_seen_at,
-			title, geo_confidence, geo_source)
+			title, geo_confidence, geo_source, seller_type)
 		VALUES ($1, $2,
 			CASE WHEN $3::text IS NULL THEN NULL ELSE ST_GeogFromText($3) END,
 			$4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13, 'high', $14, $14,
-			$15, $16, $17)
+			$15, $16, $17, $18)
 		RETURNING id`,
 		cfg.Country, cfg.DealType, ewkt(l.Lat, l.Lng), l.Address, l.AreaSqM, l.Rooms, l.PropertyType,
 		kAttrs, uAttrs, l.PriceMinor, l.Currency, l.Description, l.LanguageOriginal, now,
-		l.Title, l.GeoConfidence, l.GeoSource,
+		l.Title, l.GeoConfidence, l.GeoSource, sellerType,
 	).Scan(&id)
 	if err != nil {
 		return 0, err

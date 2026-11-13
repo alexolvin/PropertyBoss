@@ -204,3 +204,146 @@ func mapDeal(s string) string {
 	}
 	return ""
 }
+
+func mapDisposition(disp string) int {
+	d := strings.ToUpper(disp)
+	switch {
+	case strings.Contains(d, "GARSONIERA") || strings.Contains(d, "1_KK") || strings.Contains(d, "1_1") || strings.Contains(d, "1_IZB"):
+		return 1
+	case strings.Contains(d, "2_KK") || strings.Contains(d, "2_1") || strings.Contains(d, "2_IZB"):
+		return 2
+	case strings.Contains(d, "3_KK") || strings.Contains(d, "3_1") || strings.Contains(d, "3_IZB"):
+		return 3
+	case strings.Contains(d, "4_KK") || strings.Contains(d, "4_1") || strings.Contains(d, "4_IZB"):
+		return 4
+	case strings.Contains(d, "5_KK") || strings.Contains(d, "5_1") || strings.Contains(d, "5_IZB"):
+		return 5
+	case strings.Contains(d, "6_KK") || strings.Contains(d, "6_1") || strings.Contains(d, "6_IZB"):
+		return 6
+	case strings.Contains(d, "7_KK") || strings.Contains(d, "7_1") || strings.Contains(d, "7_IZB"):
+		return 7
+	default:
+		return 0
+	}
+}
+
+type GraphQLAdvert struct {
+	ID          string  `json:"id"`
+	URI         string  `json:"uri"`
+	EstateType  string  `json:"estateType"`
+	OfferType   string  `json:"offerType"`
+	Disposition string  `json:"disposition"`
+	Address     string  `json:"address"`
+	Surface     float64 `json:"surface"`
+	Price       int64   `json:"price"`
+	Charges     int64   `json:"charges"`
+	Currency    string  `json:"currency"`
+	GPS         *struct {
+		Lat float64 `json:"lat"`
+		Lng float64 `json:"lng"`
+	} `json:"gps"`
+	MainImage *struct {
+		URL string `json:"url"`
+	} `json:"mainImage"`
+	RuianID *string `json:"ruianId"`
+	Type    *string `json:"type"`
+}
+
+type GraphQLResponse struct {
+	Data struct {
+		ListAdverts struct {
+			TotalCount int             `json:"totalCount"`
+			List       []GraphQLAdvert `json:"list"`
+		} `json:"listAdverts"`
+	} `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+// ParseGraphQLResponse разбирает ответ GraphQL api.bezrealitky.cz.
+func ParseGraphQLResponse(body []byte, originURL string) (int, []scan.Listing, error) {
+	var resp GraphQLResponse
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return 0, nil, fmt.Errorf("bezrealitky: JSON: %w", err)
+	}
+	if len(resp.Errors) > 0 && len(resp.Data.ListAdverts.List) == 0 {
+		return 0, nil, fmt.Errorf("bezrealitky: GraphQL error: %s", resp.Errors[0].Message)
+	}
+
+	total := resp.Data.ListAdverts.TotalCount
+	items := resp.Data.ListAdverts.List
+	out := make([]scan.Listing, 0, len(items))
+	lang := "cs"
+
+	for _, a := range items {
+		if a.ID == "" || a.URI == "" {
+			continue
+		}
+		u := originURL + "/nemovitosti-byty-domy/" + a.URI
+		l := scan.Listing{
+			ExternalID:       a.ID,
+			URL:              u,
+			LanguageOriginal: &lang,
+			Attributes:       map[string]any{},
+		}
+
+		if pt := mapEstate(a.EstateType); pt != "" {
+			l.PropertyType = &pt
+		}
+
+		if rooms := mapDisposition(a.Disposition); rooms > 0 {
+			l.Rooms = &rooms
+		}
+
+		if a.Price > 0 {
+			minor := a.Price * 100
+			cur := strings.ToUpper(a.Currency)
+			if cur == "" {
+				cur = "CZK"
+			}
+			l.PriceMinor = &minor
+			l.Currency = &cur
+		}
+
+		if a.Surface > 0 {
+			s := strconv.FormatFloat(a.Surface, 'f', 2, 64)
+			l.AreaSqM = &s
+			l.Attributes["area_sqm"] = s
+		}
+
+		if a.GPS != nil && a.GPS.Lat != 0 && a.GPS.Lng != 0 {
+			lat, lng := a.GPS.Lat, a.GPS.Lng
+			l.Lat = &lat
+			l.Lng = &lng
+			src := "source"
+			conf := "street"
+			l.GeoSource = &src
+			l.GeoConfidence = &conf
+		}
+
+		if a.Address != "" {
+			addr := strings.TrimSpace(a.Address)
+			l.Address = &addr
+		}
+
+		if a.MainImage != nil && a.MainImage.URL != "" {
+			l.PhotoURLs = append(l.PhotoURLs, a.MainImage.URL)
+		}
+
+		if a.RuianID != nil && *a.RuianID != "" {
+			l.Attributes["ruian_id"] = *a.RuianID
+		}
+		if a.Charges > 0 {
+			l.Attributes["charges"] = a.Charges
+		}
+		if a.Disposition != "" {
+			l.Attributes["disposition"] = a.Disposition
+		}
+
+		out = append(out, l)
+	}
+
+	return total, out, nil
+}
+

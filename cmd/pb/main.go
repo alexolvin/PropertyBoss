@@ -23,6 +23,8 @@ import (
 	// Коннекторы регистрируют себя в init() (этап 3).
 	_ "propertyboss/internal/connectors/bazos"
 	_ "propertyboss/internal/connectors/bezrealitky"
+	_ "propertyboss/internal/connectors/lovec_realit"
+	_ "propertyboss/internal/connectors/realingo"
 	_ "propertyboss/internal/connectors/ulovdomov"
 )
 

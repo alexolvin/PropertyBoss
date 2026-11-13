@@ -88,7 +88,7 @@ type detailOffer struct {
 		FirstName string `json:"firstName"`
 		Surname   string `json:"surname"`
 	} `json:"owner"`
-	Parameters map[string]json.RawMessage `json:"parameters"`
+	Parameters json.RawMessage `json:"parameters"`
 }
 
 // ParseDetailHTML — __NEXT_DATA__ детальной страницы (проба 5462328, 2026-09-11).
@@ -158,7 +158,12 @@ func ParseDetailHTML(page string) (*Detail, error) {
 			d.Unmapped["commission_in_price"] = true
 		}
 	}
-	applyParams(d, o.Parameters)
+	if len(o.Parameters) > 0 && o.Parameters[0] == '{' {
+		var p map[string]json.RawMessage
+		if err := json.Unmarshal(o.Parameters, &p); err == nil {
+			applyParams(d, p)
+		}
+	}
 	refineFromDescription(d)
 	return d, nil
 }
