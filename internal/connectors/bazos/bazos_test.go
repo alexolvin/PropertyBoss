@@ -188,3 +188,33 @@ func TestScanValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestBazosPricePlaceholder(t *testing.T) {
+	card1 := `<div class="inzeraty inzeratyflex"><div class="inzeratynadpis"><a href="/inzerat/111/a.php">Title 1</a></div><div class="inzeratycena"><b>1 Kč</b></div><div class="inzeratylok">Praha 1<br>110 00</div><div class="popis">Popis 1</div></div>`
+	card999 := `<div class="inzeraty inzeratyflex"><div class="inzeratynadpis"><a href="/inzerat/222/b.php">Title 2</a></div><div class="inzeratycena"><b>999 Kč</b></div><div class="inzeratylok">Praha 2<br>120 00</div><div class="popis">Popis 2</div></div>`
+	card1000 := `<div class="inzeraty inzeratyflex"><div class="inzeratynadpis"><a href="/inzerat/333/c.php">Title 3</a></div><div class="inzeratycena"><b>1 000 Kč</b></div><div class="inzeratylok">Praha 3<br>130 00</div><div class="popis">Popis 3</div></div>`
+
+	page := card1 + card999 + card1000
+	ls, err := parseCards(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 3 {
+		t.Fatalf("len = %d, want 3", len(ls))
+	}
+	if ls[0].PriceMinor != nil {
+		t.Errorf("1 CZK: PriceMinor = %v, want nil", *ls[0].PriceMinor)
+	}
+	if ls[0].Attributes["price_placeholder"] != true {
+		t.Errorf("1 CZK: price_placeholder = %v, want true", ls[0].Attributes["price_placeholder"])
+	}
+	if ls[1].PriceMinor != nil {
+		t.Errorf("999 CZK: PriceMinor = %v, want nil", *ls[1].PriceMinor)
+	}
+	if ls[1].Attributes["price_placeholder"] != true {
+		t.Errorf("999 CZK: price_placeholder = %v, want true", ls[1].Attributes["price_placeholder"])
+	}
+	if ls[2].PriceMinor == nil || *ls[2].PriceMinor != 100000 {
+		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", ls[2].PriceMinor)
+	}
+}

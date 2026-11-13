@@ -132,11 +132,21 @@ func ParseDetailHTML(page string) (*Detail, error) {
 		d.Lat, d.Lng = &lat, &lng
 	}
 	if o.RentalPrice != nil && o.RentalPrice.Value > 0 {
-		minor := int64(o.RentalPrice.Value * 100)
-		d.PriceMinor = &minor
-		d.Currency = strings.ToUpper(o.RentalPrice.Currency)
-		if d.Currency == "" {
-			d.Currency = "CZK"
+		cur := strings.ToUpper(o.RentalPrice.Currency)
+		if cur == "" {
+			cur = "CZK"
+		}
+		if (cur == "CZK" || cur == "") && o.RentalPrice.Value < 1000 {
+			d.PriceMinor = nil
+			d.Currency = ""
+			if d.Attrs == nil {
+				d.Attrs = make(map[string]any)
+			}
+			d.Attrs["price_placeholder"] = true
+		} else {
+			minor := int64(o.RentalPrice.Value * 100)
+			d.PriceMinor = &minor
+			d.Currency = cur
 		}
 	}
 	for _, p := range o.Photos {

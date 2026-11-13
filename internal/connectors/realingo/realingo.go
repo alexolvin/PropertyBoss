@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"propertyboss/internal/scan"
@@ -102,54 +101,7 @@ func (c *Connector) Scan(ctx context.Context, cfg scan.SearchConfig) ([]scan.Lis
 		}
 	}
 
-	// Обогащение деталями (исходный URL площадки / source_platform_url) для собранных объявлений
-	if len(all) > 0 {
-		c.enrichDetails(ctx, all)
-	}
-
 	return all, nil, nil
-}
-
-func (c *Connector) enrichDetails(ctx context.Context, listings []scan.Listing) {
-	// Ограниченный пул воркеров для вежливого сбора деталей
-	workers := 4
-	ch := make(chan int, len(listings))
-	for i := range listings {
-		ch <- i
-	}
-	close(ch)
-
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for idx := range ch {
-				if ctx.Err() != nil {
-					return
-				}
-				l := &listings[idx]
-				body, err := c.fetch(ctx, l.URL)
-				if err != nil {
-					continue
-				}
-				det, err := ParseDetail(string(body))
-				if err != nil || det == nil {
-					continue
-				}
-				if det.ExternalURL != "" {
-					l.Attributes["source_platform_url"] = det.ExternalURL
-				}
-				if det.Description != "" {
-					l.Description = &det.Description
-				}
-				if det.SellerType != "" {
-					l.Attributes["seller_type"] = det.SellerType
-				}
-			}
-		}()
-	}
-	wg.Wait()
 }
 
 func (c *Connector) fetch(ctx context.Context, targetURL string) ([]byte, error) {

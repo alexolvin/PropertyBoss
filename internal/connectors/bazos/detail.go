@@ -179,9 +179,14 @@ func ParseDetail(page string) (*Detail, error) {
 			if m[2] == "€" || m[2] == "EUR" {
 				cur = "EUR"
 			}
-			minor := v * 100 // CZK/EUR: exponent 2 (таблица currencies)
-			d.PriceMinor = &minor
-			d.Currency = cur
+			if cur == "CZK" && v < 1000 {
+				d.PriceMinor = nil
+				d.Currency = ""
+			} else {
+				minor := v * 100 // CZK/EUR: exponent 2 (таблица currencies)
+				d.PriceMinor = &minor
+				d.Currency = cur
+			}
 		}
 	}
 

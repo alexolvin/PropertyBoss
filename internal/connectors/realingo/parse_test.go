@@ -187,3 +187,45 @@ func TestG2_1_ParseDetail(t *testing.T) {
 		})
 	}
 }
+
+func TestRealingoPricePlaceholder(t *testing.T) {
+	one := 1.0
+	nineNine := 999.0
+	thousand := 1000.0
+
+	var item1 offerItem
+	item1.ID = "1"
+	item1.Price.Type = "FIXED"
+	item1.Price.Total = &one
+	item1.Price.Currency = "CZK"
+	l1 := convertItem(item1)
+	if l1.PriceMinor != nil {
+		t.Errorf("1 CZK: PriceMinor = %v, want nil", *l1.PriceMinor)
+	}
+	if l1.Attributes["price_placeholder"] != true {
+		t.Errorf("1 CZK: price_placeholder = %v, want true", l1.Attributes["price_placeholder"])
+	}
+
+	var item999 offerItem
+	item999.ID = "999"
+	item999.Price.Type = "FIXED"
+	item999.Price.Total = &nineNine
+	item999.Price.Currency = "CZK"
+	l999 := convertItem(item999)
+	if l999.PriceMinor != nil {
+		t.Errorf("999 CZK: PriceMinor = %v, want nil", *l999.PriceMinor)
+	}
+	if l999.Attributes["price_placeholder"] != true {
+		t.Errorf("999 CZK: price_placeholder = %v, want true", l999.Attributes["price_placeholder"])
+	}
+
+	var item1000 offerItem
+	item1000.ID = "1000"
+	item1000.Price.Type = "FIXED"
+	item1000.Price.Total = &thousand
+	item1000.Price.Currency = "CZK"
+	l1000 := convertItem(item1000)
+	if l1000.PriceMinor == nil || *l1000.PriceMinor != 100000 {
+		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", l1000.PriceMinor)
+	}
+}

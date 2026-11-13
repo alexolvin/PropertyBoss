@@ -131,6 +131,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, country st
 	// Тринадцатый чек — статус systemd-юнитов (ТЗ-R1 R2 предусловие):
 	// FAIL при любом failed-юните pb-* (systemctl --user --failed).
 	checkUnits(rep)
+	// Четырнадцатый чек — инвариант слияний R2.5 (ТЗ-R1 R2.6):
+	// FAIL при наличии слияний, нарушающих правило R2.5.
+	if err := checkMergeRule(ctx, pool, rep); err != nil {
+		return rep, err
+	}
+	// Пятнадцатый чек — цены-заглушки (ТЗ-R1 R2.7):
+	// FAIL при числе активных объектов с ценой < 1000 CZK > 0.
+	if err := checkPricePlaceholder(ctx, pool, rep); err != nil {
+		return rep, err
+	}
 	return rep, nil
 }
 
@@ -634,4 +644,91 @@ func checkUnits(rep *Report) {
 		return
 	}
 	rep.add("units", OK, "нет failed-юнитов pb-*")
+}
+
+// checkMergeRule — ТЗ-R1 R2.6: ни одно слияние в БД не нарушает правило R2.5
+// (Order 1: общий URL/площадка, или все условия Order 2: <= 50 м при уровне >= street у обоих,
+// одинаковая диспозиция/комнаты, одинаковый property_type, |Δ площади| <= 2 м², |Δ цены| <= 3%).
+// FAIL при > 0 нарушений среди объектов с листингами из >1 источника.
+func checkMergeRule(ctx context.Context, pool *pgxpool.Pool, rep *Report) error {
+	var totalMerged, bad int
+	err := pool.QueryRow(ctx, `
+WITH latest_raw AS (
+    SELECT DISTINCT ON (source_id, external_id) id, source_id, external_id, price_minor, area_sqm, rooms, property_type, geom, attributes, source_url
+    FROM raw_listings
+    ORDER BY source_id, external_id, fetched_at DESC
+),
+multi_source_objects AS (
+    SELECT object_id
+    FROM object_listings
+    GROUP BY object_id
+    HAVING count(DISTINCT source_id) > 1
+),
+violations AS (
+    SELECT DISTINCT m.object_id
+    FROM multi_source_objects m
+    JOIN objects o ON o.id = m.object_id
+    JOIN object_listings ol1 ON ol1.object_id = m.object_id
+    JOIN latest_raw rl1 ON rl1.source_id = ol1.source_id AND rl1.external_id = ol1.external_id
+    JOIN object_listings ol2 ON ol2.object_id = m.object_id AND (ol1.source_id < ol2.source_id OR (ol1.source_id = ol2.source_id AND ol1.external_id < ol2.external_id))
+    JOIN latest_raw rl2 ON rl2.source_id = ol2.source_id AND rl2.external_id = ol2.external_id
+    WHERE
+      -- Not Order 1:
+      NOT (
+          ol1.match_method = 'source_url' OR ol2.match_method = 'source_url' OR
+          (rl1.source_url IS NOT NULL AND rl1.source_url = rl2.source_url) OR
+          (rl1.attributes->>'source_platform_url' IS NOT NULL AND rl1.attributes->>'source_platform_url' = rl2.source_url) OR
+          (rl2.attributes->>'source_platform_url' IS NOT NULL AND rl2.attributes->>'source_platform_url' = rl1.source_url)
+      )
+      -- And Not Order 2:
+      AND NOT (
+          rl1.geom IS NOT NULL AND rl2.geom IS NOT NULL AND ST_DWithin(rl1.geom, rl2.geom, 50)
+          AND COALESCE(rl1.attributes->>'geo_confidence', o.geo_confidence) IN ('building', 'street')
+          AND COALESCE(rl2.attributes->>'geo_confidence', o.geo_confidence) IN ('building', 'street')
+          AND COALESCE(rl1.property_type, o.property_type) = COALESCE(rl2.property_type, o.property_type)
+          AND COALESCE(rl1.area_sqm, o.area_sqm) IS NOT NULL AND COALESCE(rl2.area_sqm, o.area_sqm) IS NOT NULL
+          AND abs(COALESCE(rl1.area_sqm, o.area_sqm) - COALESCE(rl2.area_sqm, o.area_sqm)) <= 2.0
+          AND COALESCE(rl1.price_minor, o.current_price_minor) IS NOT NULL 
+          AND COALESCE(rl2.price_minor, o.current_price_minor) IS NOT NULL
+          AND COALESCE(rl1.price_minor, o.current_price_minor) > 0 
+          AND COALESCE(rl2.price_minor, o.current_price_minor) > 0
+          AND (abs(COALESCE(rl1.price_minor, o.current_price_minor) - COALESCE(rl2.price_minor, o.current_price_minor))::float 
+               / GREATEST(COALESCE(rl1.price_minor, o.current_price_minor), COALESCE(rl2.price_minor, o.current_price_minor))) <= 0.03
+      )
+)
+SELECT 
+    (SELECT count(*) FROM multi_source_objects),
+    (SELECT count(*) FROM violations)`).Scan(&totalMerged, &bad)
+	if err != nil {
+		return err
+	}
+	if bad > 0 {
+		rep.add("merge_rule", FAIL, fmt.Sprintf("слияния, нарушающие правило R2.5: %d (всего слитых: %d)", bad, totalMerged))
+		return nil
+	}
+	rep.add("merge_rule", OK, fmt.Sprintf("0 нарушений правила R2.5 (слитых объектов: %d)", totalMerged))
+	return nil
+}
+
+// checkPricePlaceholder — ТЗ-R1 R2.7: объекты с ценой < 1000 CZK (100 000 минорных)
+// должны иметь price_minor = NULL и attributes.price_placeholder = true.
+// FAIL при числе объектов с ценой < 1000 > 0.
+func checkPricePlaceholder(ctx context.Context, pool *pgxpool.Pool, rep *Report) error {
+	var n int
+	err := pool.QueryRow(ctx, `
+SELECT count(*) 
+FROM objects 
+WHERE status = 'active' 
+  AND current_price_minor IS NOT NULL 
+  AND current_price_minor < 100000 
+  AND (currency = 'CZK' OR currency IS NULL)`).Scan(&n)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		rep.add("price_placeholder", FAIL, fmt.Sprintf("объектов с ценой < 1000 CZK: %d", n))
+		return nil
+	}
+	rep.add("price_placeholder", OK, "0 объектов с ценой < 1000 CZK")
+	return nil
 }

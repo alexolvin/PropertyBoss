@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"propertyboss/internal/config"
@@ -25,13 +26,26 @@ func runVerifySample(ctx context.Context, cfg *config.Config, args []string) err
 	fs := flag.NewFlagSet("verify-sample", flag.ExitOnError)
 	n := fs.Int("n", 20, "размер выборки")
 	seed := fs.Int("seed", 1, "seed для md5-порядка")
-	if err := fs.Parse(args); err != nil {
+
+	var flagArgs, posArgs []string
+	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "-") {
+			flagArgs = append(flagArgs, args[i])
+			if !strings.Contains(args[i], "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else {
+			posArgs = append(posArgs, args[i])
+		}
+	}
+	if err := fs.Parse(flagArgs); err != nil {
 		return err
 	}
-	if fs.NArg() < 1 {
-		return fmt.Errorf("usage: pb verify-sample <source-id> --n 20 --seed N")
+	if len(posArgs) < 1 {
+		return fmt.Errorf("usage: pb verify-sample <source-id> [--n 20] [--seed N]")
 	}
-	sourceID := fs.Arg(0)
+	sourceID := posArgs[0]
 	pool, err := db.Open(ctx, cfg.Database.DSN)
 	if err != nil {
 		return err
@@ -200,6 +214,7 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 	}
 	out := map[string]any{
 		"source_id": sourceID, "n": *n, "seed": *seed, "got": len(sample),
+		"compared_fields": []string{"price"},
 		"ok": okN, "diffs": diffs, "at": time.Now().UTC().Format(time.RFC3339),
 		"ua": ua, "requests": cli.Requests(),
 	}

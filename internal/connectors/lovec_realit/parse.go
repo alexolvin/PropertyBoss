@@ -165,13 +165,17 @@ func convertAdvert(adv AdvertDTO) scan.Listing {
 
 	// Price
 	if adv.Price != nil && *adv.Price > 0 {
-		minor := *adv.Price * 100
 		cur := strings.ToUpper(adv.Currency)
 		if cur == "" {
 			cur = "CZK"
 		}
-		l.PriceMinor = &minor
-		l.Currency = &cur
+		if (cur == "CZK" || cur == "") && *adv.Price < 1000 {
+			l.Attributes["price_placeholder"] = true
+		} else {
+			minor := *adv.Price * 100
+			l.PriceMinor = &minor
+			l.Currency = &cur
+		}
 	}
 
 	// Area
@@ -199,16 +203,22 @@ func convertAdvert(adv AdvertDTO) scan.Listing {
 		lng := *adv.Address.Lon
 		l.Lat = &lat
 		l.Lng = &lng
+	}
+
+	conf := ""
+	if (adv.Address.Number != nil && *adv.Address.Number != "") ||
+		(adv.Address.HouseNumber != nil && *adv.Address.HouseNumber != "") {
+		conf = "building"
+	} else if adv.Address.Street != nil && *adv.Address.Street != "" {
+		conf = "street"
+	} else if adv.Address.City != "" {
+		conf = "municipality"
+	} else if adv.Address.Zip != nil && *adv.Address.Zip != "" {
+		conf = "postcode"
+	}
+	if conf != "" {
 		src := "source"
 		l.GeoSource = &src
-		conf := "municipality"
-		if adv.Address.Street != nil && *adv.Address.Street != "" {
-			conf = "street"
-		}
-		if (adv.Address.Number != nil && *adv.Address.Number != "") ||
-			(adv.Address.HouseNumber != nil && *adv.Address.HouseNumber != "") {
-			conf = "building"
-		}
 		l.GeoConfidence = &conf
 	}
 

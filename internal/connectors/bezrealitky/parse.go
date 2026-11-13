@@ -65,8 +65,12 @@ func parseAdvert(raw json.RawMessage, origin string) (*scan.Listing, error) {
 		URL:        strings.TrimRight(origin, "/") + "/nemovitosti-byty-domy/" + uri,
 	}
 	if p, cur, ok := priceOf(a["price"], a["currency"]); ok {
-		ls.PriceMinor = &p
-		ls.Currency = &cur
+		if (cur == "CZK" || cur == "") && p < 100000 {
+			ls.Attributes["price_placeholder"] = true
+		} else {
+			ls.PriceMinor = &p
+			ls.Currency = &cur
+		}
 	}
 	if s := numStr(a["surface"]); s != "" {
 		ls.AreaSqM = &s
@@ -297,13 +301,17 @@ func ParseGraphQLResponse(body []byte, originURL string) (int, []scan.Listing, e
 		}
 
 		if a.Price > 0 {
-			minor := a.Price * 100
 			cur := strings.ToUpper(a.Currency)
 			if cur == "" {
 				cur = "CZK"
 			}
-			l.PriceMinor = &minor
-			l.Currency = &cur
+			if (cur == "CZK" || cur == "") && a.Price < 1000 {
+				l.Attributes["price_placeholder"] = true
+			} else {
+				minor := a.Price * 100
+				l.PriceMinor = &minor
+				l.Currency = &cur
+			}
 		}
 
 		if a.Surface > 0 {

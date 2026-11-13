@@ -116,3 +116,45 @@ func TestG2_1_ParseDetail(t *testing.T) {
 		t.Errorf("seller_type = %v, ждали agency", det.Attributes["seller_type"])
 	}
 }
+
+func TestLovecRealitPricePlaceholder(t *testing.T) {
+	one := int64(1)
+	nineNine := int64(999)
+	thousand := int64(1000)
+
+	adv1 := AdvertDTO{
+		IDAdvert: 1,
+		Price:    &one,
+		Currency: "CZK",
+	}
+	l1 := convertAdvert(adv1)
+	if l1.PriceMinor != nil {
+		t.Errorf("1 CZK: PriceMinor = %v, want nil", *l1.PriceMinor)
+	}
+	if l1.Attributes["price_placeholder"] != true {
+		t.Errorf("1 CZK: price_placeholder = %v, want true", l1.Attributes["price_placeholder"])
+	}
+
+	adv999 := AdvertDTO{
+		IDAdvert: 999,
+		Price:    &nineNine,
+		Currency: "CZK",
+	}
+	l999 := convertAdvert(adv999)
+	if l999.PriceMinor != nil {
+		t.Errorf("999 CZK: PriceMinor = %v, want nil", *l999.PriceMinor)
+	}
+	if l999.Attributes["price_placeholder"] != true {
+		t.Errorf("999 CZK: price_placeholder = %v, want true", l999.Attributes["price_placeholder"])
+	}
+
+	adv1000 := AdvertDTO{
+		IDAdvert: 1000,
+		Price:    &thousand,
+		Currency: "CZK",
+	}
+	l1000 := convertAdvert(adv1000)
+	if l1000.PriceMinor == nil || *l1000.PriceMinor != 100000 {
+		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", l1000.PriceMinor)
+	}
+}

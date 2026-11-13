@@ -370,9 +370,18 @@ func parseCard(seg string) (scan.Listing, string) {
 			return l, fmt.Sprintf("объявление %s: не распознана цена %q", l.ExternalID, mp[1])
 		}
 		minor := n * 100 // CZK: exponent 2 (money: ISO 4217)
-		ccy := "CZK"
-		l.PriceMinor = &minor
-		l.Currency = &ccy
+		if n < 1000 {
+			l.PriceMinor = nil
+			l.Currency = nil
+			if l.Attributes == nil {
+				l.Attributes = make(map[string]any)
+			}
+			l.Attributes["price_placeholder"] = true
+		} else {
+			ccy := "CZK"
+			l.PriceMinor = &minor
+			l.Currency = &ccy
+		}
 	} else if !noPriceTokens[priceText(pd)] {
 		return l, fmt.Sprintf("объявление %s: нераспознанное состояние цены %q", l.ExternalID, priceText(pd))
 	}

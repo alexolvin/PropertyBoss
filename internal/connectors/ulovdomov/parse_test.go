@@ -80,3 +80,64 @@ func TestParseFindNullPrice(t *testing.T) {
 		t.Errorf("ls[1].PriceMinor = %v, want nil for zero price", *ls[1].PriceMinor)
 	}
 }
+
+func TestUlovdomovPricePlaceholder(t *testing.T) {
+	jsonBlob := []byte(`{
+		"success": true,
+		"extraData": {"total": 3, "totalPages": 1, "perPage": 50, "currentPage": 1},
+		"data": {
+			"offers": [
+				{
+					"id": 99911,
+					"title": "Byt 1 Kč",
+					"area": 45.0,
+					"offerType": "sale",
+					"propertyType": "flat",
+					"rentalPrice": {"value": 1, "currency": "CZK"},
+					"absoluteUrl": "https://www.ulovdomov.cz/inzerat/99911"
+				},
+				{
+					"id": 99912,
+					"title": "Byt 999 Kč",
+					"area": 45.0,
+					"offerType": "sale",
+					"propertyType": "flat",
+					"rentalPrice": {"value": 999, "currency": "CZK"},
+					"absoluteUrl": "https://www.ulovdomov.cz/inzerat/99912"
+				},
+				{
+					"id": 99913,
+					"title": "Byt 1000 Kč",
+					"area": 45.0,
+					"offerType": "sale",
+					"propertyType": "flat",
+					"rentalPrice": {"value": 1000, "currency": "CZK"},
+					"absoluteUrl": "https://www.ulovdomov.cz/inzerat/99913"
+				}
+			]
+		}
+	}`)
+	r, err := parseFind(jsonBlob)
+	if err != nil {
+		t.Fatalf("parseFind: %v", err)
+	}
+	ls := listingsFrom(r)
+	if len(ls) != 3 {
+		t.Fatalf("len = %d, want 3", len(ls))
+	}
+	if ls[0].PriceMinor != nil {
+		t.Errorf("1 CZK: PriceMinor = %v, want nil", *ls[0].PriceMinor)
+	}
+	if ls[0].Attributes["price_placeholder"] != true {
+		t.Errorf("1 CZK: price_placeholder = %v, want true", ls[0].Attributes["price_placeholder"])
+	}
+	if ls[1].PriceMinor != nil {
+		t.Errorf("999 CZK: PriceMinor = %v, want nil", *ls[1].PriceMinor)
+	}
+	if ls[1].Attributes["price_placeholder"] != true {
+		t.Errorf("999 CZK: price_placeholder = %v, want true", ls[1].Attributes["price_placeholder"])
+	}
+	if ls[2].PriceMinor == nil || *ls[2].PriceMinor != 100000 {
+		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", ls[2].PriceMinor)
+	}
+}

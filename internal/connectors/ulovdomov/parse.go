@@ -87,13 +87,17 @@ func listingsFrom(r findResp) []scan.Listing {
 			ls.PropertyType = &pt
 		}
 		if o.RentalPrice != nil && o.RentalPrice.Value > 0 {
-			minor := int64(o.RentalPrice.Value * 100)
 			cur := strings.ToUpper(o.RentalPrice.Currency)
 			if cur == "" {
 				cur = "CZK"
 			}
-			ls.PriceMinor = &minor
-			ls.Currency = &cur
+			if (cur == "CZK" || cur == "") && o.RentalPrice.Value < 1000 {
+				ls.Attributes["price_placeholder"] = true
+			} else {
+				minor := int64(o.RentalPrice.Value * 100)
+				ls.PriceMinor = &minor
+				ls.Currency = &cur
+			}
 		}
 		if o.Area != nil && *o.Area > 0 {
 			s := strconv.FormatFloat(*o.Area, 'f', -1, 64)

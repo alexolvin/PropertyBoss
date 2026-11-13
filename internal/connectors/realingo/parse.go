@@ -149,13 +149,16 @@ func convertItem(item offerItem) scan.Listing {
 
 	// Price
 	if item.Price.Type == "FIXED" && item.Price.Total != nil && *item.Price.Total > 0 {
-		minor := int64(*item.Price.Total * 100)
-		cur := strings.ToUpper(item.Price.Currency)
-		if cur == "" {
-			cur = "CZK"
+		cur := normalizeCurrency(item.Price.Currency)
+		if (cur == "CZK" || cur == "") && *item.Price.Total < 1000 {
+			l.Attributes["price_placeholder"] = true
+		} else if cur == "CZK" || cur == "EUR" {
+			minor := int64(*item.Price.Total * 100)
+			l.PriceMinor = &minor
+			l.Currency = &cur
+		} else {
+			l.Attributes["unsupported_currency"] = cur
 		}
-		l.PriceMinor = &minor
-		l.Currency = &cur
 	}
 
 	// Area
@@ -259,11 +262,17 @@ func ParseDetail(pageHTML string) (*DetailData, error) {
 		}
 
 		if off.Offer.Price.Type == "FIXED" && off.Offer.Price.Total != nil && *off.Offer.Price.Total > 0 {
-			minor := int64(*off.Offer.Price.Total * 100)
-			d.PriceMinor = &minor
-			d.Currency = strings.ToUpper(off.Offer.Price.Currency)
-			if d.Currency == "" {
-				d.Currency = "CZK"
+			cur := strings.ToUpper(off.Offer.Price.Currency)
+			if cur == "" {
+				cur = "CZK"
+			}
+			if (cur == "CZK" || cur == "") && *off.Offer.Price.Total < 1000 {
+				d.PriceMinor = nil
+				d.Currency = ""
+			} else {
+				minor := int64(*off.Offer.Price.Total * 100)
+				d.PriceMinor = &minor
+				d.Currency = cur
 			}
 		}
 
@@ -354,4 +363,16 @@ func formatPhotoURL(path string) string {
 		return path
 	}
 	return ImageBaseURL + strings.TrimPrefix(path, "/")
+}
+
+func normalizeCurrency(raw string) string {
+	c := strings.ToUpper(strings.TrimSpace(raw))
+	switch c {
+	case "", "CZK", "KČ", "KC":
+		return "CZK"
+	case "EUR", "€":
+		return "EUR"
+	default:
+		return c
+	}
 }

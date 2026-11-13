@@ -121,3 +121,55 @@ func TestParseGraphQLResponse(t *testing.T) {
 		t.Errorf("PhotoURLs = %v", it.PhotoURLs)
 	}
 }
+
+func TestBezrealitkyPricePlaceholder(t *testing.T) {
+	sampleJSON := []byte(`{
+		"data": {
+			"listAdverts": {
+				"totalCount": 3,
+				"list": [
+					{
+						"id": "1",
+						"uri": "1-item",
+						"price": 1,
+						"currency": "czk"
+					},
+					{
+						"id": "999",
+						"uri": "999-item",
+						"price": 999,
+						"currency": "CZK"
+					},
+					{
+						"id": "1000",
+						"uri": "1000-item",
+						"price": 1000,
+						"currency": "CZK"
+					}
+				]
+			}
+		}
+	}`)
+	_, list, err := ParseGraphQLResponse(sampleJSON, "https://www.bezrealitky.cz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("len = %d, want 3", len(list))
+	}
+	if list[0].PriceMinor != nil {
+		t.Errorf("1 CZK: PriceMinor = %v, want nil", *list[0].PriceMinor)
+	}
+	if list[0].Attributes["price_placeholder"] != true {
+		t.Errorf("1 CZK: price_placeholder = %v, want true", list[0].Attributes["price_placeholder"])
+	}
+	if list[1].PriceMinor != nil {
+		t.Errorf("999 CZK: PriceMinor = %v, want nil", *list[1].PriceMinor)
+	}
+	if list[1].Attributes["price_placeholder"] != true {
+		t.Errorf("999 CZK: price_placeholder = %v, want true", list[1].Attributes["price_placeholder"])
+	}
+	if list[2].PriceMinor == nil || *list[2].PriceMinor != 100000 {
+		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", list[2].PriceMinor)
+	}
+}

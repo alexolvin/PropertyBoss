@@ -34,6 +34,14 @@ const (
 //
 // Возвращает true, если объект создан.
 func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, cfg SearchConfig, l Listing, rawID int64, known map[string]bool, now time.Time) (bool, error) {
+	if l.PriceMinor != nil && *l.PriceMinor < 100000 && (l.Currency == nil || *l.Currency == "CZK") {
+		l.PriceMinor = nil
+		l.Currency = nil
+		if l.Attributes == nil {
+			l.Attributes = make(map[string]any)
+		}
+		l.Attributes["price_placeholder"] = true
+	}
 	attrs := make(map[string]any, len(l.Attributes)+2)
 	for k, v := range l.Attributes {
 		attrs[k] = v
@@ -98,7 +106,7 @@ func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, c
 		INSERT INTO object_listings (object_id, raw_listing_id, source_id, external_id,
 			match_method, match_confidence)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (object_id, source_id, external_id) DO NOTHING`,
+		ON CONFLICT (object_id, source_id, external_id) DO UPDATE SET raw_listing_id = EXCLUDED.raw_listing_id`,
 		objectID, rawID, sourceID, l.ExternalID, matchMeth, confidence,
 	); err != nil {
 		return false, err
@@ -164,6 +172,10 @@ func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, c
 	// карточка категории грубее детальной страницы (bazos: город+PSČ
 	// вместо улицы; описание обрезано «…»). После detail_fetched_at
 	// скан их не затирает — точность не деградирует.
+	var sellerType *string
+	if st, ok := l.Attributes["seller_type"].(string); ok && st != "" {
+		sellerType = &st
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE objects SET
 			last_seen_at = $2,
@@ -182,11 +194,13 @@ func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, c
 			title = CASE WHEN detail_fetched_at IS NULL
 				THEN COALESCE($13, title) ELSE title END,
 			geo_confidence = COALESCE($14, geo_confidence),
-			geo_source = COALESCE($15, geo_source)
+			geo_source = COALESCE($15, geo_source),
+			seller_type = COALESCE(seller_type, $16)
 		WHERE id = $1`,
 		objectID, now, l.Address, l.AreaSqM, l.Rooms, l.PropertyType,
 		l.Description, l.LanguageOriginal, ewkt(l.Lat, l.Lng),
 		kAttrs, uAttrs, unreliable, l.Title, l.GeoConfidence, l.GeoSource,
+		sellerType,
 	); err != nil {
 		return false, err
 	}
@@ -209,8 +223,7 @@ func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, c
 // price_history разных квартир (промышленный скан 2026-08-27:
 // 7 677 объявлений → 925 «объектов»).
 func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID string, cfg SearchConfig, l Listing, kAttrs, uAttrs string, now time.Time) (int64, string, bool, error) {
-	ded, ok := r.Dedupe[cfg.Country]
-	if !ok {
+	if _, ok := r.Dedupe[cfg.Country]; !ok {
 		return 0, "", false, errors.New("нет параметров дедупликации для страны (config: dedupe.by_country)")
 	}
 
@@ -230,14 +243,18 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 		geog := ewkt(l.Lat, l.Lng)
 		radiusM := 50.0
 		rows, err := tx.Query(ctx, `
-			SELECT id, area_sqm, rooms, property_type, current_price_minor, geo_confidence
-			FROM objects
-			WHERE country = $1 AND deal_type = $2 AND status = 'active' AND geom IS NOT NULL
-			  AND geo_confidence IN ('building', 'street', 'exact', 'address')
-			  AND NOT EXISTS (SELECT 1 FROM object_listings ol
-			                  WHERE ol.object_id = objects.id AND ol.source_id = $3)
-			  AND ST_DWithin(geom, ST_GeogFromText($4::text), $5)
-			ORDER BY geom <-> ST_GeogFromText($4::text)
+			SELECT o.id, o.area_sqm, o.rooms, o.property_type, o.current_price_minor, o.geo_confidence
+			FROM objects o
+			JOIN object_listings ol ON ol.object_id = o.id
+			JOIN raw_listings rl ON rl.id = ol.raw_listing_id
+			WHERE o.country = $1 AND o.deal_type = $2 AND o.status = 'active'
+			  AND rl.geom IS NOT NULL
+			  AND rl.area_sqm IS NOT NULL
+			  AND COALESCE(rl.attributes->>'geo_confidence', o.geo_confidence) IN ('building', 'street')
+			  AND NOT EXISTS (SELECT 1 FROM object_listings ol2
+			                  WHERE ol2.object_id = o.id AND ol2.source_id = $3)
+			  AND ST_DWithin(rl.geom, ST_GeogFromText($4::text), $5)
+			ORDER BY rl.geom <-> ST_GeogFromText($4::text)
 			LIMIT 20`,
 			cfg.Country, cfg.DealType, sourceID, *geog, radiusM)
 		if err != nil {
@@ -261,36 +278,9 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 				return c.id, matchGeo, false, nil
 			}
 		}
-	} else if l.Address != nil && strings.TrimSpace(*l.Address) != "" && l.Lat == nil {
-		// address: только при отсутствии координат
-		rows, err := tx.Query(ctx, `
-			SELECT id, area_sqm, rooms, property_type, address
-			FROM objects
-			WHERE country = $1 AND deal_type = $2 AND status = 'active' AND address IS NOT NULL
-			  AND geom IS NULL
-			  AND NOT EXISTS (SELECT 1 FROM object_listings ol
-			                  WHERE ol.object_id = objects.id AND ol.source_id = $3)`,
-			cfg.Country, cfg.DealType, sourceID)
-		if err != nil {
-			return 0, "", false, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c dedupeCandidate
-			if err := rows.Scan(&c.id, &c.area, &c.rooms, &c.propertyType, &c.address); err != nil {
-				return 0, "", false, err
-			}
-			if addressSimilarity(*l.Address, *c.address) >= ded.AddressSimilarity &&
-				criteriaMatch(l, c, ded.AreaTolerancePct) {
-				return c.id, matchAddress, false, nil
-			}
-		}
-		if err := rows.Err(); err != nil {
-			return 0, "", false, err
-		}
 	}
 
-	id, err := createObject(ctx, tx, cfg, l, kAttrs, uAttrs, now)
+	id, err := createObject(ctx, tx, sourceID, cfg, l, kAttrs, uAttrs, now)
 	if err != nil {
 		return 0, "", false, err
 	}
@@ -421,25 +411,29 @@ func criteriaMatch(l Listing, c dedupeCandidate, areaTolerancePct int) bool {
 
 // createObject — новый объект: status 'active' (default), match_confidence
 // 'high', first_seen = last_seen = время скана.
-func createObject(ctx context.Context, tx pgx.Tx, cfg SearchConfig, l Listing, kAttrs, uAttrs string, now time.Time) (int64, error) {
+func createObject(ctx context.Context, tx pgx.Tx, sourceID string, cfg SearchConfig, l Listing, kAttrs, uAttrs string, now time.Time) (int64, error) {
 	var sellerType *string
 	if st, ok := l.Attributes["seller_type"].(string); ok && st != "" {
 		sellerType = &st
+	}
+	var detailFetched *time.Time
+	if sourceID != "bazos-reality" {
+		detailFetched = &now
 	}
 	var id int64
 	err := tx.QueryRow(ctx, `
 		INSERT INTO objects (country, deal_type, geom, address, area_sqm, rooms, property_type,
 			attributes, attributes_unmapped, current_price_minor, currency,
 			description_original, language_original, match_confidence, first_seen_at, last_seen_at,
-			title, geo_confidence, geo_source, seller_type)
+			title, geo_confidence, geo_source, seller_type, detail_fetched_at)
 		VALUES ($1, $2,
 			CASE WHEN $3::text IS NULL THEN NULL ELSE ST_GeogFromText($3) END,
 			$4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13, 'high', $14, $14,
-			$15, $16, $17, $18)
+			$15, $16, $17, $18, $19)
 		RETURNING id`,
 		cfg.Country, cfg.DealType, ewkt(l.Lat, l.Lng), l.Address, l.AreaSqM, l.Rooms, l.PropertyType,
 		kAttrs, uAttrs, l.PriceMinor, l.Currency, l.Description, l.LanguageOriginal, now,
-		l.Title, l.GeoConfidence, l.GeoSource, sellerType,
+		l.Title, l.GeoConfidence, l.GeoSource, sellerType, detailFetched,
 	).Scan(&id)
 	if err != nil {
 		return 0, err
