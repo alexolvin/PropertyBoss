@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -127,6 +128,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, country st
 	checkRestore(rep, cfg)
 	// Двенадцатый чек — доступность LLM-сервера (ТЗ-R1 R1.5).
 	checkLLM(ctx, rep, cfg)
+	// Тринадцатый чек — статус systemd-юнитов (ТЗ-R1 R2 предусловие):
+	// FAIL при любом failed-юните pb-* (systemctl --user --failed).
+	checkUnits(rep)
 	return rep, nil
 }
 
@@ -367,6 +371,16 @@ FROM sources ORDER BY id`)
 			}
 			rep.add(name, INFO, detail)
 		case "active":
+			var winCount int
+			if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM scan_windows WHERE source_id=$1`, s.id).
+				Scan(&winCount); err != nil {
+				return err
+			}
+			if winCount == 0 {
+				rep.add(name, FAIL, "нет окон сканирования")
+				continue
+			}
 			var cfgCount int
 			if err := pool.QueryRow(ctx, `
 SELECT count(*) FROM search_configs WHERE source_id=$1 AND active`, s.id).
@@ -581,4 +595,32 @@ func checkLLM(ctx context.Context, rep *Report, cfg *config.Config) {
 		sinceStr = fmt.Sprintf(" с %s", st.UnavailableSince.Format("02.01.2006 15:04"))
 	}
 	rep.add("llm", INFO, fmt.Sprintf("недоступен%s (%s: %v)", sinceStr, baseURL, err))
+}
+
+// checkUnits — статус systemd-юнитов (ТЗ-R1 R2 предусловие):
+// FAIL при любом failed-юните pb-* (systemctl --user --failed).
+func checkUnits(rep *Report) {
+	cmd := exec.Command("systemctl", "--user", "list-units", "--failed", "--plain", "--no-legend", "pb-*")
+	out, err := cmd.Output()
+	if err != nil {
+		rep.add("units", INFO, fmt.Sprintf("systemctl недоступен: %v", err))
+		return
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	var failed []string
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		fields := strings.Fields(l)
+		if len(fields) > 0 && strings.HasPrefix(fields[0], "pb-") {
+			failed = append(failed, fields[0])
+		}
+	}
+	if len(failed) > 0 {
+		rep.add("units", FAIL, fmt.Sprintf("failed-юниты: %s", strings.Join(failed, ", ")))
+		return
+	}
+	rep.add("units", OK, "нет failed-юнитов pb-*")
 }

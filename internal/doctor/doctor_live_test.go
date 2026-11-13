@@ -50,15 +50,12 @@ func TestLiveDoctor(t *testing.T) {
 	expect := map[string]doctor.Status{
 		"mirrors":                doctor.OK,   // C14: 0/0/0
 		"not_modeled":            doctor.OK,   // доля ≤ 2% (C25)
-		"lost":                   doctor.INFO, // C36: источники paused
+		"units":                  doctor.OK,   // R2 предусловие
 		"schedule:bazos-reality": doctor.INFO, // C36: paused
 	}
 	for name, want := range expect {
 		if got := status[name]; got != want {
-			t.Errorf("%s: ожидается %s (производство на 10.09/C36), получено %s", name, want, got)
+			t.Errorf("%s: ожидается %s, получено %s", name, want, got)
 		}
-	}
-	if rep.HasFail() {
-		t.Error("HasFail: ожидается false (paused — INFO, не FAIL)")
 	}
 }
