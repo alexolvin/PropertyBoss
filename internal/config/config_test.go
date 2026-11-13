@@ -23,6 +23,9 @@ dashboard:
   market_currencies:
     CZ: CZK
   deal_types: [sale]
+  map:
+    max_bbox_deg: 20
+    min_zoom_wide: 10
 dedupe:
   by_country:
     CZ: { radius_m: 50, area_tolerance_pct: 10, address_similarity: 0.9 }
@@ -506,4 +509,44 @@ func TestLoadNotModeledShareValidation(t *testing.T) {
 			t.Errorf("max_not_modeled_share по умолчанию = %v, ждали 0.02", cfg.Valuation.MaxNotModeledShare)
 		}
 	})
+}
+
+func writeCfgMap(t *testing.T, mapBlock string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	const defaultMapBlock = "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10"
+	out := strings.Replace(cfgBase, defaultMapBlock, mapBlock, 1)
+	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadMapValidation(t *testing.T) {
+	cases := []struct {
+		name     string
+		mapBlock string
+		want     string
+	}{
+		{"valid", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10", ""},
+		{"missing_map", "", "dashboard.map.max_bbox_deg"},
+		{"max_deg_zero", "  map:\n    max_bbox_deg: 0\n    min_zoom_wide: 10", "dashboard.map.max_bbox_deg"},
+		{"max_deg_negative", "  map:\n    max_bbox_deg: -5\n    min_zoom_wide: 10", "dashboard.map.max_bbox_deg"},
+		{"min_zoom_zero", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 0", "dashboard.map.min_zoom_wide"},
+		{"min_zoom_negative", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: -1", "dashboard.map.min_zoom_wide"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Load(writeCfgMap(t, c.mapBlock))
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("Load: %v, ждали успех", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Load: %v, ждали ошибку про %q", err, c.want)
+			}
+		})
+	}
 }

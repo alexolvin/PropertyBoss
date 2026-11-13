@@ -566,10 +566,10 @@ func Load(path string) (*Config, error) {
 		m.PointsMax = 500 // Р4
 	}
 	if m.MaxBBoxDeg <= 0 {
-		m.MaxBBoxDeg = 20 // отсечка U30, Волна 3
+		return nil, fmt.Errorf("config: dashboard.map.max_bbox_deg обязателен и должен быть > 0")
 	}
 	if m.MinZoomWide <= 0 {
-		m.MinZoomWide = 10
+		return nil, fmt.Errorf("config: dashboard.map.min_zoom_wide обязателен и должен быть > 0")
 	}
 	if m.DefaultZoom <= 0 {
 		m.DefaultZoom = 7

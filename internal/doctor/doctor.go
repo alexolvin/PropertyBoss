@@ -597,13 +597,24 @@ func checkLLM(ctx context.Context, rep *Report, cfg *config.Config) {
 	rep.add("llm", INFO, fmt.Sprintf("недоступен%s (%s: %v)", sinceStr, baseURL, err))
 }
 
+// systemctlRunner позволяет подменять вызов systemctl в тестах.
+var systemctlRunner = func(args ...string) ([]byte, error) {
+	cmd := exec.Command("systemctl", args...)
+	return cmd.CombinedOutput()
+}
+
 // checkUnits — статус systemd-юнитов (ТЗ-R1 R2 предусловие):
 // FAIL при любом failed-юните pb-* (systemctl --user --failed).
+// Если systemctl --user завершился с ошибкой — FAIL «не удалось опросить юниты» с stderr.
 func checkUnits(rep *Report) {
-	cmd := exec.Command("systemctl", "--user", "list-units", "--failed", "--plain", "--no-legend", "pb-*")
-	out, err := cmd.Output()
+	out, err := systemctlRunner("--user", "list-units", "--failed", "--plain", "--no-legend", "pb-*")
 	if err != nil {
-		rep.add("units", INFO, fmt.Sprintf("systemctl недоступен: %v", err))
+		stderr := strings.TrimSpace(string(out))
+		if stderr != "" {
+			rep.add("units", FAIL, fmt.Sprintf("не удалось опросить юниты: %s", stderr))
+		} else {
+			rep.add("units", FAIL, fmt.Sprintf("не удалось опросить юниты: %v", err))
+		}
 		return
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")

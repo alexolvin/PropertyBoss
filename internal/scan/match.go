@@ -207,13 +207,13 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 		rows, err := tx.Query(ctx, `
 			SELECT id, area_sqm, rooms, property_type
 			FROM objects
-			WHERE country = $1 AND status = 'active' AND geom IS NOT NULL
+			WHERE country = $1 AND deal_type = $2 AND status = 'active' AND geom IS NOT NULL
 			  AND NOT EXISTS (SELECT 1 FROM object_listings ol
-			                  WHERE ol.object_id = objects.id AND ol.source_id = $2)
-			  AND ST_DWithin(geom, ST_GeogFromText($3::text), $4)
-			ORDER BY geom <-> ST_GeogFromText($3::text)
+			                  WHERE ol.object_id = objects.id AND ol.source_id = $3)
+			  AND ST_DWithin(geom, ST_GeogFromText($4::text), $5)
+			ORDER BY geom <-> ST_GeogFromText($4::text)
 			LIMIT 20`,
-			cfg.Country, sourceID, *geog, ded.RadiusM)
+			cfg.Country, cfg.DealType, sourceID, *geog, ded.RadiusM)
 		if err != nil {
 			return 0, "", false, err
 		}
@@ -241,11 +241,11 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 		rows, err := tx.Query(ctx, `
 			SELECT id, area_sqm, rooms, property_type, address
 			FROM objects
-			WHERE country = $1 AND status = 'active' AND address IS NOT NULL
+			WHERE country = $1 AND deal_type = $2 AND status = 'active' AND address IS NOT NULL
 			  AND geom IS NULL
 			  AND NOT EXISTS (SELECT 1 FROM object_listings ol
-			                  WHERE ol.object_id = objects.id AND ol.source_id = $2)`,
-			cfg.Country, sourceID)
+			                  WHERE ol.object_id = objects.id AND ol.source_id = $3)`,
+			cfg.Country, cfg.DealType, sourceID)
 		if err != nil {
 			return 0, "", false, err
 		}

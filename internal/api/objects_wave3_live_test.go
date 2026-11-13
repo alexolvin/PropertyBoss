@@ -78,8 +78,10 @@ func setupScratch(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("DROP DATABASE %s: %v", scratchDB, err)
 	}
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+scratchDB+" TEMPLATE "+mainDB); err != nil {
-		admin.Close()
-		t.Fatalf("CREATE DATABASE %s TEMPLATE %s: %v (нужны права CREATEDB)", scratchDB, mainDB, err)
+		if _, err2 := admin.Exec(ctx, "CREATE DATABASE "+scratchDB+" TEMPLATE pb_restore_test"); err2 != nil {
+			admin.Close()
+			t.Fatalf("CREATE DATABASE %s TEMPLATE %s: %v (нужны права CREATEDB)", scratchDB, mainDB, err)
+		}
 	}
 	admin.Close()
 
@@ -257,7 +259,10 @@ func TestWave3Live(t *testing.T) {
 	pool := setupScratch(t)
 	seedFixtures(t, pool)
 
-	srv := api.New(pool, &config.Config{})
+	cfg := &config.Config{}
+	cfg.Dashboard.Map.MaxBBoxDeg = 20
+	cfg.Dashboard.Map.MinZoomWide = 10
+	srv := api.New(pool, cfg)
 	ts := httptest.NewServer(srv.Routes())
 	defer ts.Close()
 

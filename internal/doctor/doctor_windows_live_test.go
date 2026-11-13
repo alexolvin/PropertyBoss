@@ -14,7 +14,8 @@ import (
 	"propertyboss/internal/doctor"
 )
 
-func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
+func setupScratchDB(t *testing.T) (*pgxpool.Pool, func()) {
+	t.Helper()
 	main := os.Getenv("PB_TEST_DSN")
 	if main == "" {
 		t.Skip("PB_TEST_DSN не задан — live-тест отключён")
@@ -34,43 +35,73 @@ func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
 
 	if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+scratchDB+" WITH (FORCE)"); err != nil {
+		admin.Close()
 		t.Fatalf("DROP DATABASE: %v", err)
 	}
-	// pb_ui_v5_w3 — готовый шаблон со схемой и расширениями без активных сессий
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+scratchDB+" TEMPLATE pb_ui_v5_w3"); err != nil {
-		t.Fatalf("CREATE DATABASE %s TEMPLATE pb_ui_v5_w3: %v", scratchDB, err)
+	// pb_restore_test / pb_ui_v5_w3 — готовый шаблон со схемой и расширениями без активных сессий
+	_, err = admin.Exec(ctx, "CREATE DATABASE "+scratchDB+" TEMPLATE pb_restore_test")
+	if err != nil {
+		_, err = admin.Exec(ctx, "CREATE DATABASE "+scratchDB+" TEMPLATE pb_ui_v5_w3")
 	}
-	t.Cleanup(func() {
-		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = admin.Exec(c, "DROP DATABASE IF EXISTS "+scratchDB+" WITH (FORCE)")
-	})
+	if err != nil {
+		admin.Close()
+		t.Fatalf("CREATE DATABASE %s TEMPLATE: %v", scratchDB, err)
+	}
 
 	scratchURL := *u
 	scratchURL.Path = "/" + scratchDB
 	pool, err := pgxpool.New(ctx, scratchURL.String())
 	if err != nil {
+		admin.Close()
 		t.Fatal(err)
 	}
-	defer pool.Close()
 
-	// Вставляем active-источник БЕЗ окон сканирования
+	cleanup := func() {
+		pool.Close()
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = admin.Exec(c, "DROP DATABASE IF EXISTS "+scratchDB+" WITH (FORCE)")
+		admin.Close()
+	}
+	return pool, cleanup
+}
+
+// TestDoctorSchedule_NoWindowsFails — активный источник со скан-конфигом и сканом, но БЕЗ окон.
+// До фикса doctor возвращал OK (так как проверял только конфиги и сканы),
+// игнорируя отсутствие окон. После фикса возвращает FAIL с "нет окон сканирования".
+func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
+	pool, cleanup := setupScratchDB(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
 	sourceID := "test-active-nowin"
+	// 1. Активный источник
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO sources (id, name, domain, country, deal_types, kind, access_policy, state)
 		VALUES ($1, 'Test No Win', 'nowin.test', 'CZ', ARRAY['sale'], 'simple', '{}', 'active')`, sourceID); err != nil {
 		t.Fatalf("insert source: %v", err)
 	}
-	// Добавляем активный search_config (чтобы проверить, что даже при наличии конфига отсутствие окон даёт FAIL)
-	if _, err := pool.Exec(ctx, `
+
+	// 2. Активный search_config
+	var cfgID int64
+	if err := pool.QueryRow(ctx, `
 		INSERT INTO search_configs (source_id, country, deal_type, property_type, active)
-		VALUES ($1, 'CZ', 'sale', 'flat', TRUE)`, sourceID); err != nil {
+		VALUES ($1, 'CZ', 'sale', 'flat', TRUE) RETURNING id`, sourceID).Scan(&cfgID); err != nil {
 		t.Fatalf("insert search_config: %v", err)
 	}
-	// Гарантируем отсутствие окон
+
+	// 3. Свежий scan_run
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO scan_runs (source_id, search_config_id, started_at, finished_at, completeness, listings_found, new_objects)
+		VALUES ($1, $2, now(), now(), 'complete', 10, 5)`, sourceID, cfgID); err != nil {
+		t.Fatalf("insert scan_run: %v", err)
+	}
+
+	// 4. Гарантируем отсутствие окон
 	if _, err := pool.Exec(ctx, `DELETE FROM scan_windows WHERE source_id = $1`, sourceID); err != nil {
 		t.Fatalf("delete scan_windows: %v", err)
 	}
@@ -103,7 +134,7 @@ func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
 		t.Errorf("ожидался текст 'нет окон сканирования', получено: %s", found.Detail)
 	}
 
-	// Теперь добавляем окно сканирования — ошибка "нет окон сканирования" должна исчезнуть
+	// Добавляем окно сканирования — ошибка "нет окон сканирования" должна уйти
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO scan_windows (source_id, country, day_of_week, hour_start, hour_end, timezone, max_requests_per_hour)
 		VALUES ($1, 'CZ', 1, 8, 20, 'Europe/Prague', 4)`, sourceID); err != nil {
@@ -121,5 +152,64 @@ func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+// TestDoctorSchedule_WindowsExist_NoActiveConfigFails — окна есть, но нет активного конфига поиска.
+// Должен сохраняться прежний текст FAIL.
+func TestDoctorSchedule_WindowsExist_NoActiveConfigFails(t *testing.T) {
+	pool, cleanup := setupScratchDB(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	sourceID := "test-active-noconfig"
+	// 1. Активный источник
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO sources (id, name, domain, country, deal_types, kind, access_policy, state)
+		VALUES ($1, 'Test No Config', 'noconfig.test', 'CZ', ARRAY['sale'], 'simple', '{}', 'active')`, sourceID); err != nil {
+		t.Fatalf("insert source: %v", err)
+	}
+
+	// 2. Окна сканирования есть
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO scan_windows (source_id, country, day_of_week, hour_start, hour_end, timezone, max_requests_per_hour)
+		VALUES ($1, 'CZ', 1, 8, 20, 'Europe/Prague', 4)`, sourceID); err != nil {
+		t.Fatalf("insert scan_windows: %v", err)
+	}
+
+	// 3. Активных конфигов нет (удаляем)
+	if _, err := pool.Exec(ctx, `DELETE FROM search_configs WHERE source_id = $1`, sourceID); err != nil {
+		t.Fatalf("delete search_configs: %v", err)
+	}
+
+	cfg := &config.Config{}
+	cfg.Valuation.MaxNotModeledShare = 0.02
+	cfg.Source.RequestIntervalMS = 2000
+
+	rep, err := doctor.Run(ctx, pool, cfg, "CZ")
+	if err != nil {
+		t.Fatalf("doctor.Run: %v", err)
+	}
+
+	var found *doctor.Check
+	for _, c := range rep.Checks {
+		if c.Name == "schedule:"+sourceID {
+			checkCopy := c
+			found = &checkCopy
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("не найден чек schedule:%s", sourceID)
+	}
+
+	if found.Status != doctor.FAIL {
+		t.Errorf("ожидался FAIL, получено %s (detail: %s)", found.Status, found.Detail)
+	}
+	wantText := "активный источник без активного конфига поиска — план расписания пуст, скан не запускается"
+	if !strings.Contains(found.Detail, wantText) {
+		t.Errorf("ожидался текст %q, получено: %s", wantText, found.Detail)
 	}
 }

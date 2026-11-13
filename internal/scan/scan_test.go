@@ -525,3 +525,57 @@ func TestLevenshtein(t *testing.T) {
 		}
 	}
 }
+
+func TestDedupeDifferentDealTypeNotMerged(t *testing.T) {
+	pool := openTestPool(t)
+	ctx := t.Context()
+	t.Cleanup(func() { sweepTestFixtures(t, context.Background(), pool) })
+	sweepTestFixtures(t, ctx, pool)
+	cfgSaleID, cfgRentID := seedTestFixtures(t, ctx, pool)
+
+	runner := NewRunner(pool, map[string]config.DedupeParams{
+		"CZ": {RadiusM: 50, AreaTolerancePct: 10, AddressSimilarity: 0.9},
+	}, nil)
+
+	cfgSale := SearchConfig{ID: cfgSaleID, SourceID: testSrcID, Country: "CZ", DealType: "sale"}
+	cfgRent := SearchConfig{ID: cfgRentID, SourceID: testSrc2ID, Country: "CZ", DealType: "rent"}
+
+	listSale := Listing{
+		ExternalID:   "sale-1",
+		URL:          "https://test.invalid/sale-1",
+		PriceMinor:   ptr(int64(500000000)),
+		Currency:     ptr("CZK"),
+		AreaSqM:      ptr("60.00"),
+		Rooms:        ptr(2),
+		PropertyType: ptr("flat"),
+		Lat:          ptr(50.08),
+		Lng:          ptr(14.42),
+	}
+	rep1 := runner.Run(ctx, testSrcID, &fakeConn{id: testSrcID, listings: []Listing{listSale}}, cfgSale)
+	if rep1.Err != nil || rep1.NewObjects != 1 {
+		t.Fatalf("run sale: %v, new=%d", rep1.Err, rep1.NewObjects)
+	}
+	saleObjID := objectIDByLink(t, ctx, pool, testSrcID, "sale-1")
+
+	// Тот же адрес и координаты, но аренда
+	listRent := Listing{
+		ExternalID:   "rent-1",
+		URL:          "https://test.invalid/rent-1",
+		PriceMinor:   ptr(int64(2000000)),
+		Currency:     ptr("CZK"),
+		AreaSqM:      ptr("60.00"),
+		Rooms:        ptr(2),
+		PropertyType: ptr("flat"),
+		Lat:          ptr(50.08),
+		Lng:          ptr(14.42),
+	}
+	rep2 := runner.Run(ctx, testSrc2ID, &fakeConn{id: testSrc2ID, listings: []Listing{listRent}}, cfgRent)
+	if rep2.Err != nil || rep2.NewObjects != 1 {
+		t.Fatalf("run rent: %v, new=%d (ждали создание отдельного объекта, а не слияние)", rep2.Err, rep2.NewObjects)
+	}
+	rentObjID := objectIDByLink(t, ctx, pool, testSrc2ID, "rent-1")
+
+	if saleObjID == rentObjID {
+		t.Fatalf("ЛОЖНОЕ СЛИЯНИЕ: аренда (deal_type=rent) слита с продажей (deal_type=sale) в объект %d", saleObjID)
+	}
+}
