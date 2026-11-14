@@ -342,8 +342,8 @@ func matchOrder2(l Listing, c dedupeCandidate) bool {
 	if l.PropertyType == nil || c.propertyType == nil || *l.PropertyType != *c.propertyType {
 		return false
 	}
-	// 3. одинаковая диспозиция (rooms)
-	if l.Rooms == nil || c.rooms == nil || *l.Rooms != *c.rooms {
+	// 3. одинаковая диспозиция (rooms): не требует rooms при отсутствии у одного из объектов
+	if l.Rooms != nil && c.rooms != nil && *l.Rooms != *c.rooms {
 		return false
 	}
 	// 4. |Δ площади| <= 2 м²

@@ -74,6 +74,8 @@ type detailWrapper struct {
 		Sold    *bool  `json:"soldOrRented"`
 		Offer   struct {
 			Category string `json:"category"`
+			Purpose  string `json:"purpose"`
+			Property string `json:"property"`
 			Price    struct {
 				Type     string   `json:"type"`
 				Total    *float64 `json:"total"`
@@ -174,6 +176,9 @@ func convertItem(item offerItem) scan.Listing {
 	if item.Location.Latitude != 0 && item.Location.Longitude != 0 {
 		lat := item.Location.Latitude
 		lng := item.Location.Longitude
+		if lat < 25.0 && lng > 40.0 {
+			lat, lng = lng, lat
+		}
 		l.Lat = &lat
 		l.Lng = &lng
 		src := "source"
@@ -215,18 +220,20 @@ func convertItem(item offerItem) scan.Listing {
 
 // DetailData — результат разбора детальной страницы.
 type DetailData struct {
-	ID          string
-	ExternalURL string
-	Description string
-	SellerType  string
-	PriceMinor  *int64
-	Currency    string
-	AreaSqM     *string
-	Rooms       *int
-	Address     string
-	Lat, Lng    *float64
-	Precision   string
-	Deleted     bool
+	ID           string
+	ExternalURL  string
+	Description  string
+	SellerType   string
+	PriceMinor   *int64
+	Currency     string
+	AreaSqM      *string
+	Rooms        *int
+	Address      string
+	Lat, Lng     *float64
+	Precision    string
+	DealType     string
+	PropertyType string
+	Deleted      bool
 }
 
 // ParseDetail разбирает детальную страницу realingo.
@@ -289,9 +296,19 @@ func ParseDetail(pageHTML string) (*DetailData, error) {
 			d.Address = strings.TrimSpace(off.Offer.Location.Address)
 		}
 
+		if off.Offer.Purpose != "" {
+			d.DealType = mapPurpose(off.Offer.Purpose)
+		}
+		if pt := mapPropertyType(off.Offer.Property, off.Offer.Category); pt != "" {
+			d.PropertyType = pt
+		}
+
 		if off.Offer.Location.Latitude != 0 && off.Offer.Location.Longitude != 0 {
 			lat := off.Offer.Location.Latitude
 			lng := off.Offer.Location.Longitude
+			if lat < 25.0 && lng > 40.0 {
+				lat, lng = lng, lat
+			}
 			d.Lat = &lat
 			d.Lng = &lng
 			d.Precision = mapPrecision(off.Offer.Location.LocationPrecision)
@@ -331,6 +348,17 @@ func mapRooms(category string) int {
 		return 6
 	default:
 		return 0
+	}
+}
+
+func mapPurpose(p string) string {
+	switch strings.ToUpper(p) {
+	case "SELL":
+		return "sale"
+	case "RENT":
+		return "rent"
+	default:
+		return strings.ToLower(p)
 	}
 }
 

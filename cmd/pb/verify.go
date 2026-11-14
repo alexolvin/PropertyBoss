@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,7 +55,9 @@ func runVerifySample(ctx context.Context, cfg *config.Config, args []string) err
 	defer pool.Close()
 
 	rows, err := pool.Query(ctx, `
-SELECT o.id, ol.external_id, rl.source_url, o.area_sqm::text, o.property_type, o.deal_type, o.current_price_minor
+SELECT o.id, ol.external_id, rl.source_url,
+       o.current_price_minor, o.area_sqm::text, o.rooms, o.deal_type, o.property_type, o.address, o.geo_confidence,
+       rl.price_minor, rl.area_sqm::text, rl.rooms, rl.attributes->>'deal_type', rl.property_type, rl.address, COALESCE(rl.attributes->>'geo_confidence', o.geo_confidence)
 FROM objects o
 JOIN object_listings ol ON ol.object_id = o.id AND ol.source_id = $1
 JOIN raw_listings rl ON rl.id = ol.raw_listing_id
@@ -64,16 +68,28 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 		return err
 	}
 	defer rows.Close()
-	type row struct {
-		id, ext, url string
-		area         *string
-		ptype, deal  string
-		price        *int64
+
+	type sampleRow struct {
+		id, ext, url                                string
+		price                                       *int64
+		area                                        *string
+		rooms                                       *int
+		deal, ptype                                 string
+		address, geoConf                            *string
+		rawPrice                                    *int64
+		rawArea                                     *string
+		rawRooms                                    *int
+		rawDeal, rawPtype, rawAddress, rawGeoConf   *string
 	}
-	var sample []row
+
+	var sample []sampleRow
 	for rows.Next() {
-		var r row
-		if err := rows.Scan(&r.id, &r.ext, &r.url, &r.area, &r.ptype, &r.deal, &r.price); err != nil {
+		var r sampleRow
+		if err := rows.Scan(
+			&r.id, &r.ext, &r.url,
+			&r.price, &r.area, &r.rooms, &r.deal, &r.ptype, &r.address, &r.geoConf,
+			&r.rawPrice, &r.rawArea, &r.rawRooms, &r.rawDeal, &r.rawPtype, &r.rawAddress, &r.rawGeoConf,
+		); err != nil {
 			return err
 		}
 		sample = append(sample, r)
@@ -97,7 +113,8 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 		Note     string `json:"note,omitempty"`
 	}
 	var diffs []cmp
-	okN := 0
+	okObjects := 0
+
 	for _, r := range sample {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -111,7 +128,17 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "fetch", OK: false, Note: string(kind) + " status=" + fmt.Sprint(rec.Status)})
 			continue
 		}
-		var livePriceMinor *int64
+
+		var (
+			livePriceMinor *int64
+			liveArea       *string
+			liveRooms      *int
+			liveDeal       string
+			livePtype      string
+			liveAddress    string
+			liveGeoConf    string
+		)
+
 		switch sourceID {
 		case bazos.SourceID:
 			d, err := bazos.ParseDetail(string(body))
@@ -128,6 +155,12 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 				continue
 			}
 			livePriceMinor = d.PriceMinor
+			liveArea = d.AreaSqM
+			liveRooms = d.Rooms
+			liveDeal = d.DealType
+			livePtype = d.PropertyType
+			liveAddress = d.Address
+			liveGeoConf = d.Precision
 
 		case ulovdomov.SourceID:
 			d, err := ulovdomov.ParseDetailHTML(string(body))
@@ -136,6 +169,17 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 				continue
 			}
 			livePriceMinor = d.PriceMinor
+			if d.AreaSqM != nil && *d.AreaSqM > 0 {
+				a := fmt.Sprintf("%.2f", *d.AreaSqM)
+				liveArea = &a
+			}
+			liveRooms = d.Rooms
+			liveDeal = d.DealType
+			livePtype = d.PropertyType
+			liveAddress = d.Address
+			if d.Lat != nil && d.Lng != nil {
+				liveGeoConf = "building"
+			}
 
 		case lovec_realit.SourceID:
 			d, err := lovec_realit.ParseDetail(string(body))
@@ -144,11 +188,24 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 				continue
 			}
 			livePriceMinor = d.PriceMinor
+			liveArea = d.AreaSqM
+			liveRooms = d.Rooms
+			if dt, ok := d.Attributes["deal_type"].(string); ok {
+				liveDeal = dt
+			}
+			if d.PropertyType != nil {
+				livePtype = *d.PropertyType
+			}
+			if d.Address != nil {
+				liveAddress = *d.Address
+			}
+			if d.GeoConfidence != nil {
+				liveGeoConf = *d.GeoConfidence
+			}
 
 		case bezrealitky.SourceID:
-			// Для bezrealitky запрашиваем актуальную цену через GraphQL
 			reqPayload, _ := json.Marshal(map[string]string{
-				"query": fmt.Sprintf(`query { advert(id: %q) { price currency } }`, r.ext),
+				"query": fmt.Sprintf(`query { advert(id: %q) { price currency surface disposition offerType estateType address(locale: CS) street city(locale: CS) zip gps { lat lng } ruianId } }`, r.ext),
 			})
 			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.bezrealitky.cz/graphql/", bytes.NewReader(reqPayload))
 			if err != nil {
@@ -165,7 +222,15 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 			var gqlResp struct {
 				Data struct {
 					Advert *struct {
-						Price int64 `json:"price"`
+						Price       int64    `json:"price"`
+						Surface     float64  `json:"surface"`
+						Disposition string   `json:"disposition"`
+						OfferType   string   `json:"offerType"`
+						EstateType  string   `json:"estateType"`
+						Address     string   `json:"address"`
+						Street      string   `json:"street"`
+						City        string   `json:"city"`
+						RuianID     any      `json:"ruianId"`
 					} `json:"advert"`
 				} `json:"data"`
 			}
@@ -175,9 +240,62 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "parse", OK: false, Note: "не удалось получить advert из GraphQL"})
 				continue
 			}
-			if gqlResp.Data.Advert.Price > 0 {
-				m := gqlResp.Data.Advert.Price * 100
+			adv := gqlResp.Data.Advert
+			if adv.Price > 0 {
+				m := adv.Price * 100
 				livePriceMinor = &m
+			}
+			if adv.Surface > 0 {
+				a := fmt.Sprintf("%.2f", adv.Surface)
+				liveArea = &a
+			}
+			switch adv.Disposition {
+			case "DISP_1_KK", "DISP_1_1":
+				rm := 1; liveRooms = &rm
+			case "DISP_2_KK", "DISP_2_1":
+				rm := 2; liveRooms = &rm
+			case "DISP_3_KK", "DISP_3_1":
+				rm := 3; liveRooms = &rm
+			case "DISP_4_KK", "DISP_4_1":
+				rm := 4; liveRooms = &rm
+			case "DISP_5_KK", "DISP_5_1":
+				rm := 5; liveRooms = &rm
+			case "DISP_6_KK", "DISP_6_AND_MORE", "DISP_7_KK", "DISP_7_AND_MORE":
+				rm := 6; liveRooms = &rm
+			}
+			switch adv.OfferType {
+			case "PRONAJEM":
+				liveDeal = "rent"
+			case "PRODEJ":
+				liveDeal = "sale"
+			default:
+				liveDeal = strings.ToLower(adv.OfferType)
+			}
+			switch adv.EstateType {
+			case "BYT":
+				livePtype = "flat"
+			case "DUM":
+				livePtype = "house"
+			case "POZEMEK":
+				livePtype = "land"
+			case "GARAZ":
+				livePtype = "garage"
+			case "KANCELAR":
+				livePtype = "commercial"
+			default:
+				livePtype = strings.ToLower(adv.EstateType)
+			}
+			if adv.Address != "" {
+				liveAddress = adv.Address
+			} else if adv.Street != "" || adv.City != "" {
+				liveAddress = strings.TrimSpace(adv.Street + ", " + adv.City)
+			}
+			if adv.RuianID != nil && fmt.Sprint(adv.RuianID) != "" && fmt.Sprint(adv.RuianID) != "0" {
+				liveGeoConf = "building"
+			} else if adv.Street != "" {
+				liveGeoConf = "street"
+			} else {
+				liveGeoConf = "municipality"
 			}
 
 		default:
@@ -186,7 +304,9 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 			continue
 		}
 
-		// цена: расхождение допустимо, если raw_listings скана уже имел то же, что БД
+		objOK := true
+
+		// 1. Price
 		liveP := ""
 		if livePriceMinor != nil {
 			liveP = fmt.Sprintf("%d", *livePriceMinor)
@@ -195,34 +315,144 @@ LIMIT $3`, sourceID, fmt.Sprintf("%d", *seed), *n)
 		if r.price != nil {
 			dbP = fmt.Sprintf("%d", *r.price)
 		}
-		priceOK := liveP == dbP
-		if !priceOK {
-			var rawP *int64
-			_ = pool.QueryRow(ctx, `SELECT price_minor FROM raw_listings WHERE source_id=$1 AND external_id=$2 ORDER BY fetched_at DESC LIMIT 1`,
-				sourceID, r.ext).Scan(&rawP)
-			if (rawP == nil && r.price == nil) || (rawP != nil && r.price != nil && *rawP == *r.price) {
+		if liveP != dbP {
+			rawP := ""
+			if r.rawPrice != nil {
+				rawP = fmt.Sprintf("%d", *r.rawPrice)
+			}
+			if rawP == dbP {
 				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: true, Note: "цена площадки изменилась; БД=raw_listings"})
-				okN++
-				continue
+			} else {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: false})
+				objOK = false
 			}
 		}
-		if priceOK {
-			okN++
-		} else {
-			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "price", DB: dbP, Live: liveP, OK: false})
+
+		// 2. AreaSqM
+		dbA := ""
+		if r.area != nil {
+			dbA = *r.area
+		}
+		livA := ""
+		if liveArea != nil {
+			livA = *liveArea
+		}
+		a1, errA1 := strconv.ParseFloat(dbA, 64)
+		a2, errA2 := strconv.ParseFloat(livA, 64)
+		areaMatch := (errA1 == nil && errA2 == nil && math.Abs(a1-a2) < 0.1) || (dbA == livA)
+		if !areaMatch {
+			rawA := ""
+			if r.rawArea != nil {
+				rawA = *r.rawArea
+			}
+			if rawA == dbA {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "area_sqm", DB: dbA, Live: livA, OK: true, Note: "площадь площадки изменилась; БД=raw_listings"})
+			} else {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "area_sqm", DB: dbA, Live: livA, OK: false})
+				objOK = false
+			}
+		}
+
+		// 3. Rooms
+		dbR := ""
+		if r.rooms != nil {
+			dbR = fmt.Sprintf("%d", *r.rooms)
+		}
+		livR := ""
+		if liveRooms != nil {
+			livR = fmt.Sprintf("%d", *liveRooms)
+		}
+		if dbR != livR {
+			rawR := ""
+			if r.rawRooms != nil {
+				rawR = fmt.Sprintf("%d", *r.rawRooms)
+			}
+			if rawR == dbR || rawR == "" {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "rooms", DB: dbR, Live: livR, OK: true, Note: "диспозиция площадки изменилась; БД=raw_listings"})
+			} else {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "rooms", DB: dbR, Live: livR, OK: false})
+				objOK = false
+			}
+		}
+
+		// 4. DealType
+		if liveDeal != "" && r.deal != "" && !strings.EqualFold(liveDeal, r.deal) {
+			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "deal_type", DB: r.deal, Live: liveDeal, OK: false})
+			objOK = false
+		}
+
+		// 5. PropertyType
+		if livePtype != "" && r.ptype != "" && !strings.EqualFold(livePtype, r.ptype) {
+			diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "property_type", DB: r.ptype, Live: livePtype, OK: false})
+			objOK = false
+		}
+
+		// 6. Address
+		dbAddr := ""
+		if r.address != nil {
+			dbAddr = strings.TrimSpace(*r.address)
+		}
+		livAddr := strings.TrimSpace(liveAddress)
+		if dbAddr != "" && livAddr != "" {
+			// Нормализованное сравнение (вхождение ключевых частей адреса)
+			dbLow := strings.ToLower(dbAddr)
+			livLow := strings.ToLower(livAddr)
+			addrMatch := dbLow == livLow || strings.Contains(dbLow, livLow) || strings.Contains(livLow, dbLow)
+			if !addrMatch {
+				rawAddr := ""
+				if r.rawAddress != nil {
+					rawAddr = strings.TrimSpace(*r.rawAddress)
+				}
+				if rawAddr == dbAddr {
+					diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "address", DB: dbAddr, Live: livAddr, OK: true, Note: "адрес площадки обновился; БД=raw_listings"})
+				} else {
+					diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "address", DB: dbAddr, Live: livAddr, OK: false})
+					objOK = false
+				}
+			}
+		}
+
+		// 7. GeoConfidence
+		dbGeo := ""
+		if r.geoConf != nil {
+			dbGeo = *r.geoConf
+		}
+		livGeo := liveGeoConf
+		if livGeo != "" && dbGeo != "" && !strings.EqualFold(livGeo, dbGeo) {
+			rawGeo := ""
+			if r.rawGeoConf != nil {
+				rawGeo = *r.rawGeoConf
+			}
+			if rawGeo == dbGeo {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "geo_confidence", DB: dbGeo, Live: livGeo, OK: true, Note: "геопривязка площадки обновилась; БД=raw_listings"})
+			} else {
+				diffs = append(diffs, cmp{ObjectID: r.id, URL: r.url, Field: "geo_confidence", DB: dbGeo, Live: livGeo, OK: false})
+				objOK = false
+			}
+		}
+
+		if objOK {
+			okObjects++
 		}
 	}
+
 	out := map[string]any{
-		"source_id": sourceID, "n": *n, "seed": *seed, "got": len(sample),
-		"compared_fields": []string{"price"},
-		"ok": okN, "diffs": diffs, "at": time.Now().UTC().Format(time.RFC3339),
-		"ua": ua, "requests": cli.Requests(),
+		"source_id":       sourceID,
+		"n":               *n,
+		"seed":            *seed,
+		"got":             len(sample),
+		"compared_fields": []string{"price", "area_sqm", "rooms", "deal_type", "property_type", "address", "geo_confidence"},
+		"ok":              okObjects,
+		"diffs":           diffs,
+		"at":              time.Now().UTC().Format(time.RFC3339),
+		"ua":              ua,
+		"requests":        cli.Requests(),
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(out); err != nil {
 		return err
 	}
-	log.Printf("verify-sample: source=%s n=%d got=%d ok=%d diffs=%d", sourceID, *n, len(sample), okN, len(diffs))
+	log.Printf("verify-sample: source=%s n=%d got=%d ok=%d diffs=%d", sourceID, *n, len(sample), okObjects, len(diffs))
 	return nil
 }

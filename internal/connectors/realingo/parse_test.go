@@ -229,3 +229,17 @@ func TestRealingoPricePlaceholder(t *testing.T) {
 		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", l1000.PriceMinor)
 	}
 }
+
+func TestRealingoInvertedCoords(t *testing.T) {
+	var item offerItem
+	item.ID = "test-inv"
+	item.Location.Latitude = 14.141641
+	item.Location.Longitude = 50.081167
+	l := convertItem(item)
+	if l.Lat == nil || l.Lng == nil {
+		t.Fatalf("expected coords not nil")
+	}
+	if *l.Lat != 50.081167 || *l.Lng != 14.141641 {
+		t.Errorf("expected Lat=50.081167, Lng=14.141641, got Lat=%v, Lng=%v", *l.Lat, *l.Lng)
+	}
+}

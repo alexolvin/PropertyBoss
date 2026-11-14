@@ -155,6 +155,9 @@ func convertAdvert(adv AdvertDTO) scan.Listing {
 	}
 
 	// DealType / PropertyType
+	if adv.AdvertType != "" {
+		l.Attributes["deal_type"] = strings.ToLower(adv.AdvertType)
+	}
 	pt := mapPropertyType(adv.IDAdvertCategory)
 	l.PropertyType = &pt
 
@@ -201,6 +204,9 @@ func convertAdvert(adv AdvertDTO) scan.Listing {
 	if adv.Address.Lat != nil && adv.Address.Lon != nil && *adv.Address.Lat != 0 && *adv.Address.Lon != 0 {
 		lat := *adv.Address.Lat
 		lng := *adv.Address.Lon
+		if lat < 25.0 && lng > 40.0 {
+			lat, lng = lng, lat
+		}
 		l.Lat = &lat
 		l.Lng = &lng
 	}

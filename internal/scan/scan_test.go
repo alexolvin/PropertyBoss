@@ -39,18 +39,19 @@ func (f *fakeConn) Scan(ctx context.Context, cfg SearchConfig) ([]Listing, *Issu
 
 func listingA(priceMinor int64, posted time.Time) Listing {
 	return Listing{
-		ExternalID:   "a-1",
-		URL:          "https://test.invalid/a-1",
-		PriceMinor:   &priceMinor,
-		Currency:     ptr("CZK"),
-		AreaSqM:      ptr("62.50"),
-		Rooms:        ptr(3),
-		PropertyType: ptr("byt"),
-		Lat:          ptr(50.08),
-		Lng:          ptr(14.42),
-		Address:      ptr("Karlova ul. 5, Praha"),
-		PostedAt:     &posted,
-		Attributes:   map[string]any{"has_gas": true, "unknown_attr": "x"},
+		ExternalID:    "a-1",
+		URL:           "https://test.invalid/a-1",
+		PriceMinor:    &priceMinor,
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("62.50"),
+		Rooms:         ptr(3),
+		PropertyType:  ptr("byt"),
+		Lat:           ptr(50.08),
+		Lng:           ptr(14.42),
+		GeoConfidence: ptr("street"),
+		Address:       ptr("Karlova ul. 5, Praha"),
+		PostedAt:      &posted,
+		Attributes:    map[string]any{"has_gas": true, "unknown_attr": "x"},
 	}
 }
 
@@ -186,7 +187,7 @@ func TestScanPipeline(t *testing.T) {
 	}
 
 	objID := objectIDByLink(t, ctx, pool, testSrcID, "a-1")
-	assertObjectFields(t, ctx, pool, objID, 123456789, `{"has_gas":true}`, `{"unknown_attr":"x"}`, false)
+	assertObjectFields(t, ctx, pool, objID, 123456789, `{"has_gas":true, "rooms": 3, "area_sqm": "62.50"}`, `{"unknown_attr":"x"}`, false)
 	assertScanRun(t, ctx, pool, rep1.RunID, "complete", "", 2, 2)
 	var rawCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM raw_listings WHERE source_id = $1`, testSrcID).Scan(&rawCount); err != nil {
@@ -212,7 +213,7 @@ func TestScanPipeline(t *testing.T) {
 		t.Fatalf("run2: completeness=%s listings=%d new=%d, ждали complete/2/0",
 			rep2.Completeness, rep2.Listings, rep2.NewObjects)
 	}
-	assertObjectFields(t, ctx, pool, objID, 120000000, `{"has_gas":true}`, `{"unknown_attr":"x"}`, true)
+	assertObjectFields(t, ctx, pool, objID, 120000000, `{"has_gas":true, "rooms": 3, "area_sqm": "62.50"}`, `{"unknown_attr":"x"}`, true)
 	var phCount int
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*) FROM price_history WHERE object_id = $1 AND source_id = $2`,
@@ -224,7 +225,7 @@ func TestScanPipeline(t *testing.T) {
 	}
 	// B: дата не двигалась — флаг не ставится.
 	objB := objectIDByLink(t, ctx, pool, testSrcID, "b-1")
-	assertObjectFields(t, ctx, pool, objB, 0, `{}`, `{}`, false)
+	assertObjectFields(t, ctx, pool, objB, 0, `{"rooms": 2}`, `{}`, false)
 	var bPrice *int64
 	if err := pool.QueryRow(ctx, `SELECT current_price_minor FROM objects WHERE id = $1`, objB).Scan(&bPrice); err != nil {
 		t.Fatal(err)
@@ -268,21 +269,22 @@ func TestScanPipeline(t *testing.T) {
 	}
 	assertScanRun(t, ctx, pool, rep5.RunID, "partial", "", 0, 0)
 
-	// 6. Дедупликация по координатам (другой источник, тот же объект):
-	// c-1 в ~16 м от a-1, те же площадь/комнаты/тип → ссылка на тот же
-	// объект, match_method='geo', новый объект не создаётся.
+	// 6. Дедупликация по координатам (Order 2, R2.5):
+	// c-1 в ~16 м от a-1, те же площадь/комнаты/тип, цена 120M, geo_confidence=street
+	// → ссылка на тот же объект, match_method='geo', новый объект не создаётся.
 	rep6 := runner.Run(ctx, testSrc2ID, &fakeConn{
 		id: testSrc2ID,
 		listings: []Listing{{
-			ExternalID:   "c-1",
-			URL:          "https://test2.invalid/c-1",
-			PriceMinor:   ptr(int64(150000000)),
-			Currency:     ptr("CZK"),
-			AreaSqM:      ptr("62.50"),
-			Rooms:        ptr(3),
-			PropertyType: ptr("byt"),
-			Lat:          ptr(50.0801),
-			Lng:          ptr(14.4201),
+			ExternalID:    "c-1",
+			URL:           "https://test2.invalid/c-1",
+			PriceMinor:    ptr(int64(120000000)),
+			Currency:      ptr("CZK"),
+			AreaSqM:       ptr("62.50"),
+			Rooms:         ptr(3),
+			PropertyType:  ptr("byt"),
+			Lat:           ptr(50.0801),
+			Lng:           ptr(14.4201),
+			GeoConfidence: ptr("street"),
 		}},
 	}, cfg2)
 	if rep6.Err != nil {
@@ -293,9 +295,9 @@ func TestScanPipeline(t *testing.T) {
 	}
 	assertLinkMethod(t, ctx, pool, objID, testSrc2ID, "c-1", "geo", "high")
 
-	// 7. Дедупликация по адресу (нет координат): сходство выше порога,
-	// комнаты/тип совпадают → match_method='address', confidence='low'
-	// (ТЗ §8.1: не сливается молча).
+	// 7. Объявление без координат (только адрес):
+	// В R2.5 адресное слияние без координат запрещено во избежание ложных слияний.
+	// Создаётся отдельный объект (newObjects = 1).
 	rep7 := runner.Run(ctx, testSrc2ID, &fakeConn{
 		id: testSrc2ID,
 		listings: []Listing{{
@@ -309,13 +311,11 @@ func TestScanPipeline(t *testing.T) {
 	if rep7.Err != nil {
 		t.Fatalf("run7: %v", rep7.Err)
 	}
-	if rep7.NewObjects != 0 {
-		t.Fatalf("run7: new=%d, ждали 0 (адрес совпал с B)", rep7.NewObjects)
+	if rep7.NewObjects != 1 {
+		t.Fatalf("run7: new=%d, ждали 1 (адрес без координат не сливается по R2.5)", rep7.NewObjects)
 	}
-	assertLinkMethod(t, ctx, pool, objB, testSrc2ID, "d-1", "address", "low")
 
-	// 8. Тот же адрес, но комнаты не совпадают → НЕ совпадение, новый
-	// объект (критерии §8.1 обязательны вместе с адресом).
+	// 8. Тот же адрес, но комнаты не совпадают → новый объект.
 	rep8 := runner.Run(ctx, testSrc2ID, &fakeConn{
 		id: testSrc2ID,
 		listings: []Listing{{
@@ -367,8 +367,8 @@ func TestScanPipeline(t *testing.T) {
 		testSrcID, testSrc2ID).Scan(&totalObjects); err != nil {
 		t.Fatal(err)
 	}
-	if totalObjects != 4 {
-		t.Fatalf("objects: %d, ждали 4 (A, B, E, F)", totalObjects)
+	if totalObjects != 5 {
+		t.Fatalf("objects: %d, ждали 5 (A, B, D, E, F)", totalObjects)
 	}
 }
 
@@ -718,5 +718,61 @@ func TestDedupeR25_Order1_Order2(t *testing.T) {
 	coarseID := objectIDByLink(t, ctx, pool, testSrc2ID, "src2-coarse")
 	if origID == coarseID {
 		t.Fatalf("ЛОЖНОЕ СЛИЯНИЕ: объект с geo_confidence=municipality слит по Order 2!")
+	}
+
+	// 5. Order 2: rooms == nil на одной из площадок (R2.14) -> ДОЛЖНО сливаться
+	listNilRooms := Listing{
+		ExternalID:    "src2-nilrooms",
+		URL:           "https://test2.invalid/nilrooms",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         nil, // площадка не указала комнаты
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+	}
+	sweepTestFixtures(t, ctx, pool)
+	cfgSaleID, _ = seedTestFixtures(t, ctx, pool)
+	cfgSale = SearchConfig{ID: cfgSaleID, SourceID: testSrcID, Country: "CZ", DealType: "sale"}
+	cfgSale2 = SearchConfig{ID: cfgSaleID, SourceID: testSrc2ID, Country: "CZ", DealType: "sale"}
+	runner.Run(ctx, testSrcID, &fakeConn{id: testSrcID, listings: []Listing{listOrig2}}, cfgSale)
+	origID2 := objectIDByLink(t, ctx, pool, testSrcID, "src1-02")
+	repNilRooms := runner.Run(ctx, testSrc2ID, &fakeConn{id: testSrc2ID, listings: []Listing{listNilRooms}}, cfgSale2)
+	if repNilRooms.Err != nil || repNilRooms.NewObjects != 0 {
+		t.Fatalf("rooms=nil should merge under Order 2: %v, new=%d", repNilRooms.Err, repNilRooms.NewObjects)
+	}
+	nilRoomsObjID := objectIDByLink(t, ctx, pool, testSrc2ID, "src2-nilrooms")
+	if origID2 != nilRoomsObjID {
+		t.Fatalf("rooms=nil merge failed: orig=%d, nilrooms=%d", origID2, nilRoomsObjID)
+	}
+
+	// 6. Order 2: conflicting rooms (rooms=3 vs rooms=2) -> НЕ должно сливаться
+	listConflictRooms := Listing{
+		ExternalID:    "src2-conflictrooms",
+		URL:           "https://test2.invalid/conflictrooms",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(3), // конфликт: 3 != 2
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+	}
+	sweepTestFixtures(t, ctx, pool)
+	cfgSaleID, _ = seedTestFixtures(t, ctx, pool)
+	cfgSale = SearchConfig{ID: cfgSaleID, SourceID: testSrcID, Country: "CZ", DealType: "sale"}
+	cfgSale2 = SearchConfig{ID: cfgSaleID, SourceID: testSrc2ID, Country: "CZ", DealType: "sale"}
+	runner.Run(ctx, testSrcID, &fakeConn{id: testSrcID, listings: []Listing{listOrig2}}, cfgSale)
+	origID3 := objectIDByLink(t, ctx, pool, testSrcID, "src1-02")
+	repConflict := runner.Run(ctx, testSrc2ID, &fakeConn{id: testSrc2ID, listings: []Listing{listConflictRooms}}, cfgSale2)
+	if repConflict.Err != nil || repConflict.NewObjects != 1 {
+		t.Fatalf("conflicting rooms should create separate object, new=%d", repConflict.NewObjects)
+	}
+	conflictID := objectIDByLink(t, ctx, pool, testSrc2ID, "src2-conflictrooms")
+	if origID3 == conflictID {
+		t.Fatalf("ЛОЖНОЕ СЛИЯНИЕ: объекты с разным числом комнат (2 vs 3) слиты по Order 2!")
 	}
 }

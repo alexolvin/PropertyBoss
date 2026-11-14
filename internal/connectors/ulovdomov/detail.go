@@ -49,6 +49,7 @@ type Detail struct {
 	Floors       *int
 	Floor        *int
 	PropertyType string
+	DealType     string
 	Photos       []string
 	SellerType   string // private|agency|developer
 	SellerName   string
@@ -123,6 +124,16 @@ func ParseDetailHTML(page string) (*Detail, error) {
 		Attrs:     map[string]any{},
 		Unmapped:  map[string]any{},
 	}
+	if o.OfferTypeID != "" {
+		switch strings.ToLower(o.OfferTypeID) {
+		case "sale", "prodej":
+			d.DealType = "sale"
+		case "rent", "pronajem":
+			d.DealType = "rent"
+		default:
+			d.DealType = strings.ToLower(o.OfferTypeID)
+		}
+	}
 	if o.Description != "" {
 		d.Description = string(probe.Redact([]byte(o.Description), "text/plain"))
 	}
@@ -168,9 +179,25 @@ func ParseDetailHTML(page string) (*Detail, error) {
 			d.Unmapped["commission_in_price"] = true
 		}
 	}
-	if len(o.Parameters) > 0 && o.Parameters[0] == '{' {
+	if len(o.Parameters) > 0 {
 		var p map[string]json.RawMessage
-		if err := json.Unmarshal(o.Parameters, &p); err == nil {
+		if o.Parameters[0] == '{' {
+			_ = json.Unmarshal(o.Parameters, &p)
+		} else if o.Parameters[0] == '[' {
+			var arr []json.RawMessage
+			if err := json.Unmarshal(o.Parameters, &arr); err == nil {
+				p = make(map[string]json.RawMessage, len(arr))
+				for _, elem := range arr {
+					var item struct {
+						Name string `json:"name"`
+					}
+					if err := json.Unmarshal(elem, &item); err == nil && item.Name != "" {
+						p[item.Name] = elem
+					}
+				}
+			}
+		}
+		if len(p) > 0 {
 			applyParams(d, p)
 		}
 	}
@@ -292,6 +319,16 @@ func applyParams(d *Detail, params map[string]json.RawMessage) {
 			d.AreaSqM = f
 			d.Attrs["area_sqm"] = *f
 		}
+	} else if p := get("floorArea"); p.text != "" {
+		if f := parseM2(p.text); f != nil {
+			d.AreaSqM = f
+			d.Attrs["area_sqm"] = *f
+		}
+	} else if p := get("builtUpArea"); p.text != "" {
+		if f := parseM2(p.text); f != nil {
+			d.AreaSqM = f
+			d.Attrs["area_sqm"] = *f
+		}
 	}
 	if p := get("estateArea"); p.text != "" {
 		if f := parseM2(p.text); f != nil {
@@ -312,14 +349,36 @@ func applyParams(d *Detail, params map[string]json.RawMessage) {
 			d.Attrs["floor"] = n
 		}
 	}
-	if p := get("roomCount"); p.id != "" {
-		if n := roomsFromID(p.id); n > 0 {
+	if p := get("roomCount"); p.id != "" || p.text != "" {
+		id := p.id
+		if id == "" {
+			id = p.text
+		}
+		if n := roomsFromID(id); n > 0 {
 			d.Rooms = &n
 			d.Attrs["rooms"] = n
 		}
 	}
-	if p := get("propertyType"); p.id != "" {
-		d.PropertyType = p.id
+	if d.Rooms == nil {
+		if p := get("disposition"); p.id != "" || p.text != "" {
+			id := p.id
+			if id == "" {
+				id = p.text
+			}
+			if n := roomsFromID(id); n > 0 {
+				d.Rooms = &n
+				d.Attrs["rooms"] = n
+			}
+		}
+	}
+	if p := get("propertyType"); p.id != "" || p.text != "" {
+		pt := p.id
+		if pt == "" {
+			pt = p.text
+		}
+		if d.PropertyType == "" {
+			d.PropertyType = pt
+		}
 	}
 	if p := get("yearBuilt"); p.num != nil && *p.num > 1800 {
 		d.Attrs["year_built"] = int(*p.num)
@@ -373,6 +432,9 @@ func parseParam(raw json.RawMessage) paramVal {
 		switch t := v.(type) {
 		case string:
 			p.text = t
+			if p.id == "" {
+				p.id = t
+			}
 		case float64:
 			p.num = &t
 			p.text = strconv.FormatFloat(t, 'f', -1, 64)
@@ -475,17 +537,21 @@ func mapOwnership(id string) string {
 }
 
 func roomsFromID(id string) int {
-	switch id {
-	case "oneRoom":
+	switch strings.ToLower(id) {
+	case "oneroom", "oneplusone", "onepluskitchenette", "onepluskk":
 		return 1
-	case "twoRooms":
+	case "tworooms", "twoplusone", "twopluskitchenette", "twopluskk":
 		return 2
-	case "threeRooms":
+	case "threerooms", "threeplusone", "threepluskitchenette", "threepluskk":
 		return 3
-	case "fourRooms":
+	case "fourrooms", "fourplusone", "fourpluskitchenette", "fourpluskk":
 		return 4
-	case "fiveRooms":
+	case "fiverooms", "fiveplusone", "fivepluskitchenette", "fivepluskk", "fiveplusrooms":
 		return 5
+	case "sixrooms", "sixplusone", "sixpluskitchenette", "sixpluskk", "sixplusrooms":
+		return 6
+	case "sevenrooms", "sevenplusrooms":
+		return 7
 	}
 	return 0
 }

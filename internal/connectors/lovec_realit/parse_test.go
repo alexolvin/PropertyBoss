@@ -158,3 +158,24 @@ func TestLovecRealitPricePlaceholder(t *testing.T) {
 		t.Errorf("1000 CZK: PriceMinor = %v, want 100000", l1000.PriceMinor)
 	}
 }
+
+func TestLovecRealitInvertedCoords(t *testing.T) {
+	// Вход: инвертированные координаты (lat ~ 14.1, lon ~ 50.1)
+	invLat := 14.141641
+	invLon := 50.081167
+	adv := AdvertDTO{
+		IDAdvert: 42,
+		Address: AdvertAddress{
+			Lat: &invLat,
+			Lon: &invLon,
+		},
+	}
+	l := convertAdvert(adv)
+	if l.Lat == nil || l.Lng == nil {
+		t.Fatalf("expected coords not nil")
+	}
+	// Должны поменяться местами: Lat ~ 50, Lng ~ 14
+	if *l.Lat != 50.081167 || *l.Lng != 14.141641 {
+		t.Errorf("expected Lat=50.081167, Lng=14.141641, got Lat=%v, Lng=%v", *l.Lat, *l.Lng)
+	}
+}
