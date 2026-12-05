@@ -112,6 +112,14 @@ func sweepTestFixtures(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 		 (SELECT object_id FROM object_listings WHERE source_id IN ($1, $2))`,
 		`DELETE FROM object_listings WHERE source_id IN ($1, $2)`,
 		`DELETE FROM raw_listings WHERE source_id IN ($1, $2)`,
+		// Run может быть записан под чужим source_id (R2.18: тест
+		// агрегатора гоняет тестовый конфиг под 'realingo') — чистим
+		// сначала по конфигам, потом по источникам.
+		`DELETE FROM raw_listings WHERE scan_run_id IN
+		 (SELECT id FROM scan_runs WHERE search_config_id IN
+		  (SELECT id FROM search_configs WHERE source_id IN ($1, $2)))`,
+		`DELETE FROM scan_runs WHERE search_config_id IN
+		 (SELECT id FROM search_configs WHERE source_id IN ($1, $2))`,
 		`DELETE FROM scan_runs WHERE source_id IN ($1, $2)`,
 		`DELETE FROM search_configs WHERE source_id IN ($1, $2)`,
 		`DELETE FROM sources WHERE id IN ($1, $2)`,
