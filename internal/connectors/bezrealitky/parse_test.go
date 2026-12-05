@@ -114,8 +114,8 @@ func TestParseGraphQLResponse(t *testing.T) {
 	if it.PropertyType == nil || *it.PropertyType != "flat" {
 		t.Errorf("PropertyType = %v, want flat", it.PropertyType)
 	}
-	if it.GeoConfidence == nil || *it.GeoConfidence != "street" {
-		t.Errorf("GeoConfidence = %v, want street", it.GeoConfidence)
+	if it.GeoConfidence == nil || *it.GeoConfidence != "building" {
+		t.Errorf("GeoConfidence = %v, want building (ruianId present)", it.GeoConfidence)
 	}
 	if len(it.PhotoURLs) != 1 || it.PhotoURLs[0] != "https://api.bezrealitky.cz/image1.jpg" {
 		t.Errorf("PhotoURLs = %v", it.PhotoURLs)

@@ -213,3 +213,101 @@ func TestDoctorSchedule_WindowsExist_NoActiveConfigFails(t *testing.T) {
 		t.Errorf("ожидался текст %q, получено: %s", wantText, found.Detail)
 	}
 }
+
+// TestDoctorSchedule_CompleteScanOverdueFails — ТЗ-R1 R2.19:
+// FAIL если со старта последнего окна прошло больше expected_interval * 1.5 без complete-скана.
+// Incomplete/failed сканы не сбрасывают таймер; только complete-скан считается.
+func TestDoctorSchedule_CompleteScanOverdueFails(t *testing.T) {
+	pool, cleanup := setupScratchDB(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	sourceID := "test-overdue-source"
+	// 1. Активный источник
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO sources (id, name, domain, country, deal_types, kind, access_policy, state)
+		VALUES ($1, 'Test Overdue', 'overdue.test', 'CZ', ARRAY['sale'], 'simple', '{}', 'active')`, sourceID); err != nil {
+		t.Fatalf("insert source: %v", err)
+	}
+
+	// 2. Активный search_config
+	var cfgID int64
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO search_configs (source_id, country, deal_type, property_type, active)
+		VALUES ($1, 'CZ', 'sale', 'flat', TRUE) RETURNING id`, sourceID).Scan(&cfgID); err != nil {
+		t.Fatalf("insert search_config: %v", err)
+	}
+
+	// 3. Окна сканирования: 7 дней (интервал 24ч, порог 1.5 × 24 = 36ч)
+	for dow := 0; dow < 7; dow++ {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO scan_windows (source_id, country, day_of_week, hour_start, hour_end, timezone, max_requests_per_hour)
+			VALUES ($1, 'CZ', $2, 8, 20, 'Europe/Prague', 4)`, sourceID, dow); err != nil {
+			t.Fatalf("insert scan_windows: %v", err)
+		}
+	}
+
+	// 4. Complete-скан 38 часов назад (> 36 ч)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO scan_runs (source_id, search_config_id, started_at, finished_at, completeness, listings_found, new_objects)
+		VALUES ($1, $2, now() - INTERVAL '38 hours', now() - INTERVAL '38 hours', 'complete', 10, 5)`, sourceID, cfgID); err != nil {
+		t.Fatalf("insert old complete scan_run: %v", err)
+	}
+
+	// 5. Недавний сбойный скан (1 час назад) — НЕ должен защитить от FAIL (нужен complete-скан)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO scan_runs (source_id, search_config_id, started_at, finished_at, completeness, listings_found, new_objects)
+		VALUES ($1, $2, now() - INTERVAL '1 hour', now() - INTERVAL '1 hour', 'failed', 0, 0)`, sourceID, cfgID); err != nil {
+		t.Fatalf("insert recent failed scan_run: %v", err)
+	}
+
+	cfg := &config.Config{}
+	cfg.Valuation.MaxNotModeledShare = 0.02
+	cfg.Source.RequestIntervalMS = 2000
+
+	rep, err := doctor.Run(ctx, pool, cfg, "CZ")
+	if err != nil {
+		t.Fatalf("doctor.Run: %v", err)
+	}
+
+	var found *doctor.Check
+	for _, c := range rep.Checks {
+		if c.Name == "schedule:"+sourceID {
+			checkCopy := c
+			found = &checkCopy
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("не найден чек schedule:%s", sourceID)
+	}
+
+	if found.Status != doctor.FAIL {
+		t.Errorf("ожидался FAIL для просроченного complete-скана (>36ч), получено %s (detail: %s)", found.Status, found.Detail)
+	}
+	if !strings.Contains(found.Detail, "> 1.5 × интервал") {
+		t.Errorf("ожидался текст о превышении 1.5 × интервал, получено: %s", found.Detail)
+	}
+
+	// 6. Добавляем свежий complete-скан (2 часа назад) — теперь должен быть OK
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO scan_runs (source_id, search_config_id, started_at, finished_at, completeness, listings_found, new_objects)
+		VALUES ($1, $2, now() - INTERVAL '2 hours', now() - INTERVAL '2 hours', 'complete', 15, 2)`, sourceID, cfgID); err != nil {
+		t.Fatalf("insert fresh complete scan_run: %v", err)
+	}
+
+	rep2, err := doctor.Run(ctx, pool, cfg, "CZ")
+	if err != nil {
+		t.Fatalf("doctor.Run round 2: %v", err)
+	}
+	for _, c := range rep2.Checks {
+		if c.Name == "schedule:"+sourceID {
+			if c.Status != doctor.OK {
+				t.Errorf("после свежего complete-скана ожидался OK, получено %s (detail: %s)", c.Status, c.Detail)
+			}
+			break
+		}
+	}
+}

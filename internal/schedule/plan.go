@@ -12,13 +12,14 @@ import (
 
 // Option — скан, который расписание готово выполнить прямо сейчас.
 type Option struct {
-	SourceID  string
-	ConfigID  int64
-	Country   string
-	SlotKey   string
-	Weight    float64
-	Remaining int // остаток бюджета в текущем часовом слоте
-	WarmingUp bool
+	SourceID      string
+	ConfigID      int64
+	Country       string
+	SlotKey       string
+	Weight        float64
+	Remaining     int // остаток бюджета в текущем часовом слоте
+	WarmingUp     bool
+	LastScannedAt *time.Time // время последнего complete-скана источника
 }
 
 // nextSearchConfig — конфигурация поиска источника для следующего
@@ -55,8 +56,11 @@ func nextSearchConfig(ctx context.Context, pool *pgxpool.Pool, sourceID string) 
 // (в его часовом поясе, ТЗ §10.2) попадает в окно, вычисляется вес и
 // остаток бюджета текущего часа. Потолок max_requests_per_hour ×
 // rate_factor — жёсткий: остаток <= 0 — источник в плане не участвует
-// (ТЗ §10.4). Сортировка: вес по убыванию — бюджет пропорционален
-// скользящему среднему выхода (ТЗ §10.3).
+// (ТЗ §10.4).
+//
+// Сортировка (R2.19): приоритет источникам, которые дольше всего не
+// проходили complete-скан (least recently scanned, fair round-robin).
+// При равенстве — вес окна по убыванию (ТЗ §10.3), затем source_id.
 func Plan(ctx context.Context, pool *pgxpool.Pool, s *Settings, now time.Time) ([]Option, error) {
 	if _, err := RecoverCooldowns(ctx, pool, now); err != nil {
 		return nil, err
@@ -65,6 +69,31 @@ func Plan(ctx context.Context, pool *pgxpool.Pool, s *Settings, now time.Time) (
 	if err != nil {
 		return nil, err
 	}
+
+	lastScans := make(map[string]time.Time)
+	rows, err := pool.Query(ctx, `
+		SELECT source_id, max(started_at)
+		FROM scan_runs
+		WHERE completeness = 'complete'
+		GROUP BY source_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			sid string
+			t   time.Time
+		)
+		if err := rows.Scan(&sid, &t); err != nil {
+			return nil, err
+		}
+		lastScans[sid] = t
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
 	var opts []Option
 	for _, ss := range sources {
 		if ss.State != "active" {
@@ -121,21 +150,43 @@ func Plan(ctx context.Context, pool *pgxpool.Pool, s *Settings, now time.Time) (
 		if cfgID == 0 {
 			continue // активных конфигураций нет
 		}
+		var lastPtr *time.Time
+		if ls, ok := lastScans[ss.ID]; ok {
+			lastPtr = &ls
+		}
 		opts = append(opts, Option{
-			SourceID:  ss.ID,
-			ConfigID:  cfgID,
-			Country:   ss.Country,
-			SlotKey:   SlotKey(int(t.Weekday()), t.Hour()),
-			Weight:    matchedWeight,
-			Remaining: remaining,
-			WarmingUp: warmingUp,
+			SourceID:      ss.ID,
+			ConfigID:      cfgID,
+			Country:       ss.Country,
+			SlotKey:       SlotKey(int(t.Weekday()), t.Hour()),
+			Weight:        matchedWeight,
+			Remaining:     remaining,
+			WarmingUp:     warmingUp,
+			LastScannedAt: lastPtr,
 		})
 	}
+	SortOptions(opts)
+	return opts, nil
+}
+
+// SortOptions — сортировка вариантов сканирования (R2.19 starvation fix):
+//  1. Приоритет источникам, которые дольше всего не сканировались (least recently scanned, fair round-robin).
+//     Никогда не сканировавшиеся — первыми (NULLS FIRST).
+//  2. При равенстве времени — вес окна по убыванию (ТЗ §10.3).
+//  3. При равенстве веса — детерминированно по id источника.
+func SortOptions(opts []Option) {
 	sort.Slice(opts, func(i, j int) bool {
+		if (opts[i].LastScannedAt == nil) != (opts[j].LastScannedAt == nil) {
+			return opts[i].LastScannedAt == nil
+		}
+		if opts[i].LastScannedAt != nil && opts[j].LastScannedAt != nil {
+			if !opts[i].LastScannedAt.Equal(*opts[j].LastScannedAt) {
+				return opts[i].LastScannedAt.Before(*opts[j].LastScannedAt)
+			}
+		}
 		if opts[i].Weight != opts[j].Weight {
 			return opts[i].Weight > opts[j].Weight
 		}
 		return opts[i].SourceID < opts[j].SourceID
 	})
-	return opts, nil
 }

@@ -538,19 +538,19 @@ func mapOwnership(id string) string {
 
 func roomsFromID(id string) int {
 	switch strings.ToLower(id) {
-	case "oneroom", "oneplusone", "onepluskitchenette", "onepluskk":
+	case "oneroom", "oneplusone", "onepluskitchenette", "onepluskk", "1+kk", "1+1":
 		return 1
-	case "tworooms", "twoplusone", "twopluskitchenette", "twopluskk":
+	case "tworooms", "twoplusone", "twopluskitchenette", "twopluskk", "2+kk", "2+1":
 		return 2
-	case "threerooms", "threeplusone", "threepluskitchenette", "threepluskk":
+	case "threerooms", "threeplusone", "threepluskitchenette", "threepluskk", "3+kk", "3+1":
 		return 3
-	case "fourrooms", "fourplusone", "fourpluskitchenette", "fourpluskk":
+	case "fourrooms", "fourplusone", "fourpluskitchenette", "fourpluskk", "4+kk", "4+1":
 		return 4
-	case "fiverooms", "fiveplusone", "fivepluskitchenette", "fivepluskk", "fiveplusrooms":
+	case "fiverooms", "fiveplusone", "fivepluskitchenette", "fivepluskk", "fiveplusrooms", "5+kk", "5+1":
 		return 5
-	case "sixrooms", "sixplusone", "sixpluskitchenette", "sixpluskk", "sixplusrooms":
+	case "sixrooms", "sixplusone", "sixpluskitchenette", "sixpluskk", "sixplusrooms", "sixandmore", "6+kk", "6+1":
 		return 6
-	case "sevenrooms", "sevenplusrooms":
+	case "sevenrooms", "sevenplusrooms", "7+kk", "7+1":
 		return 7
 	}
 	return 0

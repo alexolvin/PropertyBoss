@@ -466,3 +466,43 @@ func TestParseQuotPriceAndPeriod(t *testing.T) {
 }
 
 func ptrI64(v int64) *int64 { return &v }
+
+// TestCzechBorderPoints — ТЗ-R1 R2.17: проверка точек на границе CZ.
+// Точки вне границы: Kłodzko (PL), Zittau (DE), Gmünd (AT), Bad Schandau (DE) -> не CZ.
+// Точки внутри границы: České Velenice, Šluknov, Aš -> CZ.
+func TestCzechBorderPoints(t *testing.T) {
+	pool := openTestPool(t)
+	ctx := context.Background()
+
+	cases := []struct {
+		name   string
+		lng    float64
+		lat    float64
+		wantCZ bool
+	}{
+		{"Kłodzko (PL)", 16.6553, 50.4384, false},
+		{"Zittau (DE)", 14.8072, 50.8964, false},
+		{"Gmünd (AT)", 14.9856, 48.7708, false},
+		{"Bad Schandau (DE)", 14.1539, 50.9178, false},
+		{"České Velenice (CZ)", 14.9440, 48.7750, true},
+		{"Šluknov (CZ)", 14.4533, 51.0044, true},
+		{"Aš (CZ)", 12.1889, 50.2239, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var inCZ bool
+			err := pool.QueryRow(ctx, `
+				SELECT ST_Within(
+					ST_SetSRID(ST_MakePoint($1, $2), 4326),
+					(SELECT hull FROM country_hulls WHERE country = 'CZ')
+				)`, tc.lng, tc.lat).Scan(&inCZ)
+			if err != nil {
+				t.Fatalf("query: %v", err)
+			}
+			if inCZ != tc.wantCZ {
+				t.Errorf("%s: inCZ=%v, want=%v", tc.name, inCZ, tc.wantCZ)
+			}
+		})
+	}
+}

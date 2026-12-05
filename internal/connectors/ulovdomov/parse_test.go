@@ -33,6 +33,12 @@ func TestParseFindRentFixture(t *testing.T) {
 	if *ls[0].PriceMinor != 19900*100 {
 		t.Fatalf("price minor %d", *ls[0].PriceMinor)
 	}
+	if ls[0].Rooms == nil || *ls[0].Rooms != 3 {
+		t.Fatalf("ls[0].Rooms=%v, want 3", ls[0].Rooms)
+	}
+	if ls[1].Rooms == nil || *ls[1].Rooms != 2 {
+		t.Fatalf("ls[1].Rooms=%v, want 2", ls[1].Rooms)
+	}
 }
 
 func TestParseFindNullPrice(t *testing.T) {

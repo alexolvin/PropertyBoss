@@ -10,8 +10,8 @@ import (
 
 // AssignReport — результат привязки объектов к зонам (в области country).
 type AssignReport struct {
-	WithGeom  int // объектов с координатами (кандидаты на привязку)
-	NoGeom    int // объектов без координат — zone_id не может быть достоверным
+	WithGeom int // объектов с координатами (кандидаты на привязку)
+	NoGeom   int // объектов без координат — zone_id не может быть достоверным
 	// Terminal (C20): терминально «вне всех зон» — исключены из
 	// кандидатов (не переобрабатываются каждый раунд впустую, C15).
 	Terminal  int
@@ -92,7 +92,7 @@ func Assign(ctx context.Context, pool *pgxpool.Pool, country string) (*AssignRep
 					                   z.id
 				       ) AS rn
 				FROM candidates c
-				JOIN zones z ON z.country = c.country AND ST_Covers(z.geom, c.geom)
+				JOIN zones z ON z.country = c.country AND z.geom && c.geom AND ST_Covers(z.geom::geometry, c.geom::geometry)
 			),
 			best AS (
 				SELECT c.id AS object_id,

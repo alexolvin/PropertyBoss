@@ -208,3 +208,49 @@ func TestParseSpec(t *testing.T) {
 		}
 	}
 }
+
+// TestSortOptions_LeastRecentlyScanned — ТЗ-R1 R2.19:
+// Сортировка опций сканирования устраняет голодание источников.
+func TestSortOptions_LeastRecentlyScanned(t *testing.T) {
+	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	t32hAgo := now.Add(-32 * time.Hour)
+	t26hAgo := now.Add(-26 * time.Hour)
+	t1hAgo := now.Add(-1 * time.Hour)
+
+	opts := []Option{
+		{SourceID: "bezrealitky", Weight: 1.0, LastScannedAt: &t1hAgo},
+		{SourceID: "realingo", Weight: 0.1, LastScannedAt: &t26hAgo},
+		{SourceID: "ulovdomov", Weight: 0.1, LastScannedAt: &t32hAgo},
+		{SourceID: "new-source", Weight: 0.5, LastScannedAt: nil},
+	}
+
+	SortOptions(opts)
+
+	// Ожидаемый порядок:
+	// 1. new-source (nil, никогда не сканировался)
+	// 2. ulovdomov (32ч назад — дольше всех)
+	// 3. realingo (26ч назад)
+	// 4. bezrealitky (1ч назад, несмотря на Weight=1.0)
+	expectedOrder := []string{"new-source", "ulovdomov", "realingo", "bezrealitky"}
+	for i, exp := range expectedOrder {
+		if opts[i].SourceID != exp {
+			t.Errorf("opts[%d] = %s, ждали %s", i, opts[i].SourceID, exp)
+		}
+	}
+
+	// Проверка tie-breaking по Weight, затем SourceID при равном LastScannedAt
+	sameTime := now.Add(-5 * time.Hour)
+	optsTie := []Option{
+		{SourceID: "src-low-weight", Weight: 0.1, LastScannedAt: &sameTime},
+		{SourceID: "src-high-weight", Weight: 0.9, LastScannedAt: &sameTime},
+		{SourceID: "src-a", Weight: 0.5, LastScannedAt: &sameTime},
+		{SourceID: "src-b", Weight: 0.5, LastScannedAt: &sameTime},
+	}
+	SortOptions(optsTie)
+	expectedTieOrder := []string{"src-high-weight", "src-a", "src-b", "src-low-weight"}
+	for i, exp := range expectedTieOrder {
+		if optsTie[i].SourceID != exp {
+			t.Errorf("optsTie[%d] = %s, ждали %s", i, optsTie[i].SourceID, exp)
+		}
+	}
+}

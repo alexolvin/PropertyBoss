@@ -3,6 +3,7 @@ package ulovdomov
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,18 @@ import (
 	"propertyboss/internal/probe"
 	"propertyboss/internal/scan"
 )
+
+var reTitleRooms = regexp.MustCompile(`(?i)\b([1-9])\s*\+\s*(?:kk|1)\b`)
+
+func roomsFromTitle(title string) int {
+	m := reTitleRooms.FindStringSubmatch(title)
+	if m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}
 
 type findResp struct {
 	Success   bool `json:"success"`
@@ -137,6 +150,16 @@ func listingsFrom(r findResp) []scan.Listing {
 		}
 		if o.Disposition != "" {
 			ls.Attributes["disposition"] = o.Disposition
+			if r := roomsFromID(o.Disposition); r > 0 {
+				ls.Rooms = &r
+				ls.Attributes["rooms"] = r
+			}
+		}
+		if ls.Rooms == nil && o.Title != "" {
+			if r := roomsFromTitle(o.Title); r > 0 {
+				ls.Rooms = &r
+				ls.Attributes["rooms"] = r
+			}
 		}
 		if o.OfferType != "" {
 			ls.Attributes["offer_type"] = o.OfferType

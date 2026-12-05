@@ -242,6 +242,10 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 	if l.Lat != nil && l.Lng != nil && isStreetLevel(l.GeoConfidence) {
 		geog := ewkt(l.Lat, l.Lng)
 		radiusM := 50.0
+		spu := ""
+		if v, ok := l.Attributes["source_platform_url"].(string); ok {
+			spu = strings.TrimSpace(v)
+		}
 		rows, err := tx.Query(ctx, `
 			SELECT o.id, o.area_sqm, o.rooms, o.property_type, o.current_price_minor, o.geo_confidence
 			FROM objects o
@@ -251,12 +255,20 @@ func (r *Runner) findOrCreateByDedupe(ctx context.Context, tx pgx.Tx, sourceID s
 			  AND rl.geom IS NOT NULL
 			  AND rl.area_sqm IS NOT NULL
 			  AND COALESCE(rl.attributes->>'geo_confidence', o.geo_confidence) IN ('building', 'street')
-			  AND NOT EXISTS (SELECT 1 FROM object_listings ol2
-			                  WHERE ol2.object_id = o.id AND ol2.source_id = $3)
+			  AND NOT EXISTS (
+			      SELECT 1 FROM object_listings ol2
+			      JOIN raw_listings rl2 ON rl2.id = ol2.raw_listing_id
+			      WHERE ol2.object_id = o.id AND ol2.source_id = $3
+			        AND NOT (
+			            $3 = 'realingo' AND $6 != ''
+			            AND rl2.attributes->>'source_platform_url' IS NOT NULL
+			            AND regexp_replace(split_part(replace(replace(rl2.attributes->>'source_platform_url', 'http://', ''), 'https://', ''), '/', 1), '^www\.', '') <> regexp_replace(split_part(replace(replace($6, 'http://', ''), 'https://', ''), '/', 1), '^www\.', '')
+			        )
+			  )
 			  AND ST_DWithin(rl.geom, ST_GeogFromText($4::text), $5)
 			ORDER BY rl.geom <-> ST_GeogFromText($4::text)
 			LIMIT 20`,
-			cfg.Country, cfg.DealType, sourceID, *geog, radiusM)
+			cfg.Country, cfg.DealType, sourceID, *geog, radiusM, spu)
 		if err != nil {
 			return 0, "", false, err
 		}
@@ -303,7 +315,16 @@ func matchOrder1(ctx context.Context, tx pgx.Tx, sourceID string, cfg SearchConf
 		JOIN object_listings ol ON ol.object_id = o.id
 		JOIN raw_listings rl ON rl.id = ol.raw_listing_id
 		WHERE o.country = $1 AND o.deal_type = $2 AND o.status = 'active'
-		  AND NOT EXISTS (SELECT 1 FROM object_listings ol2 WHERE ol2.object_id = o.id AND ol2.source_id = $3)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM object_listings ol2
+		      JOIN raw_listings rl2 ON rl2.id = ol2.raw_listing_id
+		      WHERE ol2.object_id = o.id AND ol2.source_id = $3
+		        AND NOT (
+		            $3 = 'realingo' AND $5 != ''
+		            AND rl2.attributes->>'source_platform_url' IS NOT NULL
+		            AND regexp_replace(split_part(replace(replace(rl2.attributes->>'source_platform_url', 'http://', ''), 'https://', ''), '/', 1), '^www\.', '') <> regexp_replace(split_part(replace(replace($5, 'http://', ''), 'https://', ''), '/', 1), '^www\.', '')
+		        )
+		  )
 		  AND (
 		    (rl.source_url IS NOT NULL AND (rl.source_url = $4 OR ($5 != '' AND rl.source_url = $5)))
 		    OR (rl.attributes->>'source_platform_url' IS NOT NULL AND (rl.attributes->>'source_platform_url' = $4 OR ($5 != '' AND rl.attributes->>'source_platform_url' = $5)))
@@ -365,10 +386,7 @@ func matchOrder2(l Listing, c dedupeCandidate) bool {
 	p1 := float64(*l.PriceMinor)
 	p2 := float64(*c.priceMinor)
 	maxP := math.Max(p1, p2)
-	if math.Abs(p1-p2)/maxP > 0.03 {
-		return false
-	}
-	return true
+	return math.Abs(p1-p2)/maxP <= 0.03
 }
 
 // dedupeCandidate — существующий объект-кандидат для §8.1 и R2.5.

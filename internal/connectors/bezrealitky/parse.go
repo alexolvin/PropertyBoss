@@ -265,6 +265,25 @@ type GraphQLResponse struct {
 	} `json:"errors"`
 }
 
+// DetermineGeoConfidence определяет точность геопривязки bezrealitky:
+// ruianId (не пустой и не "0") означает точную адресную точку RÚIAN -> building;
+// при наличии улицы без ruianId -> street; иначе при координатах -> municipality.
+func DetermineGeoConfidence(ruianID any, street string, lat, lng float64) string {
+	if ruianID != nil {
+		s := strings.TrimSpace(fmt.Sprint(ruianID))
+		if s != "" && s != "0" && s != "<nil>" {
+			return "building"
+		}
+	}
+	if strings.TrimSpace(street) != "" {
+		return "street"
+	}
+	if lat != 0 || lng != 0 {
+		return "municipality"
+	}
+	return ""
+}
+
 // ParseGraphQLResponse разбирает ответ GraphQL api.bezrealitky.cz.
 func ParseGraphQLResponse(body []byte, originURL string) (int, []scan.Listing, error) {
 	var resp GraphQLResponse
@@ -325,7 +344,7 @@ func ParseGraphQLResponse(body []byte, originURL string) (int, []scan.Listing, e
 			l.Lat = &lat
 			l.Lng = &lng
 			src := "source"
-			conf := "street"
+			conf := DetermineGeoConfidence(a.RuianID, "", lat, lng)
 			l.GeoSource = &src
 			l.GeoConfidence = &conf
 		}
@@ -354,4 +373,3 @@ func ParseGraphQLResponse(body []byte, originURL string) (int, []scan.Listing, e
 
 	return total, out, nil
 }
-

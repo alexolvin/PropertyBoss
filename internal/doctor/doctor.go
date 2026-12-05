@@ -198,7 +198,7 @@ FROM objects o WHERE ` + corp
 	}
 	defer rows.Close()
 	type m struct {
-		name        string
+		name                      string
 		colOnly, jsOnly, mismatch int64
 	}
 	var ms []m
@@ -401,21 +401,24 @@ SELECT count(*) FROM search_configs WHERE source_id=$1 AND active`, s.id).
 				rep.add(name, FAIL, "активный источник без активного конфига поиска — план расписания пуст, скан не запускается")
 				continue
 			}
+			expectedInterval := time.Duration(float64(168*time.Hour) / float64(winCount))
+			maxAllowed := time.Duration(float64(expectedInterval) * 1.5)
+
 			var last *time.Time
 			if err := pool.QueryRow(ctx, `
-SELECT max(started_at) FROM scan_runs WHERE source_id=$1`, s.id).Scan(&last); err != nil {
+SELECT max(started_at) FROM scan_runs WHERE source_id=$1 AND completeness='complete'`, s.id).Scan(&last); err != nil {
 				return err
 			}
 			if last == nil {
-				rep.add(name, FAIL, fmt.Sprintf("активных конфигов %d, но сканов не было ни одного", cfgCount))
+				rep.add(name, FAIL, fmt.Sprintf("активных конфигов %d, но complete-сканов не было ни одного", cfgCount))
 				continue
 			}
 			age := time.Since(*last)
-			if age > 48*time.Hour {
-				rep.add(name, FAIL, fmt.Sprintf("последний скан %s (%.0f ч назад > 48 ч)", ts(*last), age.Hours()))
+			if age > maxAllowed {
+				rep.add(name, FAIL, fmt.Sprintf("последний complete-скан %s (%.1f ч назад > 1.5 × интервал %.1f ч)", ts(*last), age.Hours(), maxAllowed.Hours()))
 				continue
 			}
-			rep.add(name, OK, fmt.Sprintf("последний скан %s (%.1f ч назад), активных конфигов %d", ts(*last), age.Hours(), cfgCount))
+			rep.add(name, OK, fmt.Sprintf("последний complete-скан %s (%.1f ч назад), активных конфигов %d", ts(*last), age.Hours(), cfgCount))
 		default: // cooldown и прочие
 			detail := fmt.Sprintf("state=%s, strikes=%d", s.state, s.strikes)
 			if s.cooldownUnt != nil {

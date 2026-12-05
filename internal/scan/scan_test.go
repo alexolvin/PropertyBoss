@@ -776,3 +776,116 @@ func TestDedupeR25_Order1_Order2(t *testing.T) {
 		t.Fatalf("ЛОЖНОЕ СЛИЯНИЕ: объекты с разным числом комнат (2 vs 3) слиты по Order 2!")
 	}
 }
+
+// TestAggregatorRealingoMultiPortalDedupe — ТЗ-R1 R2.18:
+// Правило уникальности источника в объекте не применяется к двум листингам realingo,
+// если у них разные хосты source_platform_url (один объект на разных порталах).
+// При одинаковом хосте (или прямых порталах) правило остаётся — создаётся отдельный объект.
+func TestAggregatorRealingoMultiPortalDedupe(t *testing.T) {
+	pool := openTestPool(t)
+	ctx := t.Context()
+	cleanRealingoTest := func() {
+		bg := context.Background()
+		_, _ = pool.Exec(bg, `
+			DELETE FROM price_history WHERE object_id IN (
+				SELECT object_id FROM object_listings WHERE source_id = 'realingo' AND external_id IN ('real-01', 'real-02', 'real-03')
+			)`)
+		_, _ = pool.Exec(bg, `
+			DELETE FROM objects WHERE id IN (
+				SELECT object_id FROM object_listings WHERE source_id = 'realingo' AND external_id IN ('real-01', 'real-02', 'real-03')
+			)`)
+		_, _ = pool.Exec(bg, `DELETE FROM object_listings WHERE source_id = 'realingo' AND external_id IN ('real-01', 'real-02', 'real-03')`)
+		_, _ = pool.Exec(bg, `DELETE FROM raw_listings WHERE source_id = 'realingo' AND external_id IN ('real-01', 'real-02', 'real-03')`)
+		sweepTestFixtures(t, bg, pool)
+	}
+	t.Cleanup(cleanRealingoTest)
+	cleanRealingoTest()
+	cfgSaleID, _ := seedTestFixtures(t, ctx, pool)
+
+	realingoSrc := "realingo"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO sources (id, name, domain, country, deal_types, kind, access_policy, state)
+		VALUES ('realingo', 'Realingo', 'realingo.cz', 'CZ', ARRAY['sale'], 'simple', '{}', 'active')
+		ON CONFLICT (id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+
+	runner := NewRunner(pool, map[string]config.DedupeParams{
+		"CZ": {RadiusM: 50, AreaTolerancePct: 10, AddressSimilarity: 0.9},
+	}, nil)
+
+	cfg := SearchConfig{ID: cfgSaleID, SourceID: realingoSrc, Country: "CZ", DealType: "sale"}
+	confStreet := "street"
+
+	// 1. Первый листинг realingo со source_platform_url на sreality.cz
+	list1 := Listing{
+		ExternalID:    "real-01",
+		URL:           "https://realingo.cz/offer-01",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+		Attributes: map[string]any{
+			"source_platform_url": "https://www.sreality.cz/detail/prodej/byt/2+kk/101",
+		},
+	}
+	rep1 := runner.Run(ctx, realingoSrc, &fakeConn{id: realingoSrc, listings: []Listing{list1}}, cfg)
+	if rep1.Err != nil || rep1.NewObjects != 1 {
+		t.Fatalf("run 1: %v, new=%d", rep1.Err, rep1.NewObjects)
+	}
+	obj1ID := objectIDByLink(t, ctx, pool, realingoSrc, "real-01")
+
+	// 2. Второй листинг realingo с ДРУГИМ хостом (reality.idnes.cz) -> должен слиться (newObjects = 0)
+	listDiffHost := Listing{
+		ExternalID:    "real-02",
+		URL:           "https://realingo.cz/offer-02",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+		Attributes: map[string]any{
+			"source_platform_url": "https://reality.idnes.cz/detail/prodej/byt/2+kk/202",
+		},
+	}
+	rep2 := runner.Run(ctx, realingoSrc, &fakeConn{id: realingoSrc, listings: []Listing{listDiffHost}}, cfg)
+	if rep2.Err != nil || rep2.NewObjects != 0 {
+		t.Fatalf("run 2 (different host): %v, new=%d, want 0", rep2.Err, rep2.NewObjects)
+	}
+	obj2ID := objectIDByLink(t, ctx, pool, realingoSrc, "real-02")
+	if obj1ID != obj2ID {
+		t.Fatalf("different hosts should merge into same object: obj1=%d, obj2=%d", obj1ID, obj2ID)
+	}
+
+	// 3. Третий листинг realingo с ТЕМ ЖЕ хостом (sreality.cz) -> НЕ должен слиться (newObjects = 1)
+	listSameHost := Listing{
+		ExternalID:    "real-03",
+		URL:           "https://realingo.cz/offer-03",
+		PriceMinor:    ptr(int64(500000000)),
+		Currency:      ptr("CZK"),
+		AreaSqM:       ptr("60.00"),
+		Rooms:         ptr(2),
+		PropertyType:  ptr("flat"),
+		Lat:           ptr(50.08000),
+		Lng:           ptr(14.42000),
+		GeoConfidence: &confStreet,
+		Attributes: map[string]any{
+			"source_platform_url": "https://www.sreality.cz/detail/prodej/byt/2+kk/303",
+		},
+	}
+	rep3 := runner.Run(ctx, realingoSrc, &fakeConn{id: realingoSrc, listings: []Listing{listSameHost}}, cfg)
+	if rep3.Err != nil || rep3.NewObjects != 1 {
+		t.Fatalf("run 3 (same host): %v, new=%d, want 1", rep3.Err, rep3.NewObjects)
+	}
+	obj3ID := objectIDByLink(t, ctx, pool, realingoSrc, "real-03")
+	if obj1ID == obj3ID {
+		t.Fatalf("same host MUST NOT merge into same object! obj1=%d, obj3=%d", obj1ID, obj3ID)
+	}
+}
