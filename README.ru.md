@@ -46,7 +46,7 @@ cd web && npm ci && npm run build && cd ..
 go run ./cmd/pb serve
 ```
 
-API и дашборд слушают `dashboard.listen` (по умолчанию `http://127.0.0.1:8090`). У API нет аутентификации. Не привязывайте его к публичному интерфейсу.
+API и дашборд слушают `dashboard.listen` (по умолчанию `http://127.0.0.1:8091`). У API нет аутентификации. Не привязывайте его к публичному интерфейсу.
 
 ## Конфигурация
 
@@ -55,7 +55,7 @@ API и дашборд слушают `dashboard.listen` (по умолчанию
 | Имя | Назначение | Пример | Обязательно |
 |---|---|---|---|
 | `database.dsn` | Строка подключения PostgreSQL. Только в `config/secrets.yaml`. | `postgres://propertyboss:CHANGE_ME@127.0.0.1:5432/propertyboss?sslmode=disable` | да |
-| `dashboard.listen` | Адрес API и интерфейса | `127.0.0.1:8090` | да |
+| `dashboard.listen` | Адрес API и интерфейса | `127.0.0.1:8091` | да |
 | `dashboard.ui` | Каталог собранного фронтенда | `web/dist` | нет; пусто — только JSON |
 | `PB_CONFIG` | Другой путь к YAML-конфигу | `config/config.yaml` | нет |
 | `telegram.token` | Токен бота, в `config/secrets.yaml` | пусто | нет |
@@ -105,7 +105,7 @@ go test ./...
 
 ```sh
 cd web && npm ci && npx playwright install chromium
-PB_UI_BASE_URL=http://127.0.0.1:8090 npm run test:ui
+PB_UI_BASE_URL=http://127.0.0.1:8091 npm run test:ui
 ```
 
 ## Безопасность

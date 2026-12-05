@@ -46,7 +46,7 @@ cd web && npm ci && npm run build && cd ..
 go run ./cmd/pb serve
 ```
 
-The API and the dashboard share `dashboard.listen` (default `http://127.0.0.1:8090`). The API has no authentication. Do not bind a public interface.
+The API and the dashboard share `dashboard.listen` (default `http://127.0.0.1:8091`). The API has no authentication. Do not bind a public interface.
 
 ## Configuration
 
@@ -55,7 +55,7 @@ Copy the example files. `config/config.yaml` and `config/secrets.yaml` are liste
 | Name | Purpose | Example | Required |
 |---|---|---|---|
 | `database.dsn` | PostgreSQL connection string. Store it only in `config/secrets.yaml`. | `postgres://propertyboss:CHANGE_ME@127.0.0.1:5432/propertyboss?sslmode=disable` | yes |
-| `dashboard.listen` | Bind address for the API and the UI | `127.0.0.1:8090` | yes |
+| `dashboard.listen` | Bind address for the API and the UI | `127.0.0.1:8091` | yes |
 | `dashboard.ui` | Directory of the built frontend | `web/dist` | no; empty serves JSON only |
 | `PB_CONFIG` | Alternate path to the YAML config | `config/config.yaml` | no |
 | `telegram.token` | Bot token, in `config/secrets.yaml` | empty | no |
@@ -105,7 +105,7 @@ Dashboard tests, with the API already listening:
 
 ```sh
 cd web && npm ci && npx playwright install chromium
-PB_UI_BASE_URL=http://127.0.0.1:8090 npm run test:ui
+PB_UI_BASE_URL=http://127.0.0.1:8091 npm run test:ui
 ```
 
 ## Security
