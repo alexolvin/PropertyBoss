@@ -94,9 +94,9 @@ VALUES ($1, 'area_sqm', 'regex', $2, NULL, 'active', 0.80, 'seed')`, testCountry
 		return id
 	}
 
-	id1 := mkObj("Prodej bytu 65 m²", nil) // чистое → 65
-	id2 := mkObj("Pozemek 1500 m²", nil)   // только гвард → нет хита
-	id3 := mkObj("Byt 65 m²", 40)          // зеркало заполнено → не трогаем
+	id1 := mkObj("Prodej bytu 65 m²", nil)     // чистое → 65
+	id2 := mkObj("Pozemek 1500 m²", nil)       // только гвард → нет хита
+	id3 := mkObj("Byt 65 m²", 40)              // зеркало заполнено → не трогаем
 	id4 := mkObj("užitná plocha 48,5 m2", nil) // чешское число → 48.5
 
 	rep, err := Run(ctx, pool, testCountry, 0, 0)
@@ -111,9 +111,9 @@ VALUES ($1, 'area_sqm', 'regex', $2, NULL, 'active', 0.80, 'seed')`, testCountry
 	getArea := func(id int64) (any, string) {
 		t.Helper()
 		var (
-			area  *float64
-			has   bool
-			attr  map[string]any
+			area *float64
+			has  bool
+			attr map[string]any
 		)
 		if err := pool.QueryRow(ctx, `
 SELECT o.area_sqm, (o.attributes ? 'area_sqm'), o.attributes

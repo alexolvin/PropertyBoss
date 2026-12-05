@@ -8,12 +8,12 @@ import (
 )
 
 var (
-	reHref     = regexp.MustCompile(`(?i)href\s*=\s*["']([^"']+)["']`)
-	reSrc      = regexp.MustCompile(`(?i)<script[^>]+src\s*=\s*["']([^"']+)["']`)
-	reNextData = regexp.MustCompile(`(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>`)
-	reJSONLD   = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
-	reGraphQL  = regexp.MustCompile(`(?i)(["'/][a-z0-9_./-]*graphql[a-z0-9_./-]*|["']/gql["'])`)
-	reAPIPath  = regexp.MustCompile(`(?i)["'](https?://[^"']+/api/[^"']+|/[a-z0-9_./-]*api/[a-z0-9_./?-]*)["']`)
+	reHref      = regexp.MustCompile(`(?i)href\s*=\s*["']([^"']+)["']`)
+	reSrc       = regexp.MustCompile(`(?i)<script[^>]+src\s*=\s*["']([^"']+)["']`)
+	reNextData  = regexp.MustCompile(`(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>`)
+	reJSONLD    = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
+	reGraphQL   = regexp.MustCompile(`(?i)(["'/][a-z0-9_./-]*graphql[a-z0-9_./-]*|["']/gql["'])`)
+	reAPIPath   = regexp.MustCompile(`(?i)["'](https?://[^"']+/api/[^"']+|/[a-z0-9_./-]*api/[a-z0-9_./?-]*)["']`)
 	reListingKW = regexp.MustCompile(`(?i)(nemovit|realit|inzer[aá]t|prodej|pron[aá]j|byt[yů]?|d[uů]m|domy|pozemek|chalup)`)
 	rePortalKW  = regexp.MustCompile(`(?i)(realit|reality|nemovit|bydl|byt|dum|domy|pronaj|inzer)`)
 	reTosPath   = regexp.MustCompile(`(?i)(obchodn[ií].*podm|podm[ií]nky|terms|terms-of|vop\b|ochrana.?udaj|privacy)`)

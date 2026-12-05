@@ -9,10 +9,10 @@ import (
 type Kind string
 
 const (
-	KindNone     Kind = ""
-	KindCaptcha  Kind = "excluded_captcha"
+	KindNone      Kind = ""
+	KindCaptcha   Kind = "excluded_captcha"
 	KindChallenge Kind = "excluded_challenge"
-	KindLogin    Kind = "excluded_login"
+	KindLogin     Kind = "excluded_login"
 )
 
 // Detect — P4: челлендж/CAPTCHA/consent wall вместо данных.

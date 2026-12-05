@@ -104,10 +104,10 @@ ORDER BY t.id`, country)
 	e := &Engine{country: country}
 	for rows.Next() {
 		var (
-			tpl   Template
-			raw   []byte
-			min   *float64
-			max   *float64
+			tpl Template
+			raw []byte
+			min *float64
+			max *float64
 		)
 		if err := rows.Scan(&tpl.ID, &tpl.AttrKey, &tpl.PatternType, &tpl.Pattern,
 			&raw, &tpl.Confidence, &tpl.Promoted, &min, &max); err != nil {
@@ -299,7 +299,7 @@ func (e *Engine) areaCands(key, nt, nd string) (nums []bazos.AreaNumber, tpls []
 				if 2*gi+1 >= len(m) || m[2*gi] < 0 {
 					continue
 				}
-				v, ok := bazos.ParseCZNum(s[m[2*gi] : m[2*gi+1]])
+				v, ok := bazos.ParseCZNum(s[m[2*gi]:m[2*gi+1]])
 				if !ok {
 					continue
 				}
@@ -312,7 +312,7 @@ func (e *Engine) areaCands(key, nt, nd string) (nums []bazos.AreaNumber, tpls []
 				nums = append(nums, bazos.AreaNumber{
 					Value:    v,
 					NumStart: m[2*gi],
-					NumEnd:   m[2*gi + 1],
+					NumEnd:   m[2*gi+1],
 					MatchEnd: m[1],
 					Text:     s,
 				})

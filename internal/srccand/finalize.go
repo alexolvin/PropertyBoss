@@ -22,10 +22,10 @@ type ArtifactClass struct {
 // Двухпрогонные наблюдения (1/2) не трогаем.
 func ClassifyArtifact(probeJSON []byte, homeHTML string) (class, reason string, ok bool) {
 	var p struct {
-		Class         string `json:"class"`
-		ClassReason   string `json:"class_reason"`
-		ObservedClass string `json:"observed_class"`
-		Channel       *string `json:"channel"`
+		Class         string          `json:"class"`
+		ClassReason   string          `json:"class_reason"`
+		ObservedClass string          `json:"observed_class"`
+		Channel       *string         `json:"channel"`
 		FieldSample   json.RawMessage `json:"field_sample"`
 		Steps         []struct {
 			ID, Status, Detail string
@@ -64,11 +64,11 @@ func ClassifyArtifact(probeJSON []byte, homeHTML string) (class, reason string, 
 
 	var wrap struct {
 		Coverage struct {
-			N           int `json:"n"`
-			ID          int `json:"id"`
-			URL         int `json:"url"`
-			PriceOrFlag int `json:"price_or_flag"`
-			DealType    int `json:"deal_type"`
+			N            int `json:"n"`
+			ID           int `json:"id"`
+			URL          int `json:"url"`
+			PriceOrFlag  int `json:"price_or_flag"`
+			DealType     int `json:"deal_type"`
 			PropertyType int `json:"property_type"`
 		} `json:"coverage"`
 	}
@@ -151,7 +151,7 @@ func FinalizePending(ctx context.Context, pool *pgxpool.Pool, root string) (n in
 				}
 				if err := SaveUpdate(ctx, pool, Update{
 					Domain: c.Domain, Class: "excluded_no_data",
-					Reason: "площадка не ЧР (SK) — коннектор CZ не строится",
+					Reason:   "площадка не ЧР (SK) — коннектор CZ не строится",
 					Evidence: ev, RunID: "finalize-sk",
 					Channel: c.Channel, RobotsOK: c.RobotsOK,
 				}); err != nil {

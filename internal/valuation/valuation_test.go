@@ -536,7 +536,7 @@ func TestFitDegenerateMatrix(t *testing.T) {
 	newSample := func(withDup bool) *ModelInput {
 		in := baseInput()
 		in.LambdaGrid = []float64{0.01} // λ закреплён: отказ идёт по порогу обусловленности, не по выбору CV
-		in.MaxMatCond = 1e12             // дефолт конфига (C21)
+		in.MaxMatCond = 1e12            // дефолт конфига (C21)
 		if withDup {
 			in.Attrs = []AttrSpec{{Key: "duplog", Kind: "numeric"}}
 		}

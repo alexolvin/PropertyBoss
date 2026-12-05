@@ -10,9 +10,9 @@ import (
 
 // File — разобранный robots.txt.
 type File struct {
-	Sitemaps    []string
-	CrawlDelay  *float64 // секунды; nil — не задан для выбранного UA
-	groups      []group
+	Sitemaps   []string
+	CrawlDelay *float64 // секунды; nil — не задан для выбранного UA
+	groups     []group
 }
 
 type group struct {

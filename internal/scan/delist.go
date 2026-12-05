@@ -405,7 +405,7 @@ func urlCheck(ctx context.Context, client *http.Client, pool *pgxpool.Pool, objI
 		}
 		loc, err := url.Parse(locRaw)
 		if err != nil {
-			return "", fmt.Errorf("Location %q: %w", locRaw, err)
+			return "", fmt.Errorf("location %q: %w", locRaw, err)
 		}
 		if !loc.IsAbs() {
 			loc = orig.ResolveReference(loc)

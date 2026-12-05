@@ -15,7 +15,6 @@
 //	                              шаблоны с примерами и доказательством
 //	set <id> --status <s>           ручное управление статусом шаблона
 //		(s: active|candidate|conflict|disabled|demoted)
-//
 package main
 
 import (
@@ -114,13 +113,13 @@ ORDER BY ar.country, ar.key`, *country)
 	log.Printf("rules status: покрытие по атрибутам (активные объекты; по extracted_by):")
 	for rows.Next() {
 		var (
-			ct, key     string
-			active      int
-			covered     int
-			bySource    int
-			byMarkup    int
-			byText      int
-			byLLM       int
+			ct, key  string
+			active   int
+			covered  int
+			bySource int
+			byMarkup int
+			byText   int
+			byLLM    int
 		)
 		if err := rows.Scan(&ct, &key, &active, &covered, &bySource, &byMarkup, &byText, &byLLM); err != nil {
 			rows.Close()
@@ -147,8 +146,8 @@ GROUP BY status ORDER BY status`, *country)
 	var sb strings.Builder
 	for st.Next() {
 		var (
-			s   string
-			n   int
+			s string
+			n int
 		)
 		if err := st.Scan(&s, &n); err != nil {
 			st.Close()
@@ -236,19 +235,19 @@ ORDER BY country, attr_key, id`, *status, *country, *attr)
 	n := 0
 	for rows.Next() {
 		var (
-			id64     int64
+			id64           int64
 			ct2, key2, pt2 string
-			pat        string
-			value      []byte
-			st2        string
-			conf       float64
-			src        string
-			evidence   *string
-			occ, con   int
-			examples   []int64
-			occIDs     []int64
-			shadowMism int
-			demotedAt  *time.Time
+			pat            string
+			value          []byte
+			st2            string
+			conf           float64
+			src            string
+			evidence       *string
+			occ, con       int
+			examples       []int64
+			occIDs         []int64
+			shadowMism     int
+			demotedAt      *time.Time
 		)
 		if err := rows.Scan(&id64, &ct2, &key2, &pt2, &pat, &value, &st2,
 			&conf, &src, &evidence, &occ, &con, &examples,

@@ -109,7 +109,7 @@ func TestEvalWeb(t *testing.T) {
 	// 8. dist отсутствует — FAIL.
 	if c := evalWeb(dist+"-нет", src, head, 0); c.Status != FAIL {
 		t.Fatalf("нет dist: ожидаю FAIL, got %s: %s", c.Status, c.Detail)
-	} else if want := dist+"-нет is missing"; c.Detail != want {
+	} else if want := dist + "-нет is missing"; c.Detail != want {
 		t.Fatalf("точная причина:\n got: %s\nwant: %s", c.Detail, want)
 	}
 

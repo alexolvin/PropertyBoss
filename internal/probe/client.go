@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	maxBody    = 2 << 20 // 2 MiB на артефакт
-	MaxBudget  = 80      // ТЗ-SRC-CZ-1 §5
-	DefaultUA  = "PropertyBoss/0.3 (real-estate price monitoring)"
+	maxBody   = 2 << 20 // 2 MiB на артефакт
+	MaxBudget = 80      // ТЗ-SRC-CZ-1 §5
+	DefaultUA = "PropertyBoss/0.3 (real-estate price monitoring)"
 )
 
 // Client — один HTTP-клиент пробы: UA из конфига, cookie jar сессии,

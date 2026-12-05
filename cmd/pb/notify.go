@@ -53,7 +53,7 @@ func runNotify(ctx context.Context, cfg *config.Config, args []string) error {
 // tgClient — клиент Bot API; явная ошибка, если Telegram не настроен.
 func tgClient(cfg *config.Config) (*notify.Client, error) {
 	if !cfg.Telegram.Enabled || cfg.Telegram.Token == "" || cfg.Telegram.ChatID == "" {
-		return nil, fmt.Errorf("Telegram не настроен (telegram.enabled/token/chat_id) — уведомления копятся в очереди; получите токен у @BotFather и заполните config.yaml")
+		return nil, fmt.Errorf("telegram не настроен (telegram.enabled/token/chat_id) — уведомления копятся в очереди; получите токен у @BotFather и заполните config.yaml")
 	}
 	return &notify.Client{
 		BaseURL: cfg.Telegram.BaseURL,
