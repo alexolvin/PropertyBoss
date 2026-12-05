@@ -68,6 +68,21 @@ func setupScratchDB(t *testing.T) (*pgxpool.Pool, func()) {
 	return pool, cleanup
 }
 
+// Каждый doctor.Run получает собственный дедлайн: полный прогон на scratch-БД,
+// склонированной из шаблона с корпусом, занимает десятки секунд (на dev-БД —
+// 20–46 с по замеру TestLiveDoctor), поэтому общий ctx на весь тест приводил
+// к ложному "context deadline exceeded" на втором раунде.
+func runDoctorRound(t *testing.T, pool *pgxpool.Pool, cfg *config.Config) *doctor.Report {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	rep, err := doctor.Run(ctx, pool, cfg, "CZ")
+	if err != nil {
+		t.Fatalf("doctor.Run: %v", err)
+	}
+	return rep
+}
+
 // TestDoctorSchedule_NoWindowsFails — активный источник со скан-конфигом и сканом, но БЕЗ окон.
 // До фикса doctor возвращал OK (так как проверял только конфиги и сканы),
 // игнорируя отсутствие окон. После фикса возвращает FAIL с "нет окон сканирования".
@@ -75,7 +90,7 @@ func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
 	pool, cleanup := setupScratchDB(t)
 	defer cleanup()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 
 	sourceID := "test-active-nowin"
@@ -110,10 +125,7 @@ func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
 	cfg.Valuation.MaxNotModeledShare = 0.02
 	cfg.Source.RequestIntervalMS = 2000
 
-	rep, err := doctor.Run(ctx, pool, cfg, "CZ")
-	if err != nil {
-		t.Fatalf("doctor.Run: %v", err)
-	}
+	rep := runDoctorRound(t, pool, cfg)
 
 	var found *doctor.Check
 	for _, c := range rep.Checks {
@@ -141,10 +153,7 @@ func TestDoctorSchedule_NoWindowsFails(t *testing.T) {
 		t.Fatalf("insert scan_windows: %v", err)
 	}
 
-	rep2, err := doctor.Run(ctx, pool, cfg, "CZ")
-	if err != nil {
-		t.Fatalf("doctor.Run round 2: %v", err)
-	}
+	rep2 := runDoctorRound(t, pool, cfg)
 	for _, c := range rep2.Checks {
 		if c.Name == "schedule:"+sourceID {
 			if strings.Contains(c.Detail, "нет окон сканирования") {
@@ -161,7 +170,7 @@ func TestDoctorSchedule_WindowsExist_NoActiveConfigFails(t *testing.T) {
 	pool, cleanup := setupScratchDB(t)
 	defer cleanup()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 
 	sourceID := "test-active-noconfig"
@@ -188,10 +197,7 @@ func TestDoctorSchedule_WindowsExist_NoActiveConfigFails(t *testing.T) {
 	cfg.Valuation.MaxNotModeledShare = 0.02
 	cfg.Source.RequestIntervalMS = 2000
 
-	rep, err := doctor.Run(ctx, pool, cfg, "CZ")
-	if err != nil {
-		t.Fatalf("doctor.Run: %v", err)
-	}
+	rep := runDoctorRound(t, pool, cfg)
 
 	var found *doctor.Check
 	for _, c := range rep.Checks {
@@ -221,7 +227,7 @@ func TestDoctorSchedule_CompleteScanOverdueFails(t *testing.T) {
 	pool, cleanup := setupScratchDB(t)
 	defer cleanup()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 
 	sourceID := "test-overdue-source"
@@ -267,10 +273,7 @@ func TestDoctorSchedule_CompleteScanOverdueFails(t *testing.T) {
 	cfg.Valuation.MaxNotModeledShare = 0.02
 	cfg.Source.RequestIntervalMS = 2000
 
-	rep, err := doctor.Run(ctx, pool, cfg, "CZ")
-	if err != nil {
-		t.Fatalf("doctor.Run: %v", err)
-	}
+	rep := runDoctorRound(t, pool, cfg)
 
 	var found *doctor.Check
 	for _, c := range rep.Checks {
@@ -298,10 +301,7 @@ func TestDoctorSchedule_CompleteScanOverdueFails(t *testing.T) {
 		t.Fatalf("insert fresh complete scan_run: %v", err)
 	}
 
-	rep2, err := doctor.Run(ctx, pool, cfg, "CZ")
-	if err != nil {
-		t.Fatalf("doctor.Run round 2: %v", err)
-	}
+	rep2 := runDoctorRound(t, pool, cfg)
 	for _, c := range rep2.Checks {
 		if c.Name == "schedule:"+sourceID {
 			if c.Status != doctor.OK {
