@@ -35,6 +35,8 @@ config/secrets.yaml
 # CLAUDE.md is a local agent pointer. AGENTS.md stays unignored: some
 # agents load root rules only from files that are not gitignored.
 CLAUDE.md
+# QWEN.md is the same kind of local agent pointer.
+QWEN.md
 /.a/
 
 # Terminal sessions, multiplexers, and distributed-agent runtime
