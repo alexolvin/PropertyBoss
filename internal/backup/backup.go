@@ -149,10 +149,11 @@ func RunBackup(ctx context.Context, cfg *config.Config) (err error) {
 					Token:   cfg.Telegram.Token,
 					ChatID:  cfg.Telegram.ChatID,
 				}
+				host, _ := os.Hostname()
 				msg := fmt.Sprintf("🚨 *PropertyBoss*: сбой резервного копирования (pb backup run)\n\n"+
 					"Ошибка: `%v`\n"+
-					"Хост: REDACTED_HOST\n"+
-					"Время UTC: %s", err, now.Format(time.RFC3339))
+					"Хост: %s\n"+
+					"Время UTC: %s", err, host, now.Format(time.RFC3339))
 				if sendErr := client.Send(context.Background(), msg); sendErr != nil {
 					log.Printf("backup: ошибка отправки в Telegram: %v", sendErr)
 				} else {
