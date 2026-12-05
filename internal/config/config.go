@@ -372,7 +372,7 @@ type Config struct {
 // BackupConf — параметры резервного копирования и верификации (ТЗ-R1 R0.3, R0.4).
 type BackupConf struct {
 	Dir        string `yaml:"dir"`         // локальный каталог дампов (~/backups/propertyboss)
-	Remote     string `yaml:"remote"`      // admin@REDACTED_IP:/srv/backup/propertyboss
+	Remote     string `yaml:"remote"`      // user@remote-host:/path/to/backup
 	SSHKey     string `yaml:"ssh_key"`     // ~/.ssh/pb_backup
 	KeepLocal  int    `yaml:"keep_local"`  // 14
 	KeepRemote int    `yaml:"keep_remote"` // 30

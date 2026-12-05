@@ -3,6 +3,6 @@ Description=PropertyBoss Owner Report
 
 [Service]
 Type=oneshot
-WorkingDirectory=REDACTED_PATH/myhub/PropertyBoss
-ExecStart=REDACTED_PATH/myhub/PropertyBoss/bin/pb report owner
-Environment="PATH=REDACTED_PATH/.local/go/bin:/usr/local/bin:/usr/bin:/bin"
+WorkingDirectory=%h/myhub/PropertyBoss
+ExecStart=%h/myhub/PropertyBoss/bin/pb report owner
+Environment="PATH=%h/.local/go/bin:/usr/local/bin:/usr/bin:/bin"
