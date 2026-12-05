@@ -453,8 +453,18 @@ export interface ZoneFeatureCollection {
   }[]
 }
 
-export function getZonesGeoJSON(ids: number[]): Promise<ZoneFeatureCollection> {
-  return get<ZoneFeatureCollection>(`/api/zones/geojson?ids=${ids.join(',')}`)
+// API принимает не больше 200 id за запрос (internal/api/zones.go):
+// при большом числе зон режем список на чанки, иначе 400.
+const ZONE_GEOJSON_CHUNK = 200
+
+export async function getZonesGeoJSON(ids: number[]): Promise<ZoneFeatureCollection> {
+  if (ids.length === 0) return { type: 'FeatureCollection', features: [] }
+  const parts: ZoneFeatureCollection[] = []
+  for (let i = 0; i < ids.length; i += ZONE_GEOJSON_CHUNK) {
+    const chunk = ids.slice(i, i + ZONE_GEOJSON_CHUNK)
+    parts.push(await get<ZoneFeatureCollection>(`/api/zones/geojson?ids=${chunk.join(',')}`))
+  }
+  return { type: 'FeatureCollection', features: parts.flatMap((p) => p.features) }
 }
 
 /** Экран объекта (TZ_UI v3 §6.3): история цены и объявления на площадках. */

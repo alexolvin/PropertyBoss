@@ -165,3 +165,105 @@ test('U37: поиск по адресу раскрывает лист', async ({
   await page.locator('.map-search input').press('Enter')
   await expect(page.locator('.map-sheet')).toHaveClass(/expanded/)
 })
+
+// Аудит 2026-12-05, D-1: API принимает не больше 200 id за запрос —
+// при >200 зонах geojson режется на чанки; ошибка — сообщение и «Повторить».
+function geojsonFeatures(ids: number[]) {
+  return {
+    type: 'FeatureCollection',
+    features: ids.map((id) => ({
+      type: 'Feature',
+      id,
+      properties: { id, name: `Zona ${id}` },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[14.4, 50.05], [14.42, 50.05], [14.42, 50.07], [14.4, 50.07], [14.4, 50.05]]],
+      },
+    })),
+  }
+}
+
+test('D-1: 250 зон — geojson режется на чанки ≤200', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  const calls: number[][] = []
+  const map250 = {
+    ...MAP,
+    total: 250,
+    points: [],
+    areas: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
+  }
+  void page.route('**/tiles.openfreemap.org/**', (route) => {
+    if (route.request().url().includes('/styles/')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MIN_STYLE) })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+  void page.route('**/api/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/\/+$/, '')
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (p.endsWith('/api/meta')) return json(META)
+    if (p.endsWith('/api/objects/map')) return json(map250)
+    if (/\/api\/objects\/\d+$/.test(p)) return json(OBJ)
+    if (p.endsWith('/api/objects')) return json({ total: 2, page: 1, per_page: 50, objects: [OBJ] })
+    if (p.includes('/api/zones/geojson')) {
+      const ids = new URL(route.request().url()).searchParams.get('ids')!.split(',').map(Number)
+      calls.push(ids)
+      return json(geojsonFeatures(ids))
+    }
+    return route.fulfill({ status: 404, body: 'no' })
+  })
+  await page.goto('/')
+  await expect.poll(() => calls.length, { timeout: 20_000 }).toBe(2)
+  expect(calls.flat().length).toBe(250)
+  expect(new Set(calls.flat()).size).toBe(250)
+  for (const c of calls) expect(c.length).toBeLessThanOrEqual(200)
+})
+
+test('D-1: ошибка geojson — сообщение и кнопка «Повторить»', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  let failNext = true
+  let calls = 0
+  const map1 = {
+    ...MAP,
+    points: [],
+    areas: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
+  }
+  void page.route('**/tiles.openfreemap.org/**', (route) => {
+    if (route.request().url().includes('/styles/')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MIN_STYLE) })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+  void page.route('**/api/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/\/+$/, '')
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (p.endsWith('/api/meta')) return json(META)
+    if (p.endsWith('/api/objects/map')) return json(map1)
+    if (/\/api\/objects\/\d+$/.test(p)) return json(OBJ)
+    if (p.endsWith('/api/objects')) return json({ total: 2, page: 1, per_page: 50, objects: [OBJ] })
+    if (p.includes('/api/zones/geojson')) {
+      calls += 1
+      if (failNext) {
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'server boom' }),
+        })
+      }
+      return json(geojsonFeatures([1]))
+    }
+    return route.fulfill({ status: 404, body: 'no' })
+  })
+  await page.goto('/')
+  const err = page.locator('.error.map-err')
+  await expect(err).toBeVisible({ timeout: 20_000 })
+  await expect(err).toContainText('server boom')
+  const retry = page.locator('.retry-btn')
+  await expect(retry).toBeVisible()
+  failNext = false
+  await retry.click()
+  await expect(err).toBeHidden({ timeout: 20_000 })
+  expect(calls).toBe(2)
+})

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
+  ApiError,
   getMapObjects,
   getObject,
   getZonesGeoJSON,
@@ -47,6 +48,8 @@ export default function MapView({ meta, displayCurrency, highlightId }: Props) {
   const [selected, setSelected] = useState<ObjectItem | null>(null)
   const [list, setList] = useState<ObjectItem[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [zoneError, setZoneError] = useState<string | null>(null)
+  const [zonesRetry, setZonesRetry] = useState(0)
   const cfg = meta.map
 
   const expOf = (c: string | null) => meta.currencies.find((x) => x.code === c)?.exponent ?? 2
@@ -134,6 +137,7 @@ export default function MapView({ meta, displayCurrency, highlightId }: Props) {
 
     const ids = data.areas.map((a) => a.zone_id)
     const src = map.getSource('pb-areas') as maplibregl.GeoJSONSource | undefined
+    setZoneError(null)
     if (ids.length === 0) {
       if (src) src.setData({ type: 'FeatureCollection', features: [] })
       return
@@ -194,7 +198,14 @@ export default function MapView({ meta, displayCurrency, highlightId }: Props) {
         })
       }
     })
-  }, [data])
+      .catch((e) => {
+        if (e instanceof ApiError) {
+          setZoneError(e.kind === 'offline' ? t('common.offline') : t('common.error', { message: e.message }))
+        } else {
+          setZoneError(String(e))
+        }
+      })
+  }, [data, zonesRetry])
 
   useEffect(() => {
     if (highlightId && mapRef.current) {
@@ -267,6 +278,16 @@ export default function MapView({ meta, displayCurrency, highlightId }: Props) {
           )}
         </label>
       </div>
+      {/* Ошибка зон — над картой, а не под листом: на 320×568 нижний блок
+          перекрывает фиксированный tabbar и кнопка «Повторить» недостижима */}
+      {zoneError && (
+        <>
+          <div className="error map-err">{zoneError}</div>
+          <button type="button" className="ghost retry-btn map-err" onClick={() => setZonesRetry((n) => n + 1)}>
+            {t('common.retry')}
+          </button>
+        </>
+      )}
       <div ref={wrapRef} className="map-canvas" />
       <div className="map-legend" aria-label={t('map.legend')}>
         {DEV_ORDER.map((c) => (
