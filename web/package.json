@@ -17,7 +17,7 @@
     "cn": "^0.5.2",
     "i18next": "^24.2.0",
     "lucide-react": "^1.88.0",
-    "maplibre-gl": "^5.24.0",
+    "maplibre-gl": "^6.20.0",
     "radix-ui": "^1.8.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
