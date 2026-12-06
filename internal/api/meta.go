@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"propertyboss/internal/version"
 )
 
 // GET /api/health — жив ли сервис и БД.
@@ -57,6 +59,9 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 
 	mc := s.Cfg.Dashboard.Map
 	writeJSON(w, http.StatusOK, map[string]any{
+		// D-M-12: версия приложения — источник истины internal/version;
+		// UI показывает её в диалоге «О программе».
+		"app_version":       version.Version,
 		"currencies":        currencies,
 		"countries":         s.Cfg.Dashboard.Countries,
 		"market_currencies": s.Cfg.Dashboard.MarketCurrencies,

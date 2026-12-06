@@ -48,3 +48,18 @@ test('U08: переключение на EN меняет html lang', async ({ pa
   await page.getByLabel('Язык').selectOption('en')
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en')
 })
+
+// D-M-12: диалог «О программе» — версия приложения из /api/meta
+// (источник истины internal/version.Version) и автор.
+test('D-M-12: «О программе» — версия <год>.<мажор>.<минор> и автор', async ({ page }) => {
+  await page.goto('/#/settings')
+  await page.waitForSelector('.settings-block')
+  await page.getByRole('button', { name: 'О программе' }).click()
+  const dialog = page.locator('[role="dialog"][aria-label="О программе"]')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(/PropertyBoss \d{4}\.\d+\.\d+/)
+  await expect(dialog).toContainText('Alex Olvin')
+  // Escape закрывает, фокус возвращается кнопке (U07-инвариант примитета).
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})

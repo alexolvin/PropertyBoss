@@ -50,7 +50,9 @@
     "zone_search_none": "No matches",
     "distribution_title": "Distribution",
     "build_line": "Build {{commit}}, {{time}}",
-    "build_mismatch": "Mismatch: page built from {{bundle}}, server serves {{server}} — refresh the page (stale cached build)"
+    "build_mismatch": "Mismatch: page built from {{bundle}}, server serves {{server}} — refresh the page (stale cached build)",
+    "about_button": "About",
+    "about_line": "PropertyBoss {{version}} by Alex Olvin"
   },
   "search": {
     "new": "New configuration",

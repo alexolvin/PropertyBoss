@@ -50,7 +50,9 @@
     "zone_search_none": "Совпадений нет",
     "distribution_title": "Раздача",
     "build_line": "Сборка {{commit}}, {{time}}",
-    "build_mismatch": "Рассхождение: страница собрана из {{bundle}}, сервер отдаёт {{server}} — обновите страницу (кэш старой сборки)"
+    "build_mismatch": "Рассхождение: страница собрана из {{bundle}}, сервер отдаёт {{server}} — обновите страницу (кэш старой сборки)",
+    "about_button": "О программе",
+    "about_line": "PropertyBoss {{version}}, Alex Olvin"
   },
   "search": {
     "new": "Новая конфигурация",

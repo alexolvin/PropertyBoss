@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { listZones, type Meta, type ZonesPage } from '../api'
 import { LOCALES, setLocale, type Locale } from '../i18n'
 import SearchConfigs from '../blocks/SearchConfigs'
+import Dialog from '../blocks/Dialog'
 import { cn } from '../lib/utils'
 
 // ISO (UTC) → "2026-09-10 01:36 UTC": время сборки — факт сборки,
@@ -27,6 +28,7 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
   const [query, setQuery] = useState('')
   const [zones, setZones] = useState<ZonesPage | null>(null)
   const [searching, setSearching] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
 
   const trimmed = query.trim()
   const active = trimmed.length >= MIN_QUERY
@@ -181,7 +183,35 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
             })}
           </p>
         )}
+        {/* D-M-12: «О программе» — версия из /api/meta.app_version
+            (источник истины — internal/version.Version на сервере) */}
+        <button
+          className="min-h-touch mt-3 cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+          onClick={() => setAboutOpen(true)}
+        >
+          {t('settings.about_button')}
+        </button>
       </section>
+
+      {aboutOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setAboutOpen(false)} />
+      )}
+      <Dialog
+        open={aboutOpen}
+        label={t('settings.about_button')}
+        onClose={() => setAboutOpen(false)}
+        className="fixed top-1/2 left-1/2 z-[51] w-[calc(100%-2rem)] max-w-[26rem] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-card p-4"
+      >
+        <p className="m-0 text-[15px] font-semibold">
+          {t('settings.about_line', { version: meta.app_version ?? '' })}
+        </p>
+        <button
+          className="min-h-touch mt-3 cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+          onClick={() => setAboutOpen(false)}
+        >
+          {t('common.close')}
+        </button>
+      </Dialog>
     </>
   )
 }

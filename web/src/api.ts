@@ -15,6 +15,8 @@ export interface Meta {
   // Версия сборки, которую сервер раздаёт (TZ UI v5 U02): сверка
   // «что я смотрю» — бандл против .build-info.json на сервере.
   ui_build?: { commit: string; built_at: string } | null
+  // D-M-12: версия приложения; источник истины — internal/version.Version.
+  app_version?: string | null
   map?: {
     style_url: string
     points_max: number
