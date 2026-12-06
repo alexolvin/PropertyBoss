@@ -85,7 +85,7 @@ function filterStrings(attrs: Record<string, unknown> | null): Record<string, st
   return out
 }
 
-export default function SearchConfigsView({ meta }: Props) {
+export default function SearchConfigs({ meta }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const [configs, setConfigs] = useState<SearchConfig[] | null>(null)

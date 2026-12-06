@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listZones, type Meta, type ZonesPage } from '../api'
 import { LOCALES, setLocale, type Locale } from '../i18n'
-import SearchConfigsView from './SearchConfigsView'
+import SearchConfigs from '../blocks/SearchConfigs'
 
 // ISO (UTC) → "2026-09-10 01:36 UTC": время сборки — факт сборки,
 // показываем без пересчёта в локаль зрителя (иначе время врёт).
@@ -21,7 +21,7 @@ interface Props {
 const MIN_QUERY = 2
 const DEBOUNCE_MS = 300
 
-export default function SettingsView({ meta, displayCurrency, onDisplayCurrency }: Props) {
+export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency }: Props) {
   const { t, i18n } = useTranslation()
   const [query, setQuery] = useState('')
   const [zones, setZones] = useState<ZonesPage | null>(null)
@@ -69,7 +69,7 @@ export default function SettingsView({ meta, displayCurrency, onDisplayCurrency 
 
       <section className="settings-block">
         <h2>{t('settings.search_configs')}</h2>
-        <SearchConfigsView meta={meta} />
+        <SearchConfigs meta={meta} />
       </section>
 
       <section className="settings-block">

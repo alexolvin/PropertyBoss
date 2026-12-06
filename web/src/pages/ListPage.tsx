@@ -9,8 +9,8 @@ import {
   type ObjectsPage,
 } from '../api'
 import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
-import Dialog from './Dialog'
-import Pager from './Pager'
+import Dialog from '../blocks/Dialog'
+import Pager from '../blocks/Pager'
 
 interface Props {
   meta: Meta
@@ -19,7 +19,7 @@ interface Props {
 
 const PER_PAGE = 20
 
-export default function ObjectsView({ meta, displayCurrency }: Props) {
+export default function ListPage({ meta, displayCurrency }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
 

@@ -16,7 +16,7 @@ import {
 } from '../api'
 import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
 import { DEV_SIGN } from '../map-legend'
-import Dialog from './Dialog'
+import Dialog from '../blocks/Dialog'
 
 interface Props {
   meta: Meta
@@ -33,7 +33,7 @@ function bboxOf(m: maplibregl.Map): string {
   return `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`
 }
 
-export default function MapView({ meta, displayCurrency, highlightId }: Props) {
+export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const wrapRef = useRef<HTMLDivElement>(null)

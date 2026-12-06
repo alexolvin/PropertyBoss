@@ -8,7 +8,7 @@ interface Props {
   meta: Meta
 }
 
-export default function ZoneView({ id, meta }: Props) {
+export default function ZonePage({ id, meta }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const [data, setData] = useState<ZoneCard | null>(null)

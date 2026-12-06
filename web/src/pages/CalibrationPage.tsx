@@ -11,7 +11,7 @@ interface Props {
 // (TZ_UI v3 §6.5: «давать числовые значения на отдельном экране, а не в
 // раскрывающемся элементе под ней»). Кривая как изображение — в разделе
 // «Модели»; здесь — таблица десяти децилей.
-export default function CalibrationView({ country, dealType }: Props) {
+export default function CalibrationPage({ country, dealType }: Props) {
   const { t } = useTranslation()
   const [data, setData] = useState<ModelsInfo | null>(null)
   const [error, setError] = useState<string | null>(null)

@@ -1,14 +1,17 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getMeta, type Meta } from './api'
-import ObjectsView from './components/ObjectsView'
-import ObjectDetailView from './components/ObjectDetailView'
-import ModelsView from './components/ModelsView'
-import CalibrationView from './components/CalibrationView'
-import SettingsView from './components/SettingsView'
-import ZoneView from './components/ZoneView'
+import AppShell from './layouts/AppShell'
+import ListPage from './pages/ListPage'
+import ObjectPage from './pages/ObjectPage'
+import ModelsPage from './pages/ModelsPage'
+import CalibrationPage from './pages/CalibrationPage'
+import SettingsPage from './pages/SettingsPage'
+import ZonePage from './pages/ZonePage'
 
-const MapView = lazy(() => import('./components/MapView'))
+const MapPage = lazy(() => import('./pages/MapPage'))
 
 // Hash-маршруты (TZ_UI v3 §6): #/ — список объектов, #/objects/{id} — объект,
 // #/models — «Модели», #/models/calibration/{страна}/{сделка} — числовые
@@ -103,7 +106,8 @@ export default function App() {
   }
 
   // TZ UI v5 U09: мета не загрузилась — ошибка с кнопкой «Повторить»
-  // внутри <main> (тестовый инвариант main > .error).
+  // внутри <main> (тестовый инвариант main > .error). Панели разделов
+  // здесь нет: до меты навигация бессмысленна.
   if (error) {
     return (
       <main id="main">
@@ -143,70 +147,38 @@ export default function App() {
           : route.name
 
   return (
-    <>
-      <main id="main" className={route.name === 'map' ? 'map-main' : undefined}>
-        {route.name === 'map' && (
-          <Suspense fallback={<div className="skeleton-block" aria-hidden="true" />}>
-            <MapView
-              meta={meta}
-              displayCurrency={displayCurrency}
-              highlightId={route.highlight}
-            />
-          </Suspense>
-        )}
-        {route.name === 'list' && (
-          <ObjectsView meta={meta} displayCurrency={displayCurrency} />
-        )}
-        {route.name === 'object' && (
-          <ObjectDetailView
-            id={route.id}
+    <AppShell section={section} mapMode={route.name === 'map'}>
+      {route.name === 'map' && (
+        <Suspense fallback={<div className="skeleton-block" aria-hidden="true" />}>
+          <MapPage
             meta={meta}
             displayCurrency={displayCurrency}
+            highlightId={route.highlight}
           />
-        )}
-        {route.name === 'zone' && <ZoneView id={route.id} meta={meta} />}
-        {route.name === 'models' && <ModelsView />}
-        {route.name === 'calibration' && (
-          <CalibrationView country={route.country} dealType={route.dealType} />
-        )}
-        {route.name === 'settings' && (
-          <SettingsView
-            meta={meta}
-            displayCurrency={displayCurrency}
-            onDisplayCurrency={changeDisplayCurrency}
-          />
-        )}
-      </main>
-      <nav className="tabbar" aria-label={t('app.title')}>
-        <a
-          href="#/"
-          className={section === 'map' ? 'active' : ''}
-          aria-current={section === 'map' ? 'page' : undefined}
-        >
-          {t('map.tab')}
-        </a>
-        <a
-          href="#/list"
-          className={section === 'list' ? 'active' : ''}
-          aria-current={section === 'list' ? 'page' : undefined}
-        >
-          {t('app.tab_objects')}
-        </a>
-        <a
-          href="#/models"
-          className={section === 'models' ? 'active' : ''}
-          aria-current={section === 'models' ? 'page' : undefined}
-        >
-          {t('app.tab_models')}
-        </a>
-        <a
-          href="#/settings"
-          className={section === 'settings' ? 'active' : ''}
-          aria-current={section === 'settings' ? 'page' : undefined}
-        >
-          {t('app.tab_settings')}
-        </a>
-      </nav>
-    </>
+        </Suspense>
+      )}
+      {route.name === 'list' && (
+        <ListPage meta={meta} displayCurrency={displayCurrency} />
+      )}
+      {route.name === 'object' && (
+        <ObjectPage
+          id={route.id}
+          meta={meta}
+          displayCurrency={displayCurrency}
+        />
+      )}
+      {route.name === 'zone' && <ZonePage id={route.id} meta={meta} />}
+      {route.name === 'models' && <ModelsPage />}
+      {route.name === 'calibration' && (
+        <CalibrationPage country={route.country} dealType={route.dealType} />
+      )}
+      {route.name === 'settings' && (
+        <SettingsPage
+          meta={meta}
+          displayCurrency={displayCurrency}
+          onDisplayCurrency={changeDisplayCurrency}
+        />
+      )}
+    </AppShell>
   )
 }

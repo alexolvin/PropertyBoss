@@ -2,9 +2,9 @@ import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getObject, type Meta, type ObjectItem, type Photo } from '../api'
 import { formatDate, formatMoney, formatPercent, formatPricePerSqm } from '../format'
-import Dialog from './Dialog'
+import Dialog from '../blocks/Dialog'
 
-const MiniMap = lazy(() => import('./MiniMap'))
+const MiniMap = lazy(() => import('../blocks/MiniMap'))
 
 interface Props {
   id: number
@@ -28,7 +28,7 @@ function hostOf(url: string): string | null {
  * Число модели всегда с признаком достоверности (ТЗ §7.1):
  * модель + выборка + замещение зоны в метке под числом.
  */
-export default function ObjectDetailView({ id, meta, displayCurrency }: Props) {
+export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const [data, setData] = useState<ObjectItem | null>(null)

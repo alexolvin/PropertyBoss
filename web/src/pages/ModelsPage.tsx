@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listModels, type ModelsInfo, type PairModels } from '../api'
 import { formatDateTime, formatDate } from '../format'
-import CalibrationCurve from './CalibrationCurve'
+import CalibrationCurve from '../blocks/CalibrationCurve'
 
 /**
  * Раздел «Модели» (TZ_UI v3 §6.5): состояние по парам «страна — тип
@@ -10,7 +10,7 @@ import CalibrationCurve from './CalibrationCurve'
  * последние сканирования. Пока оценок нет — раздел объясняет это
  * текстом, пустотами не (ТЗ §7.3).
  */
-export default function ModelsView() {
+export default function ModelsPage() {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const [data, setData] = useState<ModelsInfo | null>(null)
