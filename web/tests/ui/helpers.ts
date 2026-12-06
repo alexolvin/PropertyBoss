@@ -22,6 +22,10 @@ const TRUNC_EXCLUSIONS: { selector: string; why: string }[] = [
     selector: '.price',
     why: 'цена (ТЗ §11: nowrap в контракте; ellipsis — допустимый выход для одной строки цены)',
   },
+  {
+    selector: '.sr-only',
+    why: 'визуально скрытые подписи (a11y): утилита sr-only — бокс 1px + nowrap + overflow:hidden по замыслу; текст пользователь не видит',
+  },
 ]
 
 // 1. Нет горизонтального переполнения страницы.

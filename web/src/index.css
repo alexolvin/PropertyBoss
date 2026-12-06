@@ -4,7 +4,10 @@
 /* Дизайн-система (DESIGN.md §1, §3): Tailwind v4 + семантические токены
    shadcn/ui. Палитра — утверждённая макетами TZ_UI v3/v5 (та же, что была
    в styles.css): светлая база в :root, тёмная — prefers-color-scheme
-   (тема следует системной, ТЗ §13.4; переключателя темы в приложении нет). */
+   (тема следует системной, ТЗ §13.4; переключателя темы в приложении нет).
+   Вёрстка компонентов — утилитами Tailwind; здесь только то, что
+   утилитами не выражается: глобальные дефолты, псевдоэлементные спиннеры,
+   геометрия скелетонов и динамические классы карты (map-pin-*). */
 
 @import "tailwindcss";
 
@@ -93,7 +96,275 @@
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* 2.75rem = 44px — минимальная зона касания (ТЗ §10) */
 @theme {
+  /* 2.75rem = 44px — минимальная зона касания (ТЗ §10) */
   --spacing-touch: 2.75rem;
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  /* Колонка экрана (TZ_UI v3 §2): максимум 30rem, container-контекст для
+     пагинации (запросы к ширине КОНТЕЙНЕРА, не вьюпорта); отступ внизу —
+     под нижнюю панель (46px) + жестовая полоса iOS (TZ UI v5 U11/U06:
+     dvh — высота фактического видимого поля, 100vh — запас для Safari
+     старше 15.4). */
+  main {
+    container-type: inline-size;
+    max-width: 30rem;
+    margin: 0 auto;
+    padding: 0 1rem;
+    padding-bottom: calc(46px + 1rem + env(safe-area-inset-bottom));
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Карта на всю ширину (AppShell mapMode) */
+  main.map-main {
+    max-width: none;
+    padding: 0;
+    padding-bottom: calc(46px + env(safe-area-inset-bottom));
+    min-height: 100dvh;
+  }
+
+  /* Кнопки (общие; все >= 44px, §10): шрифт от родителя, без двойного
+     тапа-зума и вспышки тапа */
+  button {
+    font: inherit;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  /* Поля ввода: 16px — иначе iOS автозум при фокусе (§10) */
+  input,
+  select {
+    font: inherit;
+    font-size: 1rem;
+    min-height: var(--spacing-touch);
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: inherit;
+    width: 100%;
+  }
+  input::placeholder {
+    color: var(--muted-foreground);
+  }
+  input[type='checkbox'] {
+    width: auto;
+    min-height: 0;
+  }
+
+  /* Видимый фокус с клавиатуры (§10) */
+  button:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* --- Спиннеры-псевдоэлементы: анимация только как отклик на действие
+     пользователя (150–200ms цикл — здесь 0.8s, как в утверждённом макете) */
+
+  /* D24: «Обновить» — ощутимое рабочее состояние, пока запрос в полёте
+     (метка HH:MM внутри минуты не меняется, клик выглядел мёртвым) */
+  .top-btn[aria-busy='true'] {
+    opacity: 0.7;
+  }
+  .refresh-btn[aria-busy='true']::before {
+    content: "";
+    display: inline-block;
+    width: 0.62em;
+    height: 0.62em;
+    margin-right: 6px;
+    vertical-align: -0.06em;
+    border: 2px solid var(--border);
+    border-top-color: var(--dev-neg);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* U23: поиск зон — спиннер в поле, не строка «Загрузка…» */
+  .zone-search.busy::after {
+    content: '';
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    margin-top: -9px;
+    border: 2px solid var(--border);
+    border-top-color: var(--dev-neg);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* --- Скелетоны (TZ UI v5 U09): структура повторяет будущий контент
+     (строка списка / блок экрана), без текста; pulse — только пока
+     идёт загрузка */
+  .skeleton-list {
+    display: flex;
+    flex-direction: column;
+    margin-top: 8px;
+  }
+  .skeleton-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .skeleton-row::before,
+  .skeleton-row::after {
+    display: block;
+    height: 0.9rem;
+    border-radius: 4px;
+    background: var(--border);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .skeleton-row::before {
+    width: 60%;
+  }
+  .skeleton-row::after {
+    width: 35%;
+    align-self: flex-end;
+  }
+  .skeleton-block {
+    height: 3rem;
+    margin-top: 16px;
+    border-radius: 4px;
+    background: var(--border);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  /* U22: сохранённая запись подсвечивается коротко (ТЗ v4 §7.1) —
+     отклик на действие пользователя */
+  .item.highlight {
+    animation: item-highlight 2s ease-out;
+  }
+
+  /* U23: статус условия поиска — точка + текст, а не чип (критика
+     Этапа 5). Заполненная точка — активно, контурная — выключено:
+     нейтральная шкала, без нового цветового смысла (ТЗ §8). Точка —
+     псевдоэлемент, утилитами не выражается */
+  .tag::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--foreground);
+  }
+  .tag.off::before {
+    background: transparent;
+    border: 1.5px solid var(--muted-foreground);
+  }
+
+  /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),
+     утилитами не генерируются — остаются классами */
+  .map-pin {
+    min-width: var(--spacing-touch);
+    min-height: var(--spacing-touch);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--foreground);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0 6px;
+  }
+  .map-pin-far_below,
+  .map-pin-below {
+    color: var(--dev-neg);
+  }
+  .map-pin-far_above,
+  .map-pin-above {
+    color: var(--dev-pos);
+  }
+  .map-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* Три положения листа карты: класс динамический (map-sheet-${позиция}),
+     утилитами не генерируется — остаётся классом */
+  .map-sheet-collapsed {
+    max-height: 52px;
+  }
+  .map-sheet-mid {
+    max-height: 42dvh;
+  }
+  .map-sheet-expanded {
+    max-height: 55dvh;
+  }
+
+  /* --- Служебное раскрытие экрана объекта (§6.3.7): native <details>,
+     маркер снят, открытое состояние даёт отступ */
+  details.service {
+    font-size: 0.9375rem;
+  }
+  details.service summary {
+    cursor: pointer;
+    min-height: var(--spacing-touch);
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+    list-style: none;
+  }
+  details.service summary::-webkit-details-marker {
+    display: none;
+  }
+  details.service[open] summary {
+    margin-bottom: 8px;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes item-highlight {
+  0% {
+    background: var(--border);
+  }
+  100% {
+    background: transparent;
+  }
 }

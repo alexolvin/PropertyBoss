@@ -17,6 +17,7 @@ import {
 import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
+import { cn } from '../lib/utils'
 
 interface Props {
   meta: Meta
@@ -160,9 +161,9 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
       } else {
         map.addSource('pb-areas', { type: 'geojson', data: gj })
         const cs = getComputedStyle(document.documentElement)
-        const accent = cs.getPropertyValue('--accent').trim() || '#177245'
-        const accentHi = cs.getPropertyValue('--accent-hi').trim() || '#b42318'
-        const muted = cs.getPropertyValue('--muted').trim() || '#5c6470'
+        const accent = cs.getPropertyValue('--dev-neg').trim() || '#177245'
+        const accentHi = cs.getPropertyValue('--dev-pos').trim() || '#b42318'
+        const muted = cs.getPropertyValue('--muted-foreground').trim() || '#5c6470'
         map.addLayer({
           id: 'pb-areas-fill',
           type: 'fill',
@@ -252,17 +253,22 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   }
 
   if (!cfg?.style_url) {
-    return <div className="error">{t('map.no_style')}</div>
+    return (
+      <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
+        {t('map.no_style')}
+      </div>
+    )
   }
 
   const total = data?.total ?? 0
 
   return (
-    <div className="map-page">
-      <div className="map-head">
-        <label className="map-search">
-          <span className="visually-hidden">{t('map.search')}</span>
+    <div className="map-page relative flex h-[calc(100dvh_-_46px_-_env(safe-area-inset-bottom))] flex-col">
+      <div className="z-[4] bg-background px-3 py-2">
+        <label className="map-search flex items-center gap-2">
+          <span className="sr-only">{t('map.search')}</span>
           <input
+            className="flex-1 rounded-lg px-3 py-0"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -272,7 +278,12 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
             aria-label={t('map.search')}
           />
           {q && (
-            <button type="button" className="map-clear" onClick={() => setQ('')} aria-label={t('common.clear')}>
+            <button
+              type="button"
+              className="map-clear min-w-touch min-h-touch cursor-pointer border-0 bg-transparent text-2xl text-foreground"
+              onClick={() => setQ('')}
+              aria-label={t('common.clear')}
+            >
               ×
             </button>
           )}
@@ -282,58 +293,88 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           перекрывает фиксированный tabbar и кнопка «Повторить» недостижима */}
       {zoneError && (
         <>
-          <div className="error map-err">{zoneError}</div>
-          <button type="button" className="ghost retry-btn map-err" onClick={() => setZonesRetry((n) => n + 1)}>
+          <div className="error map-err mx-3 my-2 whitespace-pre-wrap text-[15px] text-destructive">
+            {zoneError}
+          </div>
+          <button
+            type="button"
+            className="retry-btn map-err mx-3 my-2 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+            onClick={() => setZonesRetry((n) => n + 1)}
+          >
             {t('common.retry')}
           </button>
         </>
       )}
-      <div ref={wrapRef} className="map-canvas" />
-      <div className="map-legend" aria-label={t('map.legend')}>
+      <div ref={wrapRef} className="map-canvas min-h-[45%] flex-1" />
+      <div
+        className="map-legend flex flex-wrap gap-x-2.5 gap-y-1.5 bg-background px-3 py-1.5 text-xs"
+        aria-label={t('map.legend')}
+      >
         {DEV_ORDER.map((c) => (
           <span key={c} className={`map-leg-item map-pin-${c}`}>
             <b aria-hidden="true">{DEV_SIGN[c]}</b> {t(`map.class_${c}`)}
           </span>
         ))}
       </div>
-      <div className="map-thumb">
-        <button type="button" className="map-ctrl" onClick={myLocation}>
+      <div className="flex flex-wrap gap-2 px-3 pt-2 pb-1">
+        <button
+          type="button"
+          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+          onClick={myLocation}
+        >
           {t('map.my_location')}
         </button>
         {moved && (
-          <button type="button" className="map-ctrl" onClick={() => mapRef.current && void load(mapRef.current)}>
+          <button
+            type="button"
+            className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+            onClick={() => mapRef.current && void load(mapRef.current)}
+          >
             {t('map.search_here')}
           </button>
         )}
-        <button type="button" className="map-ctrl" onClick={() => setFiltersOpen(true)}>
+        <button
+          type="button"
+          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+          onClick={() => setFiltersOpen(true)}
+        >
           {t('objects.filter_title')}
         </button>
       </div>
-      {error && <div className="error map-err">{error}</div>}
-      <div className={`map-sheet map-sheet-${sheet}`} role="region" aria-label={t('map.sheet')}>
+      {error && (
+        <div className="error map-err mx-3 my-2 whitespace-pre-wrap text-[15px] text-destructive">
+          {error}
+        </div>
+      )}
+      <div
+        className={`map-sheet map-sheet-${sheet} overflow-auto border-t border-border bg-background`}
+        role="region"
+        aria-label={t('map.sheet')}
+      >
         <button
           type="button"
-          className="sheet-handle"
+          className="sheet-handle flex min-h-touch w-full cursor-pointer flex-col items-center gap-1 border-0 bg-transparent text-sm text-foreground"
           onClick={() =>
             setSheet((s) => (s === 'collapsed' ? 'mid' : s === 'mid' ? 'expanded' : 'collapsed'))
           }
         >
-          <span className="sheet-grip" aria-hidden="true" />
-          <span>
-            {t('map.in_view', { count: total })}
-          </span>
+          <span className="block h-1 w-9 rounded-[2px] bg-border" aria-hidden="true" />
+          <span>{t('map.in_view', { count: total })}</span>
         </button>
         {sheet === 'mid' && selected && (
-          <a className="sheet-card row" href={`#/objects/${selected.id}`}>
+          <a
+            className="sheet-card row flex gap-3 border-b border-border px-3 pt-2 pb-4 text-inherit no-underline touch-manipulation"
+            href={`#/objects/${selected.id}`}
+          >
             <SheetCard o={selected} locale={locale} expOf={expOf} displayCurrency={displayCurrency} />
           </a>
         )}
         {sheet === 'expanded' && (
-          <ul className="object-list sheet-list">
+          <ul className="object-list sheet-list px-3 pb-4">
             {list.map((o) => (
               <li key={o.id}>
                 <a
-                  className="row"
+                  className="row flex gap-3 border-b border-border py-[13px] text-inherit no-underline touch-manipulation"
                   href={`#/objects/${o.id}`}
                   onClick={(e) => {
                     if (o.lat != null && o.lng != null && o.geom_kind === 'point' && mapRef.current) {
@@ -351,9 +392,14 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           </ul>
         )}
       </div>
-      <Dialog open={filtersOpen} label={t('objects.filter_title')} onClose={() => setFiltersOpen(false)} className="sheet">
-        <div className="field">
-          <label>
+      <Dialog
+        open={filtersOpen}
+        label={t('objects.filter_title')}
+        onClose={() => setFiltersOpen(false)}
+        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
+      >
+        <div className="mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
             {t('objects.filter_country')}
             <select value={country} onChange={(e) => setCountry(e.target.value)}>
               {meta.countries.map((c) => (
@@ -366,7 +412,7 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         </div>
         <button
           type="button"
-          className="primary"
+          className="min-h-touch cursor-pointer rounded-[10px] border border-foreground bg-foreground px-[18px] py-2.5 text-base font-medium text-background"
           onClick={() => {
             setFiltersOpen(false)
             if (mapRef.current) void load(mapRef.current)
@@ -404,21 +450,34 @@ function SheetCard({
     o.price_minor != null && o.currency && o.area_sqm
       ? formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm'))
       : t('map.no_value')
+  const sign =
+    v?.price_deviation != null && v.price_deviation < 0
+      ? 'text-dev-neg'
+      : v?.price_deviation != null && v.price_deviation > 0
+        ? 'text-dev-pos'
+        : ''
   return (
-    <span className="row-main">
-      <span className="row-top">
-        <span className={'dev num ' + (v?.price_deviation != null && v.price_deviation < 0 ? 'neg' : v?.price_deviation != null && v.price_deviation > 0 ? 'pos' : '')}>
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex items-start justify-between gap-2">
+        <span
+          className={cn(
+            'text-2xl font-bold leading-[1.1] min-h-[1.3rem] tabular-nums text-muted-foreground',
+            sign,
+          )}
+        >
           {dev}
         </span>
-        <span className="price num">{price}</span>
+        <span className="price text-base font-semibold whitespace-nowrap tabular-nums">{price}</span>
       </span>
-      <span className="price-sqm num">{sqm}</span>
-      <span className="row-facts">
+      <span className="price-sqm mt-1 text-[15px] text-muted-foreground whitespace-nowrap tabular-nums">
+        {sqm}
+      </span>
+      <span className="row-facts mt-1.5 text-[13px] text-muted-foreground">
         {[o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : null, o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : null]
           .filter(Boolean)
           .join(' · ')}
       </span>
-      <span className="addr">{o.address}</span>
+      <span className="addr mt-0.5 text-base font-medium leading-[1.3] line-clamp-2">{o.address}</span>
     </span>
   )
 }

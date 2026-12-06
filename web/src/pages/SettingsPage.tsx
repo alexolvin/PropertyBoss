@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { listZones, type Meta, type ZonesPage } from '../api'
 import { LOCALES, setLocale, type Locale } from '../i18n'
 import SearchConfigs from '../blocks/SearchConfigs'
+import { cn } from '../lib/utils'
 
 // ISO (UTC) → "2026-09-10 01:36 UTC": время сборки — факт сборки,
 // показываем без пересчёта в локаль зрителя (иначе время врёт).
@@ -63,21 +64,21 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
 
   return (
     <>
-      <header className="head">
-        <h1>{t('settings.title')}</h1>
+      <header className="pt-4 pb-1">
+        <h1 className="text-lg font-semibold">{t('settings.title')}</h1>
       </header>
 
-      <section className="settings-block">
-        <h2>{t('settings.search_configs')}</h2>
+      <section className="settings-block py-4 border-b border-border last:border-b-0">
+        <h2 className="text-[15px] font-semibold mb-3">{t('settings.search_configs')}</h2>
         <SearchConfigs meta={meta} />
       </section>
 
-      <section className="settings-block">
-        <h2>{t('settings.zone_search')}</h2>
+      <section className="settings-block py-4 border-b border-border last:border-b-0">
+        <h2 className="text-[15px] font-semibold mb-3">{t('settings.zone_search')}</h2>
         {/* TZ_UI v5 U23: поиск — со спиннером в поле (aria-busy),
             не строкой «Загрузка…» под полем */}
         <div
-          className={'zone-search' + (active && searching ? ' busy' : '')}
+          className={cn('zone-search relative', active && searching && 'busy')}
           aria-busy={active && searching || undefined}
         >
           <input
@@ -86,18 +87,19 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
             placeholder={t('settings.zone_search_ph')}
             onChange={(e) => setQuery(e.target.value)}
             aria-label={t('settings.zone_search')}
+            className="w-full pr-[2.75rem]"
           />
         </div>
         {active && !searching && zones && (
           <>
-            <p className="muted num">
+            <p className="text-sm text-muted-foreground tabular-nums">
               {t('settings.zone_search_found', { count: zones.zones.length })}
             </p>
-            {zones.zones.length === 0 && <p className="muted">{t('settings.zone_search_none')}</p>}
+            {zones.zones.length === 0 && <p className="text-sm text-muted-foreground">{t('settings.zone_search_none')}</p>}
             {zones.zones.map((z) => (
-              <div className="zone-result" key={z.id}>
-                <div className="zone-name">{z.name}</div>
-                <div className="zone-meta">
+              <div className="zone-result py-2.5 border-b border-border last:border-b-0" key={z.id}>
+                <div className="text-[15px] font-semibold [overflow-wrap:anywhere]">{z.name}</div>
+                <div className="text-[13px] text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">
                   {t(`zones.level_${z.level}`, { defaultValue: z.level })}
                   {z.parent_name && (
                     <div>
@@ -118,10 +120,10 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
 
       {/* Язык и валюта отображения — один блок «Оформление» (критика
           Этапа 5: две «главные» секции мелкой настройки не создают иерархии) */}
-      <section className="settings-block">
-        <h2>{t('settings.appearance')}</h2>
-        <div className="pref-row">
-          <label>
+      <section className="settings-block py-4 border-b border-border last:border-b-0">
+        <h2 className="text-[15px] font-semibold mb-3">{t('settings.appearance')}</h2>
+        <div className="mb-3">
+          <label className="flex flex-col gap-1 text-sm text-muted-foreground">
             {t('settings.language')}
             <select
               value={i18n.language}
@@ -136,8 +138,8 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
             </select>
           </label>
         </div>
-        <div className="pref-row">
-          <label>
+        <div className="mb-3">
+          <label className="flex flex-col gap-1 text-sm text-muted-foreground">
             {t('settings.display_currency')}
             <select
               value={displayCurrency}
@@ -154,7 +156,7 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
           </label>
         </div>
         {displayCurrency === '' && marketCurrencies && (
-          <p className="muted">
+          <p className="text-sm text-muted-foreground">
             {t('settings.market_currency_note', { currency: marketCurrencies })}
           </p>
         )}
@@ -163,16 +165,16 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
       {/* Раздача (TZ UI v5 U02): «что я сейчас смотрю» — хэш коммита и
           время сборки из бандла; сверка с версией на сервере —
           рассхождение видно без обращения к файловой системе. */}
-      <section className="settings-block">
-        <h2>{t('settings.distribution_title')}</h2>
-        <p className="muted num">
+      <section className="settings-block py-4 border-b border-border last:border-b-0">
+        <h2 className="text-[15px] font-semibold mb-3">{t('settings.distribution_title')}</h2>
+        <p className="text-sm text-muted-foreground tabular-nums">
           {t('settings.build_line', {
             commit: __PB_BUILD__.commit,
             time: buildTime(__PB_BUILD__.builtAt),
           })}
         </p>
         {meta.ui_build && meta.ui_build.commit !== __PB_BUILD__.commit && (
-          <p className="error">
+          <p className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
             {t('settings.build_mismatch', {
               bundle: __PB_BUILD__.commit,
               server: meta.ui_build.commit,

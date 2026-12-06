@@ -11,6 +11,7 @@ import {
 import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
 import Dialog from '../blocks/Dialog'
 import Pager from '../blocks/Pager'
+import { cn } from '../lib/utils'
 
 interface Props {
   meta: Meta
@@ -206,14 +207,26 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   const devSlot = (o: ObjectItem) => {
     const v = o.valuation
     if (v && v.price_deviation != null && v.interval_low_minor != null) {
-      const cls =
-        'dev num ' + (v.price_deviation < 0 ? 'neg' : v.price_deviation > 0 ? 'pos' : '')
+      const sign =
+        v.price_deviation < 0 ? 'text-dev-neg' : v.price_deviation > 0 ? 'text-dev-pos' : ''
       return (
         <>
-          <span className={cls}>{formatPercent(v.price_deviation, locale)}</span>
+          <span
+            className={cn(
+              'text-2xl font-bold leading-[1.1] min-h-[1.3rem] tabular-nums text-muted-foreground',
+              sign,
+            )}
+          >
+            {formatPercent(v.price_deviation, locale)}
+          </span>
           {/* TZ_UI v5 U20: замещение зоны — видимым текстом, не только
               в title= (на экране объекта — полная форма). */}
-          <span className={'dev-meta-list num' + (v.zone_fallback ? ' fallback' : '')}>
+          <span
+            className={cn(
+              'dev-meta-list text-[13px] mt-0.5 tabular-nums text-muted-foreground',
+              v.zone_fallback && 'fallback text-dev-pos font-semibold',
+            )}
+          >
             {t('objects.dev_meta', { n: v.sample_size })}
             {v.zone_fallback && `, ${t('objects.dev_fallback_compact')}`}
           </span>
@@ -226,7 +239,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
       v == null
         ? t('objects.detail_reason_missing')
         : t(`objects.reason_${prefix}`, { defaultValue: v?.null_reason ?? '' })
-    return <span className="dev">{reason}</span>
+    return <span className="text-sm text-muted-foreground min-h-[1.3rem]">{reason}</span>
   }
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.per_page)) : 1
@@ -253,32 +266,40 @@ export default function ListPage({ meta, displayCurrency }: Props) {
 
   return (
     <>
-      <header className="list-top">
+      <header className="sticky top-0 z-[5] flex items-center justify-between pt-3 pb-2.5 bg-background">
         {/* Счётчик скрыт при нуле: пустое состояние объясняет причину,
             «0 объектов» его дублирует и только размывает вину (критика Этапа 5) */}
-        <span className="count num">
+        <span className="text-sm text-muted-foreground tabular-nums max-[350px]:whitespace-nowrap max-[350px]:overflow-hidden max-[350px]:text-ellipsis">
           {!data ? (
             null
           ) : data.total > 0 ? (
             <>
-              <b>{data.total.toLocaleString(locale)}</b>{' '}
+              <b className="text-foreground font-semibold">{data.total.toLocaleString(locale)}</b>{' '}
               {t('objects.count_word', { count: data.total })}
-              {asOfText && <span className="asof">{asOfText}</span>}
+              {asOfText && (
+                <span className="asof block text-[13px] text-muted-foreground max-[350px]:text-xs max-[350px]:overflow-hidden max-[350px]:text-ellipsis">
+                  {asOfText}
+                </span>
+              )}
             </>
           ) : null}
         </span>
-        <span className="top-actions">
+        <span className="flex gap-2">
           {/* TZ UI v5 U10: «Обновить» — тот же запрос; метка актуальности
               меняется только после успешного ответа */}
           <button
-            className="top-btn refresh-btn"
+            className="top-btn refresh-btn rounded-full border border-border bg-card text-foreground text-sm px-[14px] min-h-touch cursor-pointer max-[350px]:px-2 max-[350px]:text-xs"
             onClick={retry}
             disabled={refreshing}
             aria-busy={refreshing || undefined}
           >
             {t('common.refresh')}
           </button>
-          <button className="top-btn filter-btn" onClick={openSheet} aria-haspopup="dialog">
+          <button
+            className="top-btn filter-btn rounded-full border border-border bg-card text-foreground text-sm px-[14px] min-h-touch cursor-pointer max-[350px]:px-2 max-[350px]:text-xs"
+            onClick={openSheet}
+            aria-haspopup="dialog"
+          >
             {t('objects.filters')}
           </button>
         </span>
@@ -289,12 +310,15 @@ export default function ListPage({ meta, displayCurrency }: Props) {
           сообщение, отличное от ошибки сервера */}
       {error && (
         <>
-          <div className="error">
+          <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
             {error.kind === 'offline'
               ? t('common.offline')
               : t('common.error', { message: error.message })}
           </div>
-          <button className="ghost retry-btn" onClick={retry}>
+          <button
+            className="retry-btn mt-2 rounded-[10px] border border-border bg-card text-foreground text-[15px] px-[14px] py-2 min-h-touch cursor-pointer"
+            onClick={retry}
+          >
             {t('common.retry')}
           </button>
         </>
@@ -311,10 +335,13 @@ export default function ListPage({ meta, displayCurrency }: Props) {
       )}
 
       {data && data.objects.length === 0 && (
-        <div className="empty">
-          <h2>{t('objects.empty_title')}</h2>
-          <p>{emptyText}</p>
-          <button className="reset-btn" onClick={resetFilters}>
+        <div className="empty flex-1 flex flex-col items-center justify-center text-center px-8 py-6 min-h-[40vh] supports-[min-height:40dvh]:min-h-[40dvh]">
+          <h2 className="text-lg font-semibold mb-1.5">{t('objects.empty_title')}</h2>
+          <p className="text-[15px] text-muted-foreground mb-5 max-w-[22ch]">{emptyText}</p>
+          <button
+            className="reset-btn rounded-[10px] border border-foreground bg-foreground text-background text-base px-5 py-2.5 min-h-touch cursor-pointer"
+            onClick={resetFilters}
+          >
             {t('objects.empty_reset')}
           </button>
         </div>
@@ -342,39 +369,64 @@ export default function ListPage({ meta, displayCurrency }: Props) {
               ].filter(Boolean)
               return (
                 <li key={o.id}>
-                  <a className="row" href={`#/objects/${o.id}`}>
-                    <span className="row-cover" aria-hidden="true">
+                  <a
+                    className="row flex gap-3 py-[13px] border-b border-border text-inherit no-underline touch-manipulation"
+                    href={`#/objects/${o.id}`}
+                  >
+                    <span
+                      className="row-cover relative grow-0 shrink-0 basis-[33%] max-w-[132px] self-center aspect-[4/3] rounded-md bg-border overflow-hidden"
+                      aria-hidden="true"
+                    >
                       {coverSrc ? (
                         <img
-                          className="cover-img"
+                          className="cover-img block h-full w-full object-cover"
                           src={coverSrc}
                           alt=""
                           loading={i < 4 ? 'eager' : 'lazy'}
                         />
                       ) : (
-                        <span className="cover-ph" />
+                        <span className="cover-ph absolute inset-0" />
                       )}
-                      {badge && <span className="cover-badge">{badge}</span>}
+                      {badge && (
+                        <span className="cover-badge absolute bottom-1.5 left-1.5 max-w-[calc(100%-12px)] rounded-[4px] bg-foreground px-1.5 py-0.5 text-[11px] font-semibold leading-[1.2] text-background">
+                          {badge}
+                        </span>
+                      )}
                     </span>
-                    <span className="row-main">
-                      <span className="row-top">
-                        <span className="dev-wrap">{devSlot(o)}</span>
-                        <span className="row-price">
-                          <span className={'price num' + (priceText(o) ? '' : ' empty')}>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-start justify-between gap-2">
+                        <span className="flex min-w-0 flex-col">{devSlot(o)}</span>
+                        <span className="flex shrink-0 flex-col items-end">
+                          <span
+                            className={cn(
+                              'price text-base font-semibold whitespace-nowrap tabular-nums',
+                              !priceText(o) && 'text-muted-foreground font-normal',
+                            )}
+                          >
                             {priceText(o) ?? t('objects.no_price')}
                           </span>
                           {perSqm ? (
-                            <span className="price-sqm num">{perSqm}</span>
+                            <span className="price-sqm mt-1 text-[15px] text-muted-foreground whitespace-nowrap tabular-nums">
+                              {perSqm}
+                            </span>
                           ) : priceText(o) && o.area_sqm == null ? (
-                            <span className="price-sqm muted">
+                            <span className="price-sqm muted mt-1 text-sm text-muted-foreground whitespace-nowrap">
                               {t('objects.area_not_specified')}
                             </span>
                           ) : null}
                         </span>
                       </span>
-                      {facts.length > 0 && <span className="row-facts num">{facts.join(', ')}</span>}
-                      <span className="addr">{o.title || o.address || t('objects.untitled', { id: o.id })}</span>
-                      {seller && <span className="row-seller">{seller}</span>}
+                      {facts.length > 0 && (
+                        <span className="row-facts mt-1.5 text-[13px] text-muted-foreground tabular-nums">
+                          {facts.join(', ')}
+                        </span>
+                      )}
+                      <span className="addr mt-0.5 text-base font-medium leading-[1.3] line-clamp-2">
+                        {o.title || o.address || t('objects.untitled', { id: o.id })}
+                      </span>
+                      {seller && (
+                        <span className="row-seller mt-1 text-[13px] text-muted-foreground">{seller}</span>
+                      )}
                     </span>
                   </a>
                 </li>
@@ -387,15 +439,17 @@ export default function ListPage({ meta, displayCurrency }: Props) {
 
       {/* TZ UI v5 U07: шторка — примитив Dialog (фокус, Tab-цикл,
           Escape, возврат фокуса); закрытие тапом по фону сохранено */}
-      {sheetOpen && <div className="sheet-backdrop" onClick={() => setSheetOpen(false)} />}
+      {sheetOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setSheetOpen(false)} />
+      )}
       <Dialog
         open={sheetOpen}
         label={t('objects.filter_title')}
         onClose={() => setSheetOpen(false)}
-        className="sheet"
+        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
       >
-        <div className="field">
-          <label>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
             {t('objects.filter_country')}
             <select
               value={draftCountry}
@@ -410,8 +464,8 @@ export default function ListPage({ meta, displayCurrency }: Props) {
             </select>
           </label>
         </div>
-        <div className="field">
-          <label>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
             {t('objects.filter_status')}
             <select value={draftStatus} onChange={(e) => setDraftStatus(e.target.value)}>
               <option value="">{t('objects.all_status')}</option>
@@ -422,10 +476,10 @@ export default function ListPage({ meta, displayCurrency }: Props) {
         </div>
         {/* Превью результата до применения (ТЗ §6.4) — с подписью: голое
             число дублировало счётчик шапки (критика Этапа 5) */}
-        <p className="live-count num">
+        <p className="live-count mb-3 text-sm text-muted-foreground tabular-nums">
           {t('objects.filter_preview_label')}{' '}
           {draftTotal != null ? (
-            <b>
+            <b className="text-foreground font-semibold">
               {draftTotal.toLocaleString(locale)}{' '}
               {t('objects.count_word', { count: draftTotal })}
             </b>
@@ -433,11 +487,17 @@ export default function ListPage({ meta, displayCurrency }: Props) {
             t('common.loading')
           )}
         </p>
-        <div className="sheet-actions">
-          <button className="btn-ghost" onClick={resetFilters}>
+        <div className="sheet-actions mt-4 flex gap-3">
+          <button
+            className="flex-1 rounded-[10px] border border-transparent bg-transparent text-base text-foreground min-h-touch cursor-pointer"
+            onClick={resetFilters}
+          >
             {t('objects.filter_reset')}
           </button>
-          <button className="btn-primary" onClick={applyFilters}>
+          <button
+            className="btn-primary flex-1 rounded-[10px] border border-foreground bg-foreground text-base text-background min-h-touch cursor-pointer"
+            onClick={applyFilters}
+          >
             {t('objects.filter_apply')}
           </button>
         </div>

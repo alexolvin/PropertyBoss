@@ -33,7 +33,12 @@ export default function CalibrationPage({ country, dealType }: Props) {
     }
   }, [])
 
-  if (error) return <div className="error">{t('common.error', { message: error })}</div>
+  if (error)
+    return (
+      <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
+        {t('common.error', { message: error })}
+      </div>
+    )
   if (!data) return <div>{t('common.loading')}</div>
 
   const pair = data.pairs.find((p) => p.country === country && p.deal_type === dealType)
@@ -42,33 +47,36 @@ export default function CalibrationPage({ country, dealType }: Props) {
 
   return (
     <>
-      <header className="head">
+      <header className="pt-4 pb-1">
         {/* Явный выход на раздел: drill-down, а не самостоятельный экран
             (критика Этапа 5: «не было как вернуться») */}
-        <a className="back-link" href="#/models">
+        <a
+          className="back-link inline-flex items-center min-h-touch text-[15px] font-semibold text-foreground underline underline-offset-3 mb-1 touch-manipulation"
+          href="#/models"
+        >
           {t('models.back_to_models')}
         </a>
-        <h1>
+        <h1 className="text-lg font-semibold">
           {t(`countries.${country}`, { defaultValue: country })} —{' '}
           {t(`search.deal_${dealType}`, { defaultValue: dealType })}
         </h1>
-        <p>{t('models.calib_values_title')}</p>
+        <p className="text-sm text-muted-foreground mt-1 max-w-[34ch]">{t('models.calib_values_title')}</p>
       </header>
 
-      <section className="block">
-        <div className="calib-card">
+      <section className="py-4 border-b border-border last:border-b-0">
+        <div className="calib-card bg-card border border-border rounded-[10px] p-4">
         {liq && (
-          <p className="note">
+          <p className="text-[15px] text-muted-foreground">
             {t('objects.model_version', { version: liq.model_version })} —{' '}
             {t('models.calib_values_horizon', { horizon: liq.horizon_days })}
           </p>
         )}
         {calib && calib.length > 0 ? (
-          <dl className="kv calib-kv">
+          <dl className="block mt-2 text-[15px]">
             {calib.map((p) => (
-              <div className="calib-row" key={p.decile}>
-                <dt>{t('models.decile', { decile: p.decile })}</dt>
-                <dd className="num">{t('models.decile_row', {
+              <div className="flex justify-between gap-4 py-2 border-b border-border last:border-b-0 text-sm" key={p.decile}>
+                <dt className="text-muted-foreground">{t('models.decile', { decile: p.decile })}</dt>
+                <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">{t('models.decile_row', {
                   p: p.predicted.toFixed(3),
                   a: p.actual.toFixed(3),
                   n: p.n,
@@ -77,7 +85,7 @@ export default function CalibrationPage({ country, dealType }: Props) {
             ))}
           </dl>
         ) : (
-          <p className="note">{t('models.calib_values_absent')}</p>
+          <p className="text-[15px] text-muted-foreground">{t('models.calib_values_absent')}</p>
         )}
         </div>
       </section>

@@ -32,22 +32,26 @@ export default function Pager({ page, pages, onPage }: Props) {
   if (pages <= 1) return null
 
   return (
-    <nav className="pager" aria-label={t('common.prev_page')}>
+    <nav
+      className="pager flex flex-wrap items-center justify-center gap-2 mt-3 text-[15px]"
+      aria-label={t('common.prev_page')}
+    >
       <button
         disabled={page <= 1}
         onClick={() => onPage(page - 1)}
         aria-label={t('common.prev_page')}
+        className="min-w-touch min-h-touch rounded-[10px] bg-card text-foreground border border-border px-3.5 py-1.5 cursor-pointer touch-manipulation disabled:opacity-40 @max-[399.98px]:px-2.5"
       >
-        <span className="pager-word">{t('common.prev_short')}</span>
-        <span className="pager-arrow" aria-hidden="true">
+        <span className="pager-word @max-[399.98px]:hidden">{t('common.prev_short')}</span>
+        <span className="pager-arrow hidden @max-[399.98px]:inline" aria-hidden="true">
           ‹
         </span>
       </button>
-      <span className="page-of num">
+      <span className="page-of text-sm text-muted-foreground whitespace-nowrap">
         {t('objects.page')} {page} {t('objects.of')} {pages}
       </span>
       <input
-        className="pager-input num"
+        className="w-[3.5rem] text-center"
         type="number"
         inputMode="numeric"
         min={1}
@@ -64,9 +68,10 @@ export default function Pager({ page, pages, onPage }: Props) {
         disabled={page >= pages}
         onClick={() => onPage(page + 1)}
         aria-label={t('common.next_page')}
+        className="min-w-touch min-h-touch rounded-[10px] bg-card text-foreground border border-border px-3.5 py-1.5 cursor-pointer touch-manipulation disabled:opacity-40 @max-[399.98px]:px-2.5"
       >
-        <span className="pager-word">{t('common.next_short')}</span>
-        <span className="pager-arrow" aria-hidden="true">
+        <span className="pager-word @max-[399.98px]:hidden">{t('common.next_short')}</span>
+        <span className="pager-arrow hidden @max-[399.98px]:inline" aria-hidden="true">
           ›
         </span>
       </button>

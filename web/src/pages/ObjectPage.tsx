@@ -93,12 +93,15 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   if (error) {
     return (
       <>
-        <div className="error">
+        <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
           {error.kind === 'offline'
             ? t('common.offline')
             : t('common.error', { message: error.message })}
         </div>
-        <button className="ghost retry-btn" onClick={() => setReload((r) => r + 1)}>
+        <button
+          className="retry-btn mt-2 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+          onClick={() => setReload((r) => r + 1)}
+        >
           {t('common.retry')}
         </button>
       </>
@@ -158,31 +161,26 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
     v.interval_low_minor != null &&
     v.interval_high_minor != null
   const valuationBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_valuation')}</h2>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_valuation')}</h2>
       {/* C25: not_modeled — объект без уровня геокода структурно не
           моделируем; публикуемых оценок не несёт (API возвращает
           valuation=null). Честная пометка вместо «оценка недоступна». */}
       {o.not_modeled ? (
-        <div className="dev-state small">
+        <div className="text-lg font-bold leading-[1.15]">
           {t('objects.detail_not_modeled')}
         </div>
       ) : hasDeviation && v != null && v.price_deviation != null && v.interval_low_minor != null && v.interval_high_minor != null ? (
         <>
-          <div
-            className={
-              'dev-state num ' +
-              (v.price_deviation < 0 ? 'neg' : v.price_deviation > 0 ? 'pos' : '')
-            }
-          >
+          <div className="text-2xl font-bold leading-[1.15] tabular-nums">
             {formatPercent(v.price_deviation, locale)}
           </div>
-          <p className="dev-reason">
+          <p className="dev-reason mt-1 text-[15px] text-muted-foreground">
             {t('objects.deviation_value', {
               dev: formatPercent(v.price_deviation, locale),
             })}
           </p>
-          <p className="dev-meta num">
+          <p className="mt-2.5 text-[13px] text-muted-foreground tabular-nums">
             {t('objects.interval_line', {
               low: priceOf(v.interval_low_minor, o.currency),
               high: priceOf(v.interval_high_minor, o.currency),
@@ -207,10 +205,10 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
         </>
       ) : (
         <>
-          <div className="dev-state small">
+          <div className="text-lg font-bold leading-[1.15]">
             {t('objects.valuation_unavailable')}
           </div>
-          <p className="dev-reason">
+          <p className="dev-reason mt-1 text-[15px] text-muted-foreground">
             {v == null
               ? t('objects.detail_reason_missing')
               : t(`objects.detail_reason_${reasonPrefix(v.null_reason)}`, {
@@ -218,7 +216,7 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
                 })}
           </p>
           {v?.model_version && (
-            <p className="dev-meta">
+            <p className="mt-2.5 text-[13px] text-muted-foreground">
               {t('objects.model_version', { version: v.model_version })}
               <br />
               {t('objects.zone_fallback', {
@@ -254,9 +252,9 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   })()
   const hist = o.price_history ?? []
   const histRows = hist.map((p) => (
-    <div className="hist-row" key={p.change_at}>
-      <span className="hist-date">{formatDate(p.change_at, locale)}</span>
-      <span className="num">{priceOf(p.price_minor, p.currency)}</span>
+    <div className="hist-row flex justify-between text-sm text-muted-foreground" key={p.change_at}>
+      <span>{formatDate(p.change_at, locale)}</span>
+      <span className="text-foreground tabular-nums">{priceOf(p.price_minor, p.currency)}</span>
     </div>
   ))
   let histDelta: string | null = null
@@ -278,18 +276,24 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
     }
   }
   const priceBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_price')}</h2>
-      <div className={'price-now num' + (currentPrice ? '' : ' empty')}>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_price')}</h2>
+      <div className="price-now text-2xl font-bold tabular-nums">
         {currentPrice ?? t('objects.no_price')}
       </div>
-      {perSqm && <p className="price-sqm num">{perSqm}</p>}
+      {perSqm && (
+        <p className="price-sqm mt-1 text-[15px] text-muted-foreground whitespace-nowrap tabular-nums">
+          {perSqm}
+        </p>
+      )}
       {/* D9 (журнал дефектов, ТЗ v4 §6.4.3): одна запись истории — это не
           «история», а повтор текущей цены. Блок показываем от двух записей. */}
       {hist.length >= 2 && (
         <>
-          <div className="hist">{histRows}</div>
-          {histDelta && <p className="hist-delta">{histDelta}</p>}
+          <div className="hist mt-2.5 flex flex-col gap-0.5">{histRows}</div>
+          {histDelta && (
+            <p className="hist-delta mt-1.5 text-sm text-muted-foreground">{histDelta}</p>
+          )}
         </>
       )}
     </section>
@@ -297,15 +301,17 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
 
   // --- Блок «Уход с рынка» ----------------------------------------------
   const hazardBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_hazard')}</h2>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_hazard')}</h2>
       {h?.probability != null && h.horizon_days != null ? (
         <>
-          <div className="dev-state small num">{formatPercent(h.probability, locale)}</div>
-          <p className="dev-reason">
+          <div className="text-lg font-bold leading-[1.15] tabular-nums">
+            {formatPercent(h.probability, locale)}
+          </div>
+          <p className="dev-reason mt-1 text-[15px] text-muted-foreground">
             {t('objects.hazard_leave', { horizon: h.horizon_days })}
           </p>
-          <p className="dev-meta">
+          <p className="mt-2.5 text-[13px] text-muted-foreground">
             {h.model_version && (
               <>
                 {t('objects.model_version', { version: h.model_version })}
@@ -317,10 +323,10 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
         </>
       ) : (
         <>
-          <div className="dev-state small">
+          <div className="text-lg font-bold leading-[1.15]">
             {t('objects.hazard_unavailable')}
           </div>
-          <p className="dev-reason">
+          <p className="dev-reason mt-1 text-[15px] text-muted-foreground">
             {h?.null_reason
               ? t(`objects.hazard_reason_${reasonPrefix(h.null_reason)}_full`, {
                   n: h.events_in_training,
@@ -335,7 +341,7 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
               Этапа 5): пользователь должен понимать, от какой модели это
               «недоступно» */}
           {h?.model_version && (
-            <p className="dev-meta num">
+            <p className="mt-2.5 text-[13px] text-muted-foreground tabular-nums">
               {t('objects.model_version', { version: h.model_version })}
               {h.horizon_days != null && (
                 <>
@@ -423,33 +429,37 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
     !o.property_type && t('objects.attr_type'),
   ].filter((x): x is string => typeof x === 'string')
   const attrsBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_attrs')}</h2>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_attrs')}</h2>
       {attrPresent.length > 0 && (
-        <dl className="kv">
+        <dl className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-4 gap-y-1 text-[15px]">
           {attrPresent.map(([label, value]) => (
             <Fragment key={label}>
-              <dt>{label}</dt>
-              <dd className="num">{value}</dd>
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">{value}</dd>
             </Fragment>
           ))}
         </dl>
       )}
       {attrMissing.length > 0 && (
-        <p className="not-specified">{t('objects.not_specified', { attrs: attrMissing.join(', ') })}</p>
+        <p className="not-specified m-0 text-[15px] text-muted-foreground">
+          {t('objects.not_specified', { attrs: attrMissing.join(', ') })}
+        </p>
       )}
     </section>
   )
 
   // --- Блок «Расположение» -----------------------------------------------
   const locationBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_location')}</h2>
-      <dl className="kv">
-        <dt>{t('objects.zone')}</dt>
-        <dd>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_location')}</h2>
+      <dl className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-4 gap-y-1 text-[15px]">
+        <dt className="text-muted-foreground">{t('objects.zone')}</dt>
+        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere]">
           {o.zone_id ? (
-            <a href={`#/zones/${o.zone_id}`}>{o.zone_name ?? t('objects.zone_unknown')}</a>
+            <a className="inline-flex items-center min-h-touch" href={`#/zones/${o.zone_id}`}>
+              {o.zone_name ?? t('objects.zone_unknown')}
+            </a>
           ) : (
             (o.zone_name ?? t('objects.zone_unknown'))
           )}
@@ -474,12 +484,12 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
       ? `${sellerTypeText}, ${sellerNameText}`
       : (sellerTypeText ?? sellerNameText ?? null)
   const sellerBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_seller')}</h2>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_seller')}</h2>
       {sellerTextFull ? (
-        <p className="seller-line">{sellerTextFull}</p>
+        <p className="m-0 text-base [overflow-wrap:anywhere]">{sellerTextFull}</p>
       ) : (
-        <p className="muted">{t('objects.seller_unknown')}</p>
+        <p className="text-sm text-muted-foreground">{t('objects.seller_unknown')}</p>
       )}
     </section>
   )
@@ -487,27 +497,29 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   // --- Блок «Объявление на площадке» --------------------------------------
   const listings = o.listings ?? []
   const listingBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_listing')}</h2>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_listing')}</h2>
       {listings.length === 0 ? (
-        <p className="muted">{t('objects.listing_none')}</p>
+        <p className="text-sm text-muted-foreground">{t('objects.listing_none')}</p>
       ) : (
         listings.map((l) =>
           l.source_url ? (
             <a
               key={`${l.source_id}:${l.external_id}`}
-              className="link-btn"
+              className="link-btn block w-full text-left text-base text-foreground no-underline bg-card border border-border rounded-[10px] px-4 py-3 min-h-touch touch-manipulation"
               href={l.source_url}
               target="_blank"
               rel="noopener noreferrer"
             >
               {t('objects.listing_open')}
-              <span className="dom">{hostOf(l.source_url) ?? l.source_name}</span>
+              <span className="dom block text-[13px] text-muted-foreground mt-0.5">
+                {hostOf(l.source_url) ?? l.source_name}
+              </span>
             </a>
           ) : (
             <div
               key={`${l.source_id}:${l.external_id}`}
-              className="link-btn"
+              className="link-btn block w-full text-left text-base text-foreground bg-card border border-border rounded-[10px] px-4 py-3 min-h-touch touch-manipulation"
               aria-disabled="true"
             >
               {l.source_name} — {l.external_id}
@@ -521,25 +533,35 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   // --- Блок «Служебные сведения» ------------------------------------------
   const firstListing = listings[0]
   const serviceBlock = (
-    <section className="block">
-      <h2>{t('objects.detail_service')}</h2>
+    <section className="block border-b border-border py-4 last:border-b-0">
+      <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_service')}</h2>
       <details className="service">
         {/* Summary — действие («Показать…»), а не повтор заголовка блока
             (критика Этапа 5) */}
         <summary>{t('objects.service_show')}</summary>
-        <dl className="kv">
-          <dt>{t('objects.svc_id')}</dt>
-          <dd className="num">{o.id}</dd>
-          <dt>{t('objects.svc_ext_id')}</dt>
-          <dd className="num">{firstListing?.external_id ?? '—'}</dd>
-          <dt>{t('objects.svc_first_seen')}</dt>
-          <dd className="num">{formatDate(o.first_seen_at, locale)}</dd>
-          <dt>{t('objects.svc_last_seen')}</dt>
-          <dd className="num">{formatDate(o.last_seen_at, locale)}</dd>
-          <dt>{t('objects.svc_source')}</dt>
-          <dd>{firstListing?.source_name ?? '—'}</dd>
-          <dt>{t('objects.svc_currency')}</dt>
-          <dd className="num">{o.currency ?? '—'}</dd>
+        <dl className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-4 gap-y-1 text-[15px]">
+          <dt className="text-muted-foreground">{t('objects.svc_id')}</dt>
+          <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">{o.id}</dd>
+          <dt className="text-muted-foreground">{t('objects.svc_ext_id')}</dt>
+          <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
+            {firstListing?.external_id ?? '—'}
+          </dd>
+          <dt className="text-muted-foreground">{t('objects.svc_first_seen')}</dt>
+          <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
+            {formatDate(o.first_seen_at, locale)}
+          </dd>
+          <dt className="text-muted-foreground">{t('objects.svc_last_seen')}</dt>
+          <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
+            {formatDate(o.last_seen_at, locale)}
+          </dd>
+          <dt className="text-muted-foreground">{t('objects.svc_source')}</dt>
+          <dd className="m-0 text-right font-medium [overflow-wrap:anywhere]">
+            {firstListing?.source_name ?? '—'}
+          </dd>
+          <dt className="text-muted-foreground">{t('objects.svc_currency')}</dt>
+          <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
+            {o.currency ?? '—'}
+          </dd>
         </dl>
       </details>
     </section>
@@ -550,22 +572,31 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   // (экран объясняется объектом, а не отсутствием контента).
   const photoFeedBlock =
     photos.length > 0 ? (
-      <section className="block photo-block">
-        <h2>{t('objects.detail_photos')}</h2>
-        <div className="photo-feed" ref={feedRef} onScroll={onFeedScroll}>
+      <section className="block border-b border-border py-4 last:border-b-0">
+        <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_photos')}</h2>
+        <div
+          className="photo-feed flex gap-2 overflow-x-auto snap-x snap-mandatory [-webkit-overflow-scrolling:touch] pb-0.5"
+          ref={feedRef}
+          onScroll={onFeedScroll}
+        >
           {photos.map((p, i) => (
             <button
               type="button"
-              className="photo"
+              className="photo flex-none basis-[78%] max-w-[340px] snap-start p-0 border-0 bg-border rounded-md overflow-hidden cursor-pointer"
               key={p.ord}
               onClick={() => openViewer(i)}
               aria-label={t('objects.photo_alt', { n: i + 1 })}
             >
-              <img src={photoSrc(p)} alt="" loading={i < 2 ? 'eager' : 'lazy'} />
+              <img
+                src={photoSrc(p)}
+                alt=""
+                loading={i < 2 ? 'eager' : 'lazy'}
+                className="w-full aspect-[4/3] object-cover block"
+              />
             </button>
           ))}
         </div>
-        <p className="photo-count num">
+        <p className="photo-count mt-2 text-right text-[13px] text-muted-foreground tabular-nums">
           {t('objects.photo_count', { cur: feedIdx + 1, total: photos.length })}
         </p>
       </section>
@@ -576,24 +607,44 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   // (scroll-snap того же фида).
   const viewer =
     viewerOpen && photos.length > 0 ? (
-      <Dialog open label={t('objects.detail_photos')} onClose={closeViewer} className="viewer">
+      <Dialog
+        open
+        label={t('objects.detail_photos')}
+        onClose={closeViewer}
+        className="viewer fixed inset-0 z-[60] bg-background"
+      >
         <div
-          className="viewer-root"
+          className="absolute inset-0 flex flex-col"
           onClick={(e) => {
             if (!(e.target as HTMLElement).closest('img, button')) closeViewer()
           }}
         >
-          <button type="button" className="viewer-close" onClick={closeViewer}>
+          <button
+            type="button"
+            className="viewer-close absolute top-0 right-0 z-[2] text-base font-semibold text-background bg-foreground border-0 rounded-bl-[10px] min-w-touch min-h-touch px-4 cursor-pointer"
+            onClick={closeViewer}
+          >
             {t('common.close')}
           </button>
-          <div className="viewer-feed" ref={viewerFeedRef} onScroll={onViewScroll}>
+          <div
+            className="viewer-feed flex-1 min-h-0 flex overflow-x-auto snap-x snap-mandatory [-webkit-overflow-scrolling:touch]"
+            ref={viewerFeedRef}
+            onScroll={onViewScroll}
+          >
             {photos.map((p, i) => (
-              <div className="viewer-slide" key={p.ord}>
-                <img src={photoSrc(p)} alt={t('objects.photo_alt', { n: i + 1 })} />
+              <div
+                className="viewer-slide flex-none basis-full snap-center flex items-center justify-center min-h-0 p-0"
+                key={p.ord}
+              >
+                <img
+                  src={photoSrc(p)}
+                  alt={t('objects.photo_alt', { n: i + 1 })}
+                  className="max-w-full max-h-full object-contain"
+                />
               </div>
             ))}
           </div>
-          <p className="viewer-count num">
+          <p className="viewer-count text-center text-sm text-muted-foreground pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
             {t('objects.photo_count', { cur: viewerIdx + 1, total: photos.length })}
           </p>
         </div>
@@ -602,14 +653,21 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
 
   return (
     <>
-      <header className="obj-head">
+      <header className="obj-head pt-4 pb-1">
         {/* TZ_UI v5 U19: «← Объекты» — как на экране децилей */}
-        <a className="back-link" href="#/list">
+        <a
+          className="back-link inline-flex items-center min-h-touch text-[15px] font-semibold text-foreground underline underline-offset-[3px] mb-1 touch-manipulation"
+          href="#/list"
+        >
           ← {t('objects.back_objects')}
         </a>
-        <h1 className="obj-addr">{o.title || o.address || t('objects.untitled', { id: o.id })}</h1>
-        {o.title && o.address ? <p className="obj-sub">{o.address}</p> : null}
-        <p className="obj-sub">
+        <h1 className="obj-addr m-0 text-lg font-semibold leading-[1.3]">
+          {o.title || o.address || t('objects.untitled', { id: o.id })}
+        </h1>
+        {o.title && o.address ? (
+          <p className="obj-sub mt-0.5 text-sm text-muted-foreground">{o.address}</p>
+        ) : null}
+        <p className="obj-sub mt-0.5 text-sm text-muted-foreground">
           {t('objects.deal', {
             country: t(`countries.${o.country}`, { defaultValue: o.country }),
             deal: t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type }),
@@ -625,8 +683,8 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
       {hazardBlock}
       {attrsBlock}
       {o.description_original ? (
-        <section className="block">
-          <h2>{t('objects.detail_description')}</h2>
+        <section className="block border-b border-border py-4 last:border-b-0">
+          <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_description')}</h2>
           <p className="desc" style={{ whiteSpace: 'pre-wrap' }}>
             {o.description_original}
           </p>

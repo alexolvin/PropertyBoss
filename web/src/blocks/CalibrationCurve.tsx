@@ -34,35 +34,35 @@ export default function CalibrationCurve({ points }: { points: LiquidityCalibDec
 
   return (
     <>
-      <div className="chart-wrap">
+      <div className="chart-wrap overflow-x-auto [-webkit-overflow-scrolling:touch] mt-2">
         <svg
           viewBox={`0 0 ${W} ${H}`}
-          className="calib-svg"
+          className="calib-svg max-w-[460px] w-full h-auto block mx-auto"
           role="img"
           aria-label={t('models.calib_curve_title')}
         >
           {/* сетка 0.25 */}
           {[0.25, 0.5, 0.75].map((g) => (
-            <g key={g} className="calib-grid">
+            <g key={g} className="stroke-border stroke-1">
               <line x1={sx(g)} y1={sy(0)} x2={sx(g)} y2={sy(1)} />
               <line x1={sx(0)} y1={sy(g)} x2={sx(1)} y2={sy(g)} />
             </g>
           ))}
           {/* оси */}
-          <line className="calib-axis" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(0)} />
-          <line className="calib-axis" x1={sx(0)} y1={sy(0)} x2={sx(0)} y2={sy(1)} />
+          <line className="stroke-muted-foreground stroke-1" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(0)} />
+          <line className="stroke-muted-foreground stroke-1" x1={sx(0)} y1={sy(0)} x2={sx(0)} y2={sy(1)} />
           {/* диагональ идеальной калибровки */}
-          <line className="calib-diag" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} />
-          <polyline className="calib-curve" points={poly} fill="none" />
+          <line className="stroke-muted-foreground stroke-1 [stroke-dasharray:4_4] opacity-50" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} />
+          <polyline className="stroke-foreground stroke-2" points={poly} fill="none" />
           {points.map((p) => (
             <g key={p.decile}>
-              <circle className="calib-dot" cx={sx(p.predicted)} cy={sy(p.actual)} r={4}>
+              <circle className="fill-foreground" cx={sx(p.predicted)} cy={sy(p.actual)} r={4}>
                 <title>{tip(p)}</title>
               </circle>
               {/* Тап-зона: невидимая, выше точки по Z-порядку; переключение
                   при повторном тапе */}
               <circle
-                className="calib-hit"
+                className="calib-hit fill-transparent cursor-pointer"
                 cx={sx(p.predicted)}
                 cy={sy(p.actual)}
                 r={12}
@@ -71,20 +71,20 @@ export default function CalibrationCurve({ points }: { points: LiquidityCalibDec
             </g>
           ))}
           {[0, 0.5, 1].map((v) => (
-            <text key={`x${v}`} className="calib-label" x={sx(v)} y={sy(0) + 16} textAnchor="middle">
+            <text key={`x${v}`} className="calib-label text-[13px] fill-muted-foreground" x={sx(v)} y={sy(0) + 16} textAnchor="middle">
               {v}
             </text>
           ))}
           {[0, 0.5, 1].map((v) => (
-            <text key={`y${v}`} className="calib-label" x={sx(0) - 8} y={sy(v) + 4} textAnchor="end">
+            <text key={`y${v}`} className="calib-label text-[13px] fill-muted-foreground" x={sx(0) - 8} y={sy(v) + 4} textAnchor="end">
               {v}
             </text>
           ))}
-          <text className="calib-label" x={(W + P) / 2} y={H - 6} textAnchor="middle">
+          <text className="calib-label text-[13px] fill-muted-foreground" x={(W + P) / 2} y={H - 6} textAnchor="middle">
             {t('models.x_axis')}
           </text>
           <text
-            className="calib-label"
+            className="calib-label text-[13px] fill-muted-foreground"
             x={12}
             y={(H - P) / 2}
             textAnchor="middle"
@@ -96,7 +96,7 @@ export default function CalibrationCurve({ points }: { points: LiquidityCalibDec
       </div>
       {/* Выбранная точка — значение строкой под графиком (U20) */}
       {selected && (
-        <p className="calib-tip num" role="status">
+        <p className="calib-tip text-sm text-muted-foreground mt-2 tabular-nums" role="status">
           {tip(selected)}
         </p>
       )}

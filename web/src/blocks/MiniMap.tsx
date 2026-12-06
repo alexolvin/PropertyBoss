@@ -40,9 +40,9 @@ export default function MiniMap({ o, meta }: Props) {
 
   if (!style) return null
   return (
-    <div className="mini-map-wrap">
-      <div ref={ref} className="mini-map" />
-      <p className="dev-meta">
+    <div className="mt-3">
+      <div ref={ref} className="h-[160px] rounded-lg overflow-hidden" />
+      <p className="text-[13px] text-muted-foreground mt-2.5">
         {t('map.geo_level')}: {o.geo_confidence ? t(`map.conf_${o.geo_confidence}`) : t('map.conf_none')}
         {o.geom_kind === 'area' && ` — ${t('map.area_not_point')}`}
       </p>

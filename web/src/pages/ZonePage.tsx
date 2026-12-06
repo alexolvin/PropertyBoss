@@ -32,7 +32,12 @@ export default function ZonePage({ id, meta }: Props) {
     }
   }, [id])
 
-  if (error) return <div className="error">{t('common.error', { message: error })}</div>
+  if (error)
+    return (
+      <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
+        {t('common.error', { message: error })}
+      </div>
+    )
   if (!data) return <div>{t('common.loading')}</div>
 
   const z = data.zone
@@ -42,42 +47,42 @@ export default function ZonePage({ id, meta }: Props) {
   const enough = data.n_objects >= data.zone_color_min_n
 
   return (
-    <article className="zone-card">
-      <header className="head">
-        <p className="muted">
+    <article className="zone-card pt-3">
+      <header className="pt-4 pb-1">
+        <p className="text-sm text-muted-foreground mt-1 max-w-[34ch]">
           <a href="#/">{t('map.tab')}</a>
         </p>
-        <h1>
+        <h1 className="text-lg font-semibold">
           {t('zones.district', { name: z.name })}
         </h1>
-        <p className="muted">
+        <p className="text-sm text-muted-foreground mt-1 max-w-[34ch]">
           {t(`zones.level_${z.level}`, { defaultValue: z.level })}
           {z.parent_name ? ` · ${z.parent_name}` : ''}
           {` · ${z.source}`}
         </p>
       </header>
-      <dl className="kv">
-        <dt>{t('zones.n_objects')}</dt>
-        <dd className="num">{data.n_objects.toLocaleString(locale)}</dd>
-        <dt>{t('zones.median')}</dt>
-        <dd className="num">{money(data.median_price_minor)}</dd>
-        <dt>{t('zones.avg')}</dt>
-        <dd className="num">{money(data.avg_price_minor)}</dd>
-        <dt>{t('zones.ppsm')}</dt>
-        <dd className="num">
+      <dl className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-4 gap-y-1 text-[15px]">
+        <dt className="text-muted-foreground">{t('zones.n_objects')}</dt>
+        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">{data.n_objects.toLocaleString(locale)}</dd>
+        <dt className="text-muted-foreground">{t('zones.median')}</dt>
+        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">{money(data.median_price_minor)}</dd>
+        <dt className="text-muted-foreground">{t('zones.avg')}</dt>
+        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">{money(data.avg_price_minor)}</dd>
+        <dt className="text-muted-foreground">{t('zones.ppsm')}</dt>
+        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
           {data.avg_ppsm_minor != null && cur
             ? `${formatMoney(data.avg_ppsm_minor, cur, exp(cur), locale)} / ${t('search.sqm')}`
             : t('map.no_value')}
         </dd>
-        <dt>{t('zones.trend')}</dt>
-        <dd>
+        <dt className="text-muted-foreground">{t('zones.trend')}</dt>
+        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere]">
           {data.trend_down_share != null
             ? t('zones.trend_down', { pct: formatPercent(data.trend_down_share, locale), n: data.trend_n })
             : t(`zones.trend_${data.trend_reason ?? 'missing'}`)}
         </dd>
       </dl>
       {!enough && (
-        <p className="dev-reason">{t('zones.insufficient', { n: data.zone_color_min_n, have: data.n_objects })}</p>
+        <p className="dev-reason text-[15px] text-muted-foreground mt-1">{t('zones.insufficient', { n: data.zone_color_min_n, have: data.n_objects })}</p>
       )}
     </article>
   )

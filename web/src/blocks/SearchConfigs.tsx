@@ -13,6 +13,7 @@ import {
 } from '../api'
 import { formatDate } from '../format'
 import { fromMinor, toMinor } from '../money'
+import { cn } from '../lib/utils'
 import Dialog from './Dialog'
 
 interface Props {
@@ -393,8 +394,8 @@ export default function SearchConfigs({ meta }: Props) {
   // обращение modal!.form.* бросит «Cannot read properties of null».
   const formFields = modal ? (
     <>
-      <div className="form-grid">
-        <label>
+      <div className="form-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-4 gap-y-3 my-3">
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.country')}
           <select
             value={modal!.form.country}
@@ -407,7 +408,7 @@ export default function SearchConfigs({ meta }: Props) {
             ))}
           </select>
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.deal_type')}
           <select
             value={modal!.form.deal_type}
@@ -420,7 +421,7 @@ export default function SearchConfigs({ meta }: Props) {
             ))}
           </select>
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.property_type')}
           <input
             value={modal!.form.property_type}
@@ -428,7 +429,7 @@ export default function SearchConfigs({ meta }: Props) {
             onChange={(e) => set({ property_type: e.target.value })}
           />
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.price_min', { currency: marketCurrency })}
           <input
             inputMode="decimal"
@@ -436,7 +437,7 @@ export default function SearchConfigs({ meta }: Props) {
             onChange={(e) => set({ min_price: e.target.value })}
           />
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.price_max', { currency: marketCurrency })}
           <input
             inputMode="decimal"
@@ -444,7 +445,7 @@ export default function SearchConfigs({ meta }: Props) {
             onChange={(e) => set({ max_price: e.target.value })}
           />
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.area_min')}
           <input
             inputMode="decimal"
@@ -452,7 +453,7 @@ export default function SearchConfigs({ meta }: Props) {
             onChange={(e) => set({ min_area: e.target.value })}
           />
         </label>
-        <label>
+        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
           {t('search.area_max')}
           <input
             inputMode="decimal"
@@ -460,9 +461,10 @@ export default function SearchConfigs({ meta }: Props) {
             onChange={(e) => set({ max_area: e.target.value })}
           />
         </label>
-        <label className="checkbox">
+        <label className="checkbox flex flex-row items-center gap-2 min-h-touch cursor-pointer text-base text-foreground w-auto">
           <input
             type="checkbox"
+            className="w-5 h-5 min-h-0 m-0 accent-dev-neg"
             checked={modal!.form.active}
             onChange={(e) => set({ active: e.target.checked })}
           />
@@ -470,17 +472,18 @@ export default function SearchConfigs({ meta }: Props) {
         </label>
       </div>
 
-      <h4>{t('search.filters')}</h4>
+      <h4 className="mt-4 text-base font-semibold">{t('search.filters')}</h4>
       {attrs.length === 0 ? (
-        <p className="muted">{t('search.no_filters')}</p>
+        <p className="text-sm text-muted-foreground">{t('search.no_filters')}</p>
       ) : (
-        <div className="form-grid">
+        <div className="form-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-4 gap-y-3 my-3">
           {attrs.map((d) => (
             <div key={d.key} className="attr-field">
               {d.data_type === 'bool' ? (
-                <label className="checkbox">
+                <label className="checkbox flex flex-row items-center gap-2 min-h-touch cursor-pointer text-base text-foreground w-auto">
                   <input
                     type="checkbox"
+                    className="w-5 h-5 min-h-0 m-0 accent-dev-neg"
                     checked={modal!.form.filters[d.key] === 'true'}
                     onChange={(e) =>
                       set({
@@ -494,7 +497,7 @@ export default function SearchConfigs({ meta }: Props) {
                   <span>{labelOf(d)}</span>
                 </label>
               ) : d.data_type === 'enum' ? (
-                <label>
+                <label className="flex flex-col gap-1 text-sm text-muted-foreground">
                   {labelOf(d)}
                   <select
                     value={modal!.form.filters[d.key] ?? ''}
@@ -511,7 +514,7 @@ export default function SearchConfigs({ meta }: Props) {
                   </select>
                 </label>
               ) : (
-                <label>
+                <label className="flex flex-col gap-1 text-sm text-muted-foreground">
                   {labelOf(d)}
                   <input
                     type="number"
@@ -526,7 +529,11 @@ export default function SearchConfigs({ meta }: Props) {
               )}
               {/* U20: происхождение значения — видимой строкой под полем,
                   не только в title= (смысл не в tooltip-ах). */}
-              {d.source_evidence && <span className="attr-evidence">{d.source_evidence}</span>}
+              {d.source_evidence && (
+                <span className="attr-evidence text-xs text-muted-foreground mt-1 [overflow-wrap:anywhere]">
+                  {d.source_evidence}
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -536,22 +543,29 @@ export default function SearchConfigs({ meta }: Props) {
 
   return (
     <>
-      <div className="toolbar">
+      <div className="toolbar flex gap-3 items-center mb-3 flex-wrap">
         {/* TZ_UI v5 U22: «Новая конфигурация» — модалка, а не форма
             в конце списка (D6: правка только в модалке). */}
-        <button className="ghost" onClick={openNew}>
+        <button
+          className="ghost min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+          onClick={openNew}
+        >
           {t('search.new')}
         </button>
       </div>
       {savedMsg && (
-        <p className="form-note" role="status">
+        <p className="form-note text-sm text-muted-foreground my-2" role="status">
           {savedMsg}
         </p>
       )}
-      {error && <div className="error">{error}</div>}
-      {configs && configs.length === 0 && <p className="muted">{t('search.no_configs')}</p>}
+      {error && (
+        <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">{error}</div>
+      )}
+      {configs && configs.length === 0 && (
+        <p className="text-sm text-muted-foreground">{t('search.no_configs')}</p>
+      )}
       {configs && configs.length > 0 && (
-        <div className="list">
+        <div className="list grid gap-3">
           {configs.map((c) => {
             const priceRange = priceRangeText(c)
             const filters = Object.entries(c.filter_attributes ?? {})
@@ -560,32 +574,38 @@ export default function SearchConfigs({ meta }: Props) {
               c.min_price_minor !== null || hasArea || filters.length > 0
             return (
               <article
-                className={'item' + (highlightId === c.id ? ' highlight' : '')}
+                className={'item p-[14px_16px]' + (highlightId === c.id ? ' highlight' : '')}
                 key={c.id}
               >
-                <div className="cfg-head">
-                  <div className="cfg-title">
-                    <h3 className="item-title">
+                <div className="cfg-head flex flex-col">
+                  <div className="cfg-title flex justify-between items-center gap-3 min-w-0">
+                    <h3 className="item-title m-0 text-base font-semibold leading-[1.35] [overflow-wrap:anywhere] min-w-0">
                       {t(`countries.${c.country}`, { defaultValue: c.country })} —{' '}
                       {t(`search.deal_${c.deal_type}`, { defaultValue: c.deal_type })}
                       {c.property_type ? `, ${c.property_type}` : ''}
                     </h3>
                     {c.active ? (
-                      <span className="tag">{t('search.on')}</span>
+                      <span className="tag inline-flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-foreground shrink-0">
+                        {t('search.on')}
+                      </span>
                     ) : (
-                      <span className="tag off">{t('search.off')}</span>
+                      <span className="tag off inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground shrink-0">
+                        {t('search.off')}
+                      </span>
                     )}
                   </div>
                   {/* U23: подзаголовок — структурированными строками
                       (цена / источник / обновлена), не одной строкой через запятую */}
-                  <p className="item-sub">
-                    {priceRange && <span className="num">{priceRange}</span>}
+                  <p className="item-sub mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere] flex flex-col gap-0.5">
+                    {priceRange && <span className="num tabular-nums">{priceRange}</span>}
                     <span>
                       {t('search.source')}:{' '}
                       {c.source_id ? (
                         c.source_id
                       ) : (
-                        <span className="warn-text">{t('search.source_none')}</span>
+                        <span className="warn-text font-semibold text-foreground">
+                          {t('search.source_none')}
+                        </span>
                       )}
                     </span>
                     <span>
@@ -595,24 +615,24 @@ export default function SearchConfigs({ meta }: Props) {
                 </div>
 
                 {(hasArea || filters.length > 0) && (
-                  <dl className="kv">
+                  <dl className="grid grid-cols-[minmax(0,max-content)_1fr] gap-x-4 gap-y-1 text-[15px]">
                     {hasArea && (
                       <>
-                        <dt>{t('search.area_range')}</dt>
-                        <dd className="num">
+                        <dt className="text-muted-foreground">{t('search.area_range')}</dt>
+                        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
                           {`${c.min_area_sqm}–${c.max_area_sqm} ${t('search.sqm')}`}
                         </dd>
                       </>
                     )}
                     {filters.length > 0 && (
                       <>
-                        <dt>{t('search.filters')}</dt>
+                        <dt className="text-muted-foreground">{t('search.filters')}</dt>
                         {/* U23: фильтр — по одному на строку, подпись из
                             реестра страны, не машинный ключ (D3) */}
-                        <dd>
-                          <ul className="filter-lines">
+                        <dd className="m-0 text-right font-medium [overflow-wrap:anywhere]">
+                          <ul className="filter-lines list-none m-0 p-0 flex flex-col gap-0.5">
                             {filters.map(([k, v]) => (
-                              <li key={k} className="num">
+                              <li key={k} className="tabular-nums">
                                 {labelOfByCountry(c.country, k)}: {filterValue(c.country, k, v)}
                               </li>
                             ))}
@@ -623,15 +643,23 @@ export default function SearchConfigs({ meta }: Props) {
                   </dl>
                 )}
                 {!hasConditions && (
-                  <p className="item-sub">{t('search.no_conditions')}</p>
+                  <p className="item-sub mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere] flex flex-col gap-0.5">
+                    {t('search.no_conditions')}
+                  </p>
                 )}
 
-                <div className="cfg-actions">
-                  <button className="ghost" onClick={() => openEdit(c)}>
+                <div className="cfg-actions flex gap-2 items-center flex-wrap mt-3">
+                  <button
+                    className="ghost flex-1 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+                    onClick={() => openEdit(c)}
+                  >
                     {t('search.edit')}
                   </button>
                   <button
-                    className={c.active ? 'ghost danger' : 'ghost'}
+                    className={cn(
+                      'ghost flex-1 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground',
+                      c.active && 'text-destructive border-destructive',
+                    )}
                     onClick={() => void toggle(c)}
                   >
                     {c.active ? t('search.deactivate') : t('search.enable')}
@@ -647,18 +675,20 @@ export default function SearchConfigs({ meta }: Props) {
           фокус, Escape, возврат фокуса; фон — отдельный слой */}
       {modal && (
         <>
-          <div className="modal-backdrop" onClick={requestClose} />
+          <div className="modal-backdrop fixed inset-0 bg-black/40 z-[50]" onClick={requestClose} />
           <Dialog
             open
             label={modal.baseline ? t('search.modal_edit') : t('search.new')}
             onClose={requestClose}
-            className="modal"
+            className="modal fixed inset-x-0 top-0 z-[51] max-h-[100dvh] overflow-y-auto bg-background px-4 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
           >
-            <div className="modal-head">
-              <h3>{modal.baseline ? t('search.modal_edit') : t('search.new')}</h3>
+            <div className="modal-head flex items-center justify-between gap-3 sticky top-0 bg-background z-[2] pt-0.5 pb-2">
+              <h3 className="m-0 text-[17px] font-semibold">
+                {modal.baseline ? t('search.modal_edit') : t('search.new')}
+              </h3>
               <button
                 type="button"
-                className="modal-x"
+                className="modal-x text-xl leading-none bg-transparent border border-border rounded-full size-touch text-foreground cursor-pointer shrink-0"
                 aria-label={t('common.close')}
                 onClick={requestClose}
               >
@@ -667,7 +697,7 @@ export default function SearchConfigs({ meta }: Props) {
             </div>
             {modalMode === 'form' && (
               <form
-                className="card"
+                className="card bg-card border border-border rounded-[10px] p-4 mb-4"
                 noValidate
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -675,35 +705,42 @@ export default function SearchConfigs({ meta }: Props) {
                 }}
               >
                 {formFields}
-                <div className="form-actions">
-                  <button type="submit" className="primary">
+                <div className="form-actions flex gap-3 mt-3 flex-wrap">
+                  <button
+                    type="submit"
+                    className="primary flex-1 min-h-touch cursor-pointer rounded-[10px] border border-foreground bg-foreground px-[18px] py-2.5 text-base font-medium text-background"
+                  >
                     {t('search.save')}
                   </button>
-                  <button type="button" className="ghost" onClick={requestClose}>
+                  <button
+                    type="button"
+                    className="ghost flex-1 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+                    onClick={requestClose}
+                  >
                     {t('search.cancel')}
                   </button>
                 </div>
               </form>
             )}
             {modalMode === 'diff' && (
-              <div className="card">
-                <h3>{t('search.diff_title')}</h3>
+              <div className="card bg-card border border-border rounded-[10px] p-4 mb-4">
+                <h3 className="m-0 mb-1 text-[17px] font-semibold">{t('search.diff_title')}</h3>
                 {/* Подтверждение — именно из этого списка: пользователь видит
                     каждое «было → стало» до применения (ТЗ v4 §7.1) */}
-                <dl className="diff-list">
+                <dl className="diff-list grid grid-cols-[minmax(0,max-content)_1fr] gap-x-4 gap-y-1 text-[15px] mt-2">
                   {diffRows.map((r) => (
                     <Fragment key={r.label}>
-                      <dt>{r.label}</dt>
-                      <dd className="num">
+                      <dt className="text-muted-foreground">{r.label}</dt>
+                      <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
                         {r.was} → {r.now}
                       </dd>
                     </Fragment>
                   ))}
                 </dl>
-                <div className="form-actions">
+                <div className="form-actions flex gap-3 mt-3 flex-wrap">
                   <button
                     type="button"
-                    className="primary"
+                    className="primary flex-1 min-h-touch cursor-pointer rounded-[10px] border border-foreground bg-foreground px-[18px] py-2.5 text-base font-medium text-background"
                     onClick={() => {
                       const built = buildInput(modal.form)
                       if ('error' in built) {
@@ -718,7 +755,7 @@ export default function SearchConfigs({ meta }: Props) {
                   </button>
                   <button
                     type="button"
-                    className="ghost"
+                    className="ghost flex-1 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
                     onClick={() => {
                       setModalMode('form')
                       setDiffRows([])
@@ -730,14 +767,22 @@ export default function SearchConfigs({ meta }: Props) {
               </div>
             )}
             {modalMode === 'confirm-close' && (
-              <div className="card">
-                <h3>{t('search.close_title')}</h3>
+              <div className="card bg-card border border-border rounded-[10px] p-4 mb-4">
+                <h3 className="m-0 mb-1 text-[17px] font-semibold">{t('search.close_title')}</h3>
                 <p>{t('search.close_text')}</p>
-                <div className="form-actions">
-                  <button type="button" className="primary" onClick={closeModal}>
+                <div className="form-actions flex gap-3 mt-3 flex-wrap">
+                  <button
+                    type="button"
+                    className="primary flex-1 min-h-touch cursor-pointer rounded-[10px] border border-foreground bg-foreground px-[18px] py-2.5 text-base font-medium text-background"
+                    onClick={closeModal}
+                  >
                     {t('common.close')}
                   </button>
-                  <button type="button" className="ghost" onClick={() => setModalMode('form')}>
+                  <button
+                    type="button"
+                    className="ghost flex-1 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+                    onClick={() => setModalMode('form')}
+                  >
                     {t('search.stay_btn')}
                   </button>
                 </div>

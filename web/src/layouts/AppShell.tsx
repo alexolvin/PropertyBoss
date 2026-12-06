@@ -2,6 +2,7 @@
 // Last modified: 2026-12-06
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '../lib/utils'
 
 interface Props {
   // Раздел для подсветки вкладки: экран объекта относится к «Объектам»,
@@ -29,12 +30,19 @@ export default function AppShell({ section, mapMode, children }: Props) {
       <main id="main" className={mapMode ? 'map-main' : undefined}>
         {children}
       </main>
-      <nav className="tabbar" aria-label={t('app.title')}>
+      <nav
+        className="tabbar fixed inset-x-0 bottom-0 z-30 flex bg-background border-t border-border pb-[env(safe-area-inset-bottom)]"
+        aria-label={t('app.title')}
+      >
         {tabs.map((tab) => (
           <a
             key={tab.key}
             href={tab.href}
-            className={section === tab.key ? 'active' : ''}
+            className={cn(
+              'flex-1 flex items-center justify-center min-h-touch py-2 text-[13px] text-muted-foreground no-underline border-t-2 border-transparent -mt-px touch-manipulation',
+              section === tab.key &&
+                'active text-foreground font-semibold border-t-foreground',
+            )}
             aria-current={section === tab.key ? 'page' : undefined}
           >
             {tab.label}
