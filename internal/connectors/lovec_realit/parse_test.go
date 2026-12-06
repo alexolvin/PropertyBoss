@@ -83,6 +83,16 @@ func TestG2_1_ParseListingPage(t *testing.T) {
 	if it0.Attributes["seller_type"] != "agency" {
 		t.Errorf("it0.Attributes[seller_type] = %v, ждали agency", it0.Attributes["seller_type"])
 	}
+
+	// D-2: удвоенный префикс в data + голый name → рабочий detail-ключ CDN.
+	if len(it0.PhotoURLs) != 25 {
+		t.Errorf("len(PhotoURLs) = %d, ждали 25", len(it0.PhotoURLs))
+	}
+	wantURL := "https://lovec-realit-prod.fra1.cdn.digitaloceanspaces.com/" +
+		"softreal-advert-112890/detailImages-112890/1789080823071-749-detailImages.jpg"
+	if len(it0.PhotoURLs) > 0 && it0.PhotoURLs[0] != wantURL {
+		t.Errorf("PhotoURLs[0] = %s, ждали %s", it0.PhotoURLs[0], wantURL)
+	}
 }
 
 func TestG2_1_ParseDetail(t *testing.T) {
@@ -177,5 +187,75 @@ func TestLovecRealitInvertedCoords(t *testing.T) {
 	// Должны поменяться местами: Lat ~ 50, Lng ~ 14
 	if *l.Lat != 50.081167 || *l.Lng != 14.141641 {
 		t.Errorf("expected Lat=50.081167, Lng=14.141641, got Lat=%v, Lng=%v", *l.Lat, *l.Lng)
+	}
+}
+
+func TestLovecRealitPhotoURLs(t *testing.T) {
+	const cdn = "https://lovec-realit-prod.fra1.cdn.digitaloceanspaces.com/"
+	doubled := cdn + cdn + "softreal-advert-42/"
+	uuid := "3f2b8c1a-9d4e-4f6a-8b2c-1d5e7a9c0b3d"
+
+	cases := []struct {
+		name string
+		adv  AdvertDTO
+		want []string
+	}{
+		{
+			name: "удвоенный префикс + числовой name",
+			adv: AdvertDTO{IDAdvert: 42, Images: []AdvertImage{
+				{Name: "1789080823071", Data: doubled},
+			}},
+			want: []string{cdn + "softreal-advert-42/detailImages-42/1789080823071-749-detailImages.jpg"},
+		},
+		{
+			name: "удвоенный префикс + uuid name",
+			adv: AdvertDTO{IDAdvert: 42, Images: []AdvertImage{
+				{Name: uuid, Data: doubled},
+			}},
+			want: []string{cdn + "softreal-advert-42/detailImages-42/" + uuid + "-749-detailImages.jpg"},
+		},
+		{
+			name: "одинарный префикс (дублирования нет)",
+			adv: AdvertDTO{IDAdvert: 42, Images: []AdvertImage{
+				{Name: "1789080823071", Data: cdn + "softreal-advert-42/"},
+			}},
+			want: []string{cdn + "softreal-advert-42/detailImages-42/1789080823071-749-detailImages.jpg"},
+		},
+		{
+			name: "тройное дублирование сворачивается",
+			adv: AdvertDTO{IDAdvert: 42, Images: []AdvertImage{
+				{Name: "123", Data: cdn + cdn + cdn + "softreal-advert-42/"},
+			}},
+			want: []string{cdn + "softreal-advert-42/detailImages-42/123-749-detailImages.jpg"},
+		},
+		{
+			name: "абсолютный name — как есть",
+			adv: AdvertDTO{IDAdvert: 42, Images: []AdvertImage{
+				{Name: "https://other.example.com/photo.jpg", Data: doubled},
+			}},
+			want: []string{"https://other.example.com/photo.jpg"},
+		},
+		{
+			name: "пустые name/data — пропуск",
+			adv: AdvertDTO{IDAdvert: 42, Images: []AdvertImage{
+				{Name: "", Data: doubled},
+				{Name: "123", Data: ""},
+			}},
+			want: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := convertAdvert(tc.adv)
+			if len(l.PhotoURLs) != len(tc.want) {
+				t.Fatalf("len(PhotoURLs) = %d (%v), ждали %d (%v)",
+					len(l.PhotoURLs), l.PhotoURLs, len(tc.want), tc.want)
+			}
+			for i := range tc.want {
+				if l.PhotoURLs[i] != tc.want[i] {
+					t.Errorf("PhotoURLs[%d] = %s, ждали %s", i, l.PhotoURLs[i], tc.want[i])
+				}
+			}
+		})
 	}
 }

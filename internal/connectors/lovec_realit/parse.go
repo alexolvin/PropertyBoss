@@ -15,6 +15,30 @@ var reNextData = regexp.MustCompile(`(?s)<script[^>]+id="__NEXT_DATA__"[^>]*>(.*
 
 const Origin = "https://lovec-realit.cz"
 
+// photoDetailSuffix — суффикс ключа детальной галереи CDN lovec-realit.
+// 749px достаточно для card_width (640) локальных копий.
+const photoDetailSuffix = "-749-detailImages.jpg"
+
+// reDoubledPrefix — удвоенный (или более) origin-префикс в data:
+// «https://host/https://host/path/» (баг payload площадки).
+var reDoubledPrefix = regexp.MustCompile(`^(https?://[^/]+/)(https?://[^/]+/)`)
+
+// normalizePhotoBase — оставляет один origin-префикс в data. При отсутствии
+// дублирования возвращает data как есть; добавляет завершающий «/».
+func normalizePhotoBase(data string) string {
+	for {
+		m := reDoubledPrefix.FindStringSubmatchIndex(data)
+		if m == nil {
+			break
+		}
+		data = data[m[3]:]
+	}
+	if !strings.HasSuffix(data, "/") {
+		data += "/"
+	}
+	return data
+}
+
 type AdvertAddress struct {
 	City                string   `json:"city"`
 	Street              *string  `json:"street"`
@@ -241,12 +265,23 @@ func convertAdvert(adv AdvertDTO) scan.Listing {
 	}
 	l.Attributes["seller_type"] = sellerType
 
-	// Photos
+	// Photos. Площадка возвращает data с удвоенным origin-префиксом
+	// (баг её API), name — голым ключом (UUID или число); голый ключ на
+	// CDN недоступен (403). Рабочий ключ, который использует галерея
+	// самого сайта: <base>/detailImages-<idAdvert>/<name>-749-detailImages.jpg.
 	for _, img := range adv.Images {
-		if img.Data != "" && img.Name != "" {
-			photoURL := strings.TrimRight(img.Data, "/") + "/" + img.Name
-			l.PhotoURLs = append(l.PhotoURLs, photoURL)
+		if img.Name == "" {
+			continue
 		}
+		if strings.HasPrefix(img.Name, "http://") || strings.HasPrefix(img.Name, "https://") {
+			l.PhotoURLs = append(l.PhotoURLs, img.Name)
+			continue
+		}
+		if img.Data == "" {
+			continue
+		}
+		base := normalizePhotoBase(img.Data)
+		l.PhotoURLs = append(l.PhotoURLs, base+"detailImages-"+idStr+"/"+img.Name+photoDetailSuffix)
 	}
 
 	if adv.IDAdvertCategory > 0 {
