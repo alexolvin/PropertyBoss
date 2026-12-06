@@ -185,17 +185,9 @@ func tosExcerpt(body string) string {
 	if idx < 0 {
 		return ""
 	}
-	start := idx - 120
-	if start < 0 {
-		start = 0
-	}
-	end := idx + 200
-	if end > len(text) {
-		end = len(text)
-	}
-	// idx в low ≈ text, оба из stripTags ASCII/UTF-8; режем по байтам осторожно.
 	runes := []rune(text)
-	// пересчитаем по рунам
+	// idx найден в low (байтовый индекс text); режем по рунам:
+	// байтовый индекс не равен индексу руны, пересчитываем в rune-пространстве.
 	lowR := []rune(strings.ToLower(text))
 	idx = -1
 	for _, k := range keys {
@@ -213,11 +205,11 @@ func tosExcerpt(body string) string {
 	if idx < 0 {
 		return ""
 	}
-	start = idx - 80
+	start := idx - 80
 	if start < 0 {
 		start = 0
 	}
-	end = idx + 160
+	end := idx + 160
 	if end > len(runes) {
 		end = len(runes)
 	}

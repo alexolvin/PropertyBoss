@@ -11,7 +11,6 @@ var (
 	reHref      = regexp.MustCompile(`(?i)href\s*=\s*["']([^"']+)["']`)
 	reSrc       = regexp.MustCompile(`(?i)<script[^>]+src\s*=\s*["']([^"']+)["']`)
 	reNextData  = regexp.MustCompile(`(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>`)
-	reJSONLD    = regexp.MustCompile(`(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>`)
 	reGraphQL   = regexp.MustCompile(`(?i)(["'/][a-z0-9_./-]*graphql[a-z0-9_./-]*|["']/gql["'])`)
 	reAPIPath   = regexp.MustCompile(`(?i)["'](https?://[^"']+/api/[^"']+|/[a-z0-9_./-]*api/[a-z0-9_./?-]*)["']`)
 	reListingKW = regexp.MustCompile(`(?i)(nemovit|realit|inzer[aá]t|prodej|pron[aá]j|byt[yů]?|d[uů]m|domy|pozemek|chalup)`)
@@ -90,14 +89,6 @@ func nextData(html string) string {
 		return ""
 	}
 	return strings.TrimSpace(m[1])
-}
-
-func jsonLD(html string) []string {
-	var out []string
-	for _, m := range reJSONLD.FindAllStringSubmatch(html, 8) {
-		out = append(out, strings.TrimSpace(m[1]))
-	}
-	return out
 }
 
 func hasNuxt(html string) bool {

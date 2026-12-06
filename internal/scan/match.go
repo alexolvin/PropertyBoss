@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -395,36 +394,8 @@ type dedupeCandidate struct {
 	area          *string
 	rooms         *int
 	propertyType  *string
-	address       *string
 	priceMinor    *int64
 	geoConfidence *string
-}
-
-// criteriaMatch — критерии §8.1: площадь в допуске, комнаты и тип объекта
-// совпадают. Отсутствующее поле не является основанием для расхождения
-// (площадка может не публиковать площадь/комнаты).
-func criteriaMatch(l Listing, c dedupeCandidate, areaTolerancePct int) bool {
-	if l.Rooms != nil && c.rooms != nil && *l.Rooms != *c.rooms {
-		return false
-	}
-	if l.PropertyType != nil && c.propertyType != nil && *l.PropertyType != *c.propertyType {
-		return false
-	}
-	if l.AreaSqM != nil && c.area != nil {
-		a, okA := new(big.Rat).SetString(*l.AreaSqM)
-		b, okB := new(big.Rat).SetString(*c.area)
-		if okA && okB && a.Sign() > 0 && b.Sign() > 0 {
-			// |a−b| / b ≤ tol: отклонение от площади, уже известной объекту.
-			diff := new(big.Rat).Sub(a, b)
-			diff.Abs(diff)
-			rel := new(big.Rat).Quo(diff, b)
-			tol := new(big.Rat).SetFrac64(int64(areaTolerancePct), 100)
-			if rel.Cmp(tol) > 0 {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // createObject — новый объект: status 'active' (default), match_confidence

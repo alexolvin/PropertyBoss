@@ -5,7 +5,6 @@ package liquidity
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"time"
 )
@@ -300,20 +299,4 @@ func parseFloatAttr(v string) (float64, bool) {
 		return 0, false
 	}
 	return f, true
-}
-
-// uniqueZones — отсортированные уникальные zone_id из набора строк.
-func uniqueZones(rs []FeatRow) []int64 {
-	set := make(map[int64]bool)
-	for _, r := range rs {
-		if r.ZoneID != nil {
-			set[*r.ZoneID] = true
-		}
-	}
-	out := make([]int64, 0, len(set))
-	for z := range set {
-		out = append(out, z)
-	}
-	sort.Slice(out, func(a, b int) bool { return out[a] < out[b] })
-	return out
 }

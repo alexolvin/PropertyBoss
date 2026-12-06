@@ -545,7 +545,7 @@ func TestWave3Live(t *testing.T) {
 			t.Errorf("отсечка: %d (%s), ждём 400", code, body)
 		}
 		// Узкий bbox при низком zoom — не отсечка.
-		code, mr, body = getMap(t, "bbox=12.5,48.5,14.5,49.5&zoom=3")
+		code, mr, _ = getMap(t, "bbox=12.5,48.5,14.5,49.5&zoom=3")
 		if code != 200 || mr.Mode != "cells" {
 			t.Errorf("узкий bbox zoom 3: %d mode=%s, ждём 200/cells", code, mr.Mode)
 		}

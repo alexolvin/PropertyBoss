@@ -199,16 +199,6 @@ func mapEstate(s string) string {
 	}
 }
 
-func mapDeal(s string) string {
-	switch strings.ToUpper(s) {
-	case "PRODEJ":
-		return "sale"
-	case "PRONAJEM", "PRONÁJEM":
-		return "rent"
-	}
-	return ""
-}
-
 func mapDisposition(disp string) int {
 	d := strings.ToUpper(disp)
 	switch {
