@@ -1,0 +1,99 @@
+/* Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+   Last modified: 2026-12-06 */
+
+/* Дизайн-система (DESIGN.md §1, §3): Tailwind v4 + семантические токены
+   shadcn/ui. Палитра — утверждённая макетами TZ_UI v3/v5 (та же, что была
+   в styles.css): светлая база в :root, тёмная — prefers-color-scheme
+   (тема следует системной, ТЗ §13.4; переключателя темы в приложении нет). */
+
+@import "tailwindcss";
+
+:root {
+  --background: #f4f5f7;
+  --foreground: #171a20;
+  --card: #ffffff;
+  --card-foreground: #171a20;
+  --popover: #ffffff;
+  --popover-foreground: #171a20;
+  /* Главное действие: инверсия текста/фона как в старом .btn-primary */
+  --primary: #171a20;
+  --primary-foreground: #f4f5f7;
+  --secondary: #e8eaee;
+  --secondary-foreground: #171a20;
+  --muted: #e8eaee;
+  --muted-foreground: #5c6470;
+  --accent: #dfe3e8;
+  --accent-foreground: #171a20;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #dcdee3;
+  --input: #dcdee3;
+  --ring: #171a20;
+  /* Ценовое отклонение (ТЗ §8): ниже рынка — зелёный, выше — красный */
+  --dev-neg: #177245;
+  --dev-pos: #b42318;
+  --radius: 0.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0f1114;
+    --foreground: #e7e9ed;
+    --card: #16191e;
+    --card-foreground: #e7e9ed;
+    --popover: #16191e;
+    --popover-foreground: #e7e9ed;
+    --primary: #e7e9ed;
+    --primary-foreground: #0f1114;
+    --secondary: #1d232c;
+    --secondary-foreground: #e7e9ed;
+    --muted: #1d232c;
+    --muted-foreground: #9aa1ad;
+    --accent: #242c38;
+    --accent-foreground: #e7e9ed;
+    --destructive: #ff8f80;
+    --destructive-foreground: #16191e;
+    --border: #2d3644;
+    --input: #2d3644;
+    --ring: #e7e9ed;
+    --dev-neg: #4cc38a;
+    --dev-pos: #ff8f80;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-dev-neg: var(--dev-neg);
+  --color-dev-pos: var(--dev-pos);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Один шрифт системы (TZ_UI v3): без веб-шрифтов */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* 2.75rem = 44px — минимальная зона касания (ТЗ §10) */
+@theme {
+  --spacing-touch: 2.75rem;
+}

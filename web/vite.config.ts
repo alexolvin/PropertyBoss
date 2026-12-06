@@ -1,8 +1,10 @@
 import { execSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
 // Версия сборки в бандле (TZ UI v5 U02): короткий хэш коммита + время
 // сборки. Встраивается через define, дублируется в dist/.build-info.json
@@ -33,7 +35,11 @@ function buildInfoPlugin(): Plugin {
 
 // Dev-сервер проксирует /api на backend (pb serve), CORS не нужен.
 export default defineConfig({
-  plugins: [react(), buildInfoPlugin()],
+  plugins: [react(), tailwindcss(), buildInfoPlugin()],
+  resolve: {
+    // Алиас shadcn/ui: импорты "@/components/ui/...", "@/lib/utils".
+    alias: { '@': path.resolve(fileURLToPath(import.meta.url), '..', 'src') },
+  },
   define: {
     __PB_BUILD__: JSON.stringify({ commit, builtAt }),
   },
