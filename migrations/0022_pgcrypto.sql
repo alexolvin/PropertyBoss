@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- pgcrypto: sha256 для идемпотентности переводов (ТЗ §11).
 -- Работник переводчика сравнивает source_hash строк object_translations
 -- с хешем description_original на стороне SQL (digest/encode), чтобы

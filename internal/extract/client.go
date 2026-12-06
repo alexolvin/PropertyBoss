@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // client.go — OpenAI-совместимый LLM-клиент извлекателя атрибутов
 // (ТЗ v4 §4.3). Протокол тот же, что у переводчика
 // (internal/translate/llm.go): POST {base_url}/chat/completions;

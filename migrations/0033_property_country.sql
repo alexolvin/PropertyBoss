@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- C20: страна объекта, отдельная от страны источника.
 -- objects.country — страна площадки; property_country — где фактически
 -- объект. Корпус ценовой модели — property_country='CZ'; иностранные

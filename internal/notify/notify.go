@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package notify — доставка уведомлений (этап 8, ТЗ §2).
 //
 // Telegram — единственный канал, уведомления только (диалога нет).

@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0046_ulovdomov_rooms.sql
 -- ТЗ-R1 R2.15: исправление комнатности ulovdomov.
 -- Ранее parse.go не извлекал rooms из o.Disposition, в результате чего raw_listings.rooms

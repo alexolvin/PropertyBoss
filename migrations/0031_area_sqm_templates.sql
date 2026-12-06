@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- C6 (наблюдение из пяти коррекций 07.09): арсенал ЧИСЛОВЫХ шаблонов
 -- площади (area_sqm) — шаг 2 цепочки значений начинает покрывать
 -- зеркальную колонку. До C6 вклад rule_text в area_sqm = 0 (5697 markup +

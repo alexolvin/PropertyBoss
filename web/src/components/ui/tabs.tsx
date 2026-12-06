@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"

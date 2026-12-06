@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // run.go — БД-прогон локальных копий фотографий (ТЗ v4 §4.4),
 // cron-точка `pb photos run`.
 //

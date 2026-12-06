@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // delist.go — маркировка объектов delisted (этап 6, ТЗ §8.2).
 //
 // «Исчезновение из выдачи не является продажей» (ТЗ §8.2): статус

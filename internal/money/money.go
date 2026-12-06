@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package money — деньги в минорных единицах валюты, только целые числа.
 //
 // ТЗ §5: плавающая точка для денег запрещена на всех уровнях.

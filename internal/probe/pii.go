@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Редактор ПДн (ТЗ-SRC-CZ-1 A9): телефоны, e-mail и ключи контакта
 // удаляются из тел ответов до записи артефакта.
 package probe

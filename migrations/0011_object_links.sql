@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Связь объект ↔ объявления (результат дедупликации, ТЗ §8.1)
 CREATE TABLE object_listings (
     object_id BIGINT NOT NULL REFERENCES objects(id) ON DELETE CASCADE,

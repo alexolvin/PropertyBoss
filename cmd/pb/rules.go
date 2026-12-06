@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // pb rules — управление шаблонным слоем (ТЗ v4 §4.2, гибридное извлечение).
 //
 // Арсенал программных шаблонов (attribute_templates): быстрые миллисекундные

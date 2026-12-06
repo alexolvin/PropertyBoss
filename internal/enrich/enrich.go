@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // enrich — детальный проход по объектам (ТЗ v4 §4.1, §4.2, §4.5, §4.7).
 //
 // `pb enrich run` выбирает активные объекты с объявлением на bazos.cz,

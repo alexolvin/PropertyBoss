@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package scan — сканирование источников: scan_runs → raw_listings →
 // objects/price_history (ТЗ §8).
 //

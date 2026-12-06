@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5 U12: генератор PWA-иконок без внешних зависимостей.
 // Чистый Node (zlib deflateSync + ручной CRC32) — PNG кодируется вручную,
 // чтобы не тянуть canvas/sharp в devDeps ради трёх статичных файлов.

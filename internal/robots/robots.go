@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package robots — разбор robots.txt по RFC 9309 для UA проекта (ТЗ-SRC-CZ-1 A4).
 package robots
 

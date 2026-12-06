@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Этап 6 (ТЗ §8.2): защита при маркировке delisted.
 --
 -- url_check_allowed — разрешён ли источнику прямой URL-чек объявления

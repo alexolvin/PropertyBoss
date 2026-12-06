@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package zones — этап 4: полигоны зон (ТЗ §7.1) и базовые уровни цены по зонам.
 //
 // Геометрии импортируются чистым Go, без GDAL/CGO: GeoJSON передаётся в

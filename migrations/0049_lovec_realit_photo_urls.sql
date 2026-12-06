@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0049_lovec_realit_photo_urls.sql
 -- D-2 (аудит 2026-12-05): API lovec-realit возвращает поле data изображений
 -- с удвоенным origin-префиксом (баг платформы), и парсер записывал в

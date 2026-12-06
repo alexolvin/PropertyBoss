@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // save.go — запись результатов прогона: строка истории модели
 // (liquidity_models) + прогнозы (liquidity_estimates). Вызывается из
 // Run в рамках одной транзакции (ТЗ §3.4).

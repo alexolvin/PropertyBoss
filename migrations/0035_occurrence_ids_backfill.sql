@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- C8: backfill occurrence_ids для шаблонов, выученных до 0034.
 -- До 0034 подтверждения фиксировались только в example_object_ids
 -- (до rules.example_objects, distinct). Строка без occurrence_ids не

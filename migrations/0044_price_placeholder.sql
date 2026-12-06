@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- R2.7: Цены-заглушки (< 1000 CZK / 100000 minor) во всех коннекторах и таблицах
 -- Число исправленных строк:
 -- raw_listings: 804 (ulovdomov: 594, bazos-reality: 181, realingo: 26, bezrealitky: 3)

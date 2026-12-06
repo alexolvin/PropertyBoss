@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- TZ UI v5, Волна 3 (U26, U28): индексы сортировки списка и поиска по адресу.
 -- pg_trgm добавляется: в 0001 только postgis.
 -- Обоснование каждого индекса (EXPLAIN-замеры на живом корпусе) — в отчёте

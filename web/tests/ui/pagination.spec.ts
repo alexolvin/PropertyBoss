@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 import { test, expect } from '@playwright/test'
 import { assertPagerSingleLine } from './helpers'
 

@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- C36: намеренная остановка источника — отдельное состояние paused,
 -- не active без плана. Чек doctor даёт INFO с датой и причиной;
 -- FAIL остаётся только для настоящего противоречия (active без плана).

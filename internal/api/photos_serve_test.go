@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 package api
 
 // Тесты раздачи локальных копий фотографий (TZ v4 §4.4): /photos/<объект>/

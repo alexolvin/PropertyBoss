@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // run.go — прогон pb liquidity: загрузка → гейт min_events →
 // временное разбиение → фит → валидация (ТЗ §9.4) → запись версии
 // модели и прогнозов.

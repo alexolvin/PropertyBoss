@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 package api_test
 
 // U25–U30 (TZ UI v5, Волна 3) — live-тесты на scratch-БД pb_ui_v5_w3.

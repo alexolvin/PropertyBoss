@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // attrules_live_test.go — live-тест оффлайн-прогона (C6: зеркало
 // area_sqm) против живой БД. Паттерн internal/zones: PB_TEST_DSN не задан
 // — тест пропускается; данные — country 'TT'; зачистка — t.Cleanup.

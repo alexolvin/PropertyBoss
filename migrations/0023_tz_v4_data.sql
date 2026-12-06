@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- TZ v4 §4: расширение слоя данных.
 -- 1) deal_type += 'auction' (ТЗ v4 §4.6: торги — отдельный тип сделки).
 -- 2) objects: геокодирование, продавец, детальный проход, аукционные поля.

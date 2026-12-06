@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // geocode — координаты объектов и уровень уверенности (ТЗ v4 §4.5).
 //
 // Порядок:

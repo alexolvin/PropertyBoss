@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5 Волна 4 — U31–U37: карта, лист, связка, поиск.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'

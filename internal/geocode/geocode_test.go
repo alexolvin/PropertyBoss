@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Тесты чистой логики geocode: уровни уверенности, расстояние,
 // порядок Resolve (заглушка геокодера вместо Nominatim).
 package geocode

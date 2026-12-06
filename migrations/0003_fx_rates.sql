@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Курсы: фиксируются на дату наблюдения, пересчёт истории запрещён (ТЗ §5).
 -- rate — точный NUMERIC (не float): 1 единица base = rate единиц quote.
 CREATE TABLE fx_rates (

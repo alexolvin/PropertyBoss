@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5, Волна 2 — U21 (кривая калибровки под узкие экраны) +
 // U20 (значение точки — не только в <title>).
 //

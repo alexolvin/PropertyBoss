@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Переводчик описаний (этап 10, ТЗ §11).
 //
 // Перевод — вне критического пути: `pb translate run` — отдельная

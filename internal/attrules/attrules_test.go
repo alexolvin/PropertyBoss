@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // attrules_test.go — unit-тесты движка шаблонов (без БД).
 //
 // Покрытие (ТЗ v4 §4.2, гибридное извлечение):

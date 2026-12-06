@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- R2: регистрация источников realingo, bezrealitky (GraphQL), lovec-realit и окон сканирования
 
 -- 1. Метод сопоставления source_url для межисточникового слияния 1-го порядка (R2.5)

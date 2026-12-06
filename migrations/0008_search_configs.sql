@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Конфигурации поиска: что сканировать и с какими фильтрами (ТЗ §2, этап 2).
 -- Управляется из дашборда без правки кода.
 CREATE TABLE search_configs (

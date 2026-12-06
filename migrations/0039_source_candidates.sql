@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- ТЗ-SRC-CZ-1 §4.1: реестр кандидатов площадок — единственный источник истины.
 -- Класс и канал — закрытые перечни ТЗ §4.2 / §5 P5.
 CREATE TABLE source_candidates (

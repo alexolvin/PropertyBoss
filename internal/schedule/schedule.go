@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package schedule — адаптивное расписание сканирования (этап 11, ТЗ §10).
 //
 // Модель (ТЗ §10.2–10.3): у каждого источника окна scan_windows

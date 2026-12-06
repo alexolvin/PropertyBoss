@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0048_country_borders.sql
 -- ТЗ-R1 R2.17: Официальная граница CZ (ST_Union полигонов зон без ST_ConvexHull).
 

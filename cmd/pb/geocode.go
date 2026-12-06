@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // pb geocode — бэкфилл координат по сохранённым описаниям (ТЗ v4 §4.5).
 //
 //	run [--limit N] [--country XX] [--dry]

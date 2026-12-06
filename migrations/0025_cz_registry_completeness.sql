@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- TZ v4 §4.1: дополнение CZ-реестра — строки, отсутствовавшие в 0024,
 -- но обязательные по ТЗ (§4.1: тип продавца, площадь участка, год
 -- постройки) + столбец object_photos.download_error (сбой скачивания

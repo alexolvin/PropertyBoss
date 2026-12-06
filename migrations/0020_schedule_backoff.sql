@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Бэкофф по капче/429 (ТЗ §10.4, этап 11).
 -- cooldown_strikes — количество ПОСЛЕДОВАТЕЛЬНЫХ сканов с captcha/http_429
 -- без полного успешного скана между ними; полный скан сбрасывает в 0.

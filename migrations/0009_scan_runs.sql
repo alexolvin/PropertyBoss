@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Прогон сканера (ТЗ §8.2, §12).
 -- completeness: partial/failed прогоны НЕ участвуют в вычислении исчезновений.
 CREATE TABLE scan_runs (

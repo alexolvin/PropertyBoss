@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // shadow.go — обработка теневого контроля (C8): pending-строки
 // template_shadow_checks — реальные LLM-вызовы по одному атрибуту.
 //

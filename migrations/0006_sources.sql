@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Источники объявлений (ТЗ §13).
 -- access_policy: результат проверки robots.txt / ToS / API с датой проверки.
 CREATE TABLE sources (

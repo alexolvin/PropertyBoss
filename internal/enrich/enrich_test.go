@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Тесты enrich: чистая логика (правило типа продавца, названия стран,
 // классификация делистинга, вердикт контрольных — C7). DB-часть
 // (Run/saveObject) — live-проверкой на реальных страницах;

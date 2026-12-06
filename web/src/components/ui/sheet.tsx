@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 import * as React from "react"
 import { cn } from "cn"
 import { XIcon } from "lucide-react"

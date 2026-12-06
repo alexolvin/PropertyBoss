@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // photos — скачивание и ресайз фотографий объявлений (ТЗ v4 §4.4).
 //
 // Каждый фото хранится как оригинальная ссылка + (для первых max_local)

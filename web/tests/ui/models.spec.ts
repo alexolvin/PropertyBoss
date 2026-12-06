@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 import { test, expect } from '@playwright/test'
 
 // D2 (docs/DEFECTS.md, с ТЗ v4): «Значение приклеено к подписи без

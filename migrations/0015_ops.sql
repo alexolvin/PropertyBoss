@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Очередь задач для phone-agent (ТЗ §2: связь по pull).
 -- Статусы: queued → pulled (телефон забрал) → running → done | failed.
 CREATE TABLE phone_tasks (

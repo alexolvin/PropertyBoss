@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0047_bezrealitky_geo_confidence.sql
 -- ТЗ-R1 R2.16: точность геопривязки bezrealitky (RÚIAN id -> building).
 

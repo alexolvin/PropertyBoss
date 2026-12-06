@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- ТЗ-SRC-CZ-1 G2: источник bezrealitky (класс direct, проба 20260911T041041Z).
 -- access_policy — факт пробы, не юридический вывод.
 INSERT INTO sources (id, name, domain, country, deal_types, kind, access_policy, state, url_check_allowed)

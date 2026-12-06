@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 import { test, expect } from '@playwright/test'
 
 // TZ UI v5 U07 — шторка фильтров на примитиве Dialog (WAI-ARIA APG):

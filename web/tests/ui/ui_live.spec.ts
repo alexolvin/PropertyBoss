@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5 §10 (U41/U42) — инварианты раздачи: 5 маршрутов × 12 проектов
 // (3 вьюпорта × 2 схемы × 2 локали).
 //

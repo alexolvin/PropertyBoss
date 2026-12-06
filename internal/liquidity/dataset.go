@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // dataset.go — формирование person-period выборки (ТЗ §9.2).
 //
 // Наблюдение объекта разбивается на недельные интервалы от начала

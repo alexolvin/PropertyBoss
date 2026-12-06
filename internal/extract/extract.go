@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // extract.go — LLM-извлечение атрибутов из описаний объявлений
 // (ТЗ v4 §4.3, шаг 3 порядка получения значений §4.2).
 //

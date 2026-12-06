@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Переводы описаний (ТЗ §11): оригинал хранится всегда, переводы в БД.
 -- source_hash = sha256(description_original) — идемпотентность перевода.
 CREATE TABLE object_translations (

@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // run.go — оффлайн-прогон шаблонного слоя по существующим объектам
 // (ТЗ v4 §4.2, гибридное извлечение). Текст берётся из БД
 // (objects.description_original) — без сети: 8k объектов за секунды, в

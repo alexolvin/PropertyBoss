@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package valuation — гедоническая ценовая модель (ТЗ §7.2) с правилами
 // отказа (ТЗ §7.3, изменено ТЗ v4-2 §4.10).
 //

@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5 §10 (U41/U42) — гейт-версия инвариантов на фикстурном API
 // (C35 / D31). 5 маршрутов × 12 проектов. Живой корпус — ui_live.spec.ts
 // (make ui-live, не гейт).

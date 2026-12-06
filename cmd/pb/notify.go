@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // pb notify — уведомления (этап 8, ТЗ §2, §3.2).
 //
 //	subcommands:

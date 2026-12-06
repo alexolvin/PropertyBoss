@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Объекты (дедуплицированные объявления). Схема — ТЗ §12 + §14.5.1.
 -- Деньги: BIGINT в минорных единицах + currency, float запрещён (ТЗ §5).
 CREATE TABLE objects (

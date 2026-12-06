@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // promote_holdout.go — авто-промоушн с холдаут-проверкой (C8).
 //
 // Порог повторений не защищает от систематической ошибки: баг «celkov»

@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Реестр национальных атрибутов: в БД, не в коде (ТЗ §6).
 -- source_evidence — ссылка на страницу источника, где атрибут реально присутствует.
 CREATE TABLE attribute_registry (

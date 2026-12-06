@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0028 — ручная ревизия (curation) mined-кандидатов первой волны (ТЗ v4 §4.3,
 -- гибридное извлечение; вторая волна арсенала по факту мининга).
 --

@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Package backup — создание резервных копий и верификация восстановления
 // (ТЗ-R1 R0.3, R0.4, R0.5).
 package backup

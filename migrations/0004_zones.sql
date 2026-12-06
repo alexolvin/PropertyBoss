@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- Зоны ценовой статистики: полигоны, иерархия country → region → municipality → zone (ТЗ §7.1)
 CREATE TABLE zones (
     id BIGSERIAL PRIMARY KEY,

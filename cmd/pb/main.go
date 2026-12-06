@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // pb — бинарь PropertyBoss: миграции, курсы, API-сервер, сканер, зоны,
 // оценка, ликвидность, delisted, расписание, уведомления, переводы,
 // детальный проход (enrich).

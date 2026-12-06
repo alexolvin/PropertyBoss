@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // nominatim.go — клиент Nominatim (OpenStreetMap, данные под ODbL 1.0).
 //
 // Политика использования: валидный User-Agent с контактом и не более

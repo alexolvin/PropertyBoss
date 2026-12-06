@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // model.go — пуллогированная логистическая регрессия на
 // person-period данных: дискретная модель дожития (ТЗ §9.2).
 package liquidity

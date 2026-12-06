@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5 §10 (U41/U42) — общие assertions инвариантного слоя.
 //
 // Каждый assertion — именованный инвариант (как чеки doctor): либо

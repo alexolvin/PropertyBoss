@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0029 — ТЗ v4-2 §4.2: разделение extracted_by 'rule' на два шага цепочки:
 --   rule_markup — разбор разметки страницы (кодовые правила bazos.Derive,
 --                 тип продавца по маркерам);

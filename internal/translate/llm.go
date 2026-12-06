@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // LLM-клиент переводчика описаний (этап 10, ТЗ §11).
 //
 // OpenAI-совместимый API (POST {base_url}/chat/completions): перевод

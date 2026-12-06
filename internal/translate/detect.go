@@ -1,3 +1,6 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
+
 // Детектор языка оригинала описания (этап 10, ТЗ §11).
 //
 // ТЗ: «language_original определяется детектором языка, а не по стране».

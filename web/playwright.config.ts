@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // TZ UI v5 §10 (U41/U42) — инвариантный слой над живой раздачей.
 //
 // 3 вьюпорта (320×568 / 390×844 / 430×932) × 2 цветовые схемы ×

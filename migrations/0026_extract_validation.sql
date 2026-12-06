@@ -1,3 +1,6 @@
+-- Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+-- Last modified: 2026-12-06
+
 -- 0026 — LLM-извлечение атрибутов (ТЗ v4 §4.3):
 --   1) attribute_registry: допустимые диапазоны числовых значений
 --      (value_min/value_max) — программа проверяет ответ модели

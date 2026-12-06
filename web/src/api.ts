@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-06
 // API-клиент. Деньги — целые минорные единицы + валюта (ТЗ §5):
 // в JS суммы передаются целым числом, не дробным number.
 
