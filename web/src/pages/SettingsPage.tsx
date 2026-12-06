@@ -204,9 +204,12 @@ export default function SettingsPage({ meta, displayCurrency, onDisplayCurrency 
         onClose={() => setAboutOpen(false)}
         className="fixed top-1/2 left-1/2 z-[51] w-[calc(100%-2rem)] max-w-[26rem] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-card p-4"
       >
-        <p className="m-0 text-[15px] font-semibold">
+        {/* Преамбула стандарта публикации: версия — в заголовке диалога,
+            формат «<название> <версия> by Alex Olvin (alex.olvin@gmail.com)»
+            в обоих локалях (email — публичный контакт проекта). */}
+        <h2 className="m-0 text-[15px] font-semibold [overflow-wrap:anywhere]">
           {t('settings.about_line', { version: meta.app_version ?? '' })}
-        </p>
+        </h2>
         <button
           className="min-h-touch mt-3 cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
           onClick={() => setAboutOpen(false)}

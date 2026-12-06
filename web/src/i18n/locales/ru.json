@@ -52,7 +52,7 @@
     "build_line": "Сборка {{commit}}, {{time}}",
     "build_mismatch": "Рассхождение: страница собрана из {{bundle}}, сервер отдаёт {{server}} — обновите страницу (кэш старой сборки)",
     "about_button": "О программе",
-    "about_line": "PropertyBoss {{version}}, Alex Olvin"
+    "about_line": "PropertyBoss {{version}} by Alex Olvin (alex.olvin@gmail.com)"
   },
   "search": {
     "new": "Новая конфигурация",
