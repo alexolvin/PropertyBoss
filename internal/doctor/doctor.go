@@ -655,64 +655,138 @@ func checkUnits(rep *Report) {
 // checkMergeRule — ТЗ-R1 R2.6: ни одно слияние в БД не нарушает правило R2.5
 // (Order 1: общий URL/площадка, или все условия Order 2: <= 50 м при уровне >= street у обоих,
 // одинаковая диспозиция/комнаты, одинаковый property_type, |Δ площади| <= 2 м², |Δ цены| <= 3%).
-// FAIL при > 0 нарушений среди объектов с листингами из >1 источника.
+// FAIL при > 0 нарушений.
+//
+// As-of реконструкция (C41, 2026-12-07). Единица проверки — ссылка слияния
+// (object_listings с методом geo/source_url/address; source_external — не
+// слияние, а идентичность (source_id, external_id)). Для каждой такой ссылки
+// L на момент T = first_matched_at восстанавливается состояние L и каждого
+// кандидата X (другое объявление того же объекта, привязанное <= T) по
+// последней сырой строке с fetched_at <= T. Слияние «нарушает R2.5», если
+// Order 1 не срабатывает и ни один кандидат X не мог бы пройти matchOrder2.
+//
+// До C41 проверка сравнивала ПОСЛЕДНЕЕ сырое состояние (DISTINCT ON по
+// fetched_at DESC) с текущими значениями объектов: источники правят цены,
+// площади и координаты после слияния, и проверка накапливала ложные
+// срабатывания (335 на момент аудита 07.12, 588 к моменту фикса — число
+// растёт вместе с дрейфом, а не со слияниями).
+//
+// Условие «не опровержимо» (кандидат возможен), если ни одно условие Order 2
+// не опровержимо доказуемо данными на момент T; NULL = неизвестно = не
+// опровержение. Что не восстанавливается как-of и почему:
+//   - rooms: миграция 0046 задним числом заполнила rooms у ulovdomov из
+//     attributes->>'disposition' (до R2.15 парсер rooms не извлекал), поэтому
+//     колонка на момент T недостоверна; кроме того, счёт комнат различается
+//     между площадками (3+kk vs 2+1 — один объект), а сам matchOrder2
+//     (R2.14, 1b7cd56) при nil rooms проверку пропускает; прежняя проверка
+//     rooms тоже не оценивала;
+//   - geo_confidence: Listing.GeoConfidence не пишется в raw_listings
+//     (только in-memory); маркер attributes->'geo_confidence' есть лишь у
+//     bezrealitky (миграция 0047, вывод из ruian_id);
+//   - значения уровня объекта (o.geo_confidence, o.area_sqm,
+//     o.current_price_minor): истории нет; matchOrder2 сравнивал с ними, но
+//     они происходят от тех же листингов — approximation: значения кандидата
+//     X на момент T.
+//
+// Исключение realingo (разные хосты source_platform_url) воспроизведено
+// дословно из SQL-кандидатов match.go: для существующих ссылок объектное
+// условие NOT EXISTS выполнено по построению (ссылка создана кодом).
+//
+// Ссылки без сырья на момент T или без других объявлений объекта на момент T
+// не оцениваются (структурно недостижимы для кода слияния — результат ручных
+// правок данных периода R2); их число приводится в сообщении.
 func checkMergeRule(ctx context.Context, pool *pgxpool.Pool, rep *Report) error {
-	var totalMerged, bad int
+	var totalLinks, evaluated, bad int
 	err := pool.QueryRow(ctx, `
-WITH latest_raw AS (
-    SELECT DISTINCT ON (source_id, external_id) id, source_id, external_id, price_minor, area_sqm, rooms, property_type, geom, attributes, source_url
-    FROM raw_listings
-    ORDER BY source_id, external_id, fetched_at DESC
+WITH merge_links AS (
+    SELECT ol.object_id, ol.source_id, ol.external_id, ol.first_matched_at AS t
+    FROM object_listings ol
+    WHERE ol.match_method IN ('geo', 'source_url', 'address')
 ),
-multi_source_objects AS (
-    SELECT object_id
-    FROM object_listings
-    GROUP BY object_id
-    HAVING count(DISTINCT source_id) > 1
+-- Состояние входящего листинга L на момент T: последняя сырая строка <= T.
+l_state AS (
+    SELECT gl.object_id, gl.source_id, gl.external_id, gl.t,
+           rl.price_minor, rl.area_sqm, rl.property_type, rl.geom,
+           rl.attributes->>'geo_confidence' AS gc,
+           rl.source_url, rl.attributes->>'source_platform_url' AS spu
+    FROM merge_links gl
+    JOIN LATERAL (
+        SELECT * FROM raw_listings
+        WHERE source_id = gl.source_id AND external_id = gl.external_id
+          AND fetched_at <= gl.t
+        ORDER BY fetched_at DESC LIMIT 1
+    ) rl ON true
 ),
-violations AS (
-    SELECT DISTINCT m.object_id
-    FROM multi_source_objects m
-    JOIN objects o ON o.id = m.object_id
-    JOIN object_listings ol1 ON ol1.object_id = m.object_id
-    JOIN latest_raw rl1 ON rl1.source_id = ol1.source_id AND rl1.external_id = ol1.external_id
-    JOIN object_listings ol2 ON ol2.object_id = m.object_id AND (ol1.source_id < ol2.source_id OR (ol1.source_id = ol2.source_id AND ol1.external_id < ol2.external_id))
-    JOIN latest_raw rl2 ON rl2.source_id = ol2.source_id AND rl2.external_id = ol2.external_id
-    WHERE
-      -- Not Order 1:
-      NOT (
-          ol1.match_method = 'source_url' OR ol2.match_method = 'source_url' OR
-          (rl1.source_url IS NOT NULL AND rl1.source_url = rl2.source_url) OR
-          (rl1.attributes->>'source_platform_url' IS NOT NULL AND rl1.attributes->>'source_platform_url' = rl2.source_url) OR
-          (rl2.attributes->>'source_platform_url' IS NOT NULL AND rl2.attributes->>'source_platform_url' = rl1.source_url)
-      )
-      -- And Not Order 2:
-      AND NOT (
-          rl1.geom IS NOT NULL AND rl2.geom IS NOT NULL AND ST_DWithin(rl1.geom, rl2.geom, 50)
-          AND COALESCE(rl1.attributes->>'geo_confidence', o.geo_confidence) IN ('building', 'street')
-          AND COALESCE(rl2.attributes->>'geo_confidence', o.geo_confidence) IN ('building', 'street')
-          AND COALESCE(rl1.property_type, o.property_type) = COALESCE(rl2.property_type, o.property_type)
-          AND COALESCE(rl1.area_sqm, o.area_sqm) IS NOT NULL AND COALESCE(rl2.area_sqm, o.area_sqm) IS NOT NULL
-          AND abs(COALESCE(rl1.area_sqm, o.area_sqm) - COALESCE(rl2.area_sqm, o.area_sqm)) <= 2.0
-          AND COALESCE(rl1.price_minor, o.current_price_minor) IS NOT NULL 
-          AND COALESCE(rl2.price_minor, o.current_price_minor) IS NOT NULL
-          AND COALESCE(rl1.price_minor, o.current_price_minor) > 0 
-          AND COALESCE(rl2.price_minor, o.current_price_minor) > 0
-          AND (abs(COALESCE(rl1.price_minor, o.current_price_minor) - COALESCE(rl2.price_minor, o.current_price_minor))::float 
-               / GREATEST(COALESCE(rl1.price_minor, o.current_price_minor), COALESCE(rl2.price_minor, o.current_price_minor))) <= 0.03
-      )
+-- Кандидаты X: другие объявления объекта, привязанные <= T, с сырьём <= T.
+x_state AS (
+    SELECT ls.object_id, ls.source_id AS l_src, ls.external_id AS l_ext,
+           rx.price_minor AS x_price, rx.area_sqm AS x_area,
+           rx.property_type AS x_ptype, rx.geom AS x_geom,
+           rx.attributes->>'geo_confidence' AS x_gc,
+           rx.source_url AS x_url, rx.attributes->>'source_platform_url' AS x_spu,
+           (ol2.source_id = ls.source_id) AS same_source
+    FROM l_state ls
+    JOIN object_listings ol2
+      ON ol2.object_id = ls.object_id
+     AND NOT (ol2.source_id = ls.source_id AND ol2.external_id = ls.external_id)
+     AND ol2.first_matched_at <= ls.t
+    JOIN LATERAL (
+        SELECT * FROM raw_listings
+        WHERE source_id = ol2.source_id AND external_id = ol2.external_id
+          AND fetched_at <= ls.t
+        ORDER BY fetched_at DESC LIMIT 1
+    ) rx ON true
+),
+evaluated AS (
+    SELECT ls.object_id, ls.source_id, ls.external_id,
+           -- Order 1: URL/площадка совпадают с кем-либо из объявлений объекта на момент T.
+           bool_or(
+             (ls.source_url IS NOT NULL AND ls.source_url = x.x_url) OR
+             (ls.spu IS NOT NULL AND ls.spu = x.x_url) OR
+             (x.x_spu IS NOT NULL AND x.x_spu = ls.source_url)
+           ) AS order1,
+           -- Кандидат X мог бы пройти matchOrder2: ни одно условие не опровержимо.
+           bool_or(
+             (NOT x.same_source
+              OR (x.l_src = 'realingo'
+                  AND ls.spu IS NOT NULL AND ls.spu <> ''
+                  AND x.x_spu IS NOT NULL
+                  AND regexp_replace(split_part(replace(replace(x.x_spu, 'http://', ''), 'https://', ''), '/', 1), '^www\.', '')
+                   <> regexp_replace(split_part(replace(replace(ls.spu, 'http://', ''), 'https://', ''), '/', 1), '^www\.', '')))
+             AND x.x_geom IS NOT NULL AND ls.geom IS NOT NULL
+             AND ST_DWithin(ls.geom, x.x_geom, 50)
+             AND x.x_area IS NOT NULL
+             AND (x.x_gc IS NULL OR x.x_gc IN ('building', 'street'))
+             AND (ls.gc IS NULL OR ls.gc IN ('building', 'street', 'exact', 'address'))
+             AND (ls.property_type IS NULL OR x.x_ptype IS NULL OR ls.property_type = x.x_ptype)
+             AND ls.area_sqm IS NOT NULL
+             AND (x.x_area IS NULL OR abs(ls.area_sqm - x.x_area) <= 2.0)
+             AND ls.price_minor IS NOT NULL AND ls.price_minor > 0
+             AND (x.x_price IS NULL OR x.x_price <= 0
+                  OR abs(ls.price_minor - x.x_price)::float
+                     / GREATEST(ls.price_minor, x.x_price) <= 0.03)
+           ) AS candidate_possible
+    FROM l_state ls
+    JOIN x_state x
+      ON x.object_id = ls.object_id AND x.l_src = ls.source_id AND x.l_ext = ls.external_id
+    GROUP BY ls.object_id, ls.source_id, ls.external_id
 )
-SELECT 
-    (SELECT count(*) FROM multi_source_objects),
-    (SELECT count(*) FROM violations)`).Scan(&totalMerged, &bad)
+SELECT
+    (SELECT count(*) FROM merge_links),
+    (SELECT count(*) FROM evaluated),
+    (SELECT count(*) FROM evaluated WHERE NOT order1 AND NOT candidate_possible)`).Scan(&totalLinks, &evaluated, &bad)
 	if err != nil {
 		return err
 	}
 	if bad > 0 {
-		rep.add("merge_rule", FAIL, fmt.Sprintf("слияния, нарушающие правило R2.5: %d (всего слитых: %d)", bad, totalMerged))
+		rep.add("merge_rule", FAIL, fmt.Sprintf("слияния, нарушающие правило R2.5: %d (проверено ссылок слияния: %d из %d)", bad, evaluated, totalLinks))
 		return nil
 	}
-	rep.add("merge_rule", OK, fmt.Sprintf("0 нарушений правила R2.5 (слитых объектов: %d)", totalMerged))
+	detail := fmt.Sprintf("0 нарушений правила R2.5 (ссылок слияния: %d, проверено: %d)", totalLinks, evaluated)
+	if unevaluated := totalLinks - evaluated; unevaluated > 0 {
+		detail += fmt.Sprintf(", не оценено (нет состояния на момент T): %d", unevaluated)
+	}
+	rep.add("merge_rule", OK, detail)
 	return nil
 }
 
