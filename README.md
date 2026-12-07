@@ -22,7 +22,7 @@ PropertyBoss watches public real-estate listings, estimates how far a price sits
 
 ## Requirements
 
-- Go 1.25 or newer
+- Go 1.26 or newer
 - PostgreSQL 16 with PostGIS
 - Node.js 20 or newer, and npm, to build the dashboard
 - Network access to the listing sites and to the ECB rate feed when those jobs run

@@ -108,8 +108,10 @@ func TestHashDescription(t *testing.T) {
 	if HashDescription("a") == HashDescription("b") {
 		t.Fatal("разные тексты дали одинаковый хеш")
 	}
-	if HashDescription("a") != HashDescription("a") {
-		t.Fatal("хеш нестабилен")
+	// SA4000-фикс: самопроверка «a != a» ничего не тестировала —
+	// сверяем со стандартным sha256('a') (константа, не вызов функции).
+	if got := HashDescription("a"); got != "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" {
+		t.Fatalf("HashDescription(a) = %q — не совпадает со стандартным sha256", got)
 	}
 }
 

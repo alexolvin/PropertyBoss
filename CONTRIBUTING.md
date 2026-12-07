@@ -4,7 +4,7 @@
 
 ## Build
 
-Follow the quick start in [README.md](README.md). You need Go 1.25 or newer,
+Follow the quick start in [README.md](README.md). You need Go 1.26 or newer,
 PostgreSQL 16 with PostGIS, and Node.js 20 or newer when you build the
 dashboard.
 

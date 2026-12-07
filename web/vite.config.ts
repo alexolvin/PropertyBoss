@@ -35,6 +35,13 @@ function buildInfoPlugin(): Plugin {
   }
 }
 
+// Предупреждение сборки «чанк > 500 kB» для map-чанка — ожидаемо и не
+// подлежит «чинению» поднятием chunkSizeWarningLimit: чанк — это
+// maplibre-gl (сторонний монолит ~1 МБ), уже вынесенный за динамические
+// импорты (MapPage, MiniMap грузятся лениво, чанк качается только на
+// экране карты). Дробить его дальше не из чего (один модуль); CSP-сборка
+// maplibre сэкономила бы ~8% основного чанка ценой доставки worker-файла.
+
 // Dev-сервер проксирует /api на backend (pb serve), CORS не нужен.
 export default defineConfig({
   plugins: [react(), tailwindcss(), buildInfoPlugin()],
