@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-07
 
 // Чек web — девятый именованный инвариант (TZ UI v5 U04).
 //
@@ -23,20 +23,23 @@ import (
 )
 
 // buildInfo — метаданные сборки, которые пишет сборщик в dist
-// (TZ UI v5 U02): тот же хэш, что встроен в бандл через vite define,
-// один build — одно значение.
+// (TZ UI v5 U02): commit — тот же, что встроен в бандл через vite
+// define; tree — хэш дерева HEAD (git rev-parse HEAD^{tree}); один
+// build — одно значение.
 type buildInfo struct {
 	Commit  string `json:"commit"`
+	Tree    string `json:"tree"`
 	BuiltAt string `json:"built_at"`
 }
 
-// evalWeb — чистая оценка инварианта раздачи (без БД и git — хэш HEAD
-// передаётся вызывающим, тесты детерминированны). FAIL, если:
+// evalWeb — чистая оценка инварианта раздачи (без БД и git — дерево
+// HEAD передаётся вызывающим, тесты детерминированны). FAIL, если:
 //  1. каталог dist отсутствует (или бандла .js в нём нет);
 //  2. метаданные сборки отсутствуют/не читаются;
-//  3. хэш сборки ≠ HEAD;
+//  3. дерево сборки ≠ дерево HEAD (C44: сверка деревьев, а не коммитов
+//     — squash-merge с тем же деревом не нарушение);
 //  4. dist старше любого файла в src сильнее допуска (grace).
-func evalWeb(distDir, srcDir, headHash string, grace time.Duration) Check {
+func evalWeb(distDir, srcDir, headTree string, grace time.Duration) Check {
 	fail := func(detail string) Check {
 		return Check{Name: "web", Status: FAIL, Detail: detail}
 	}
@@ -86,8 +89,11 @@ func evalWeb(distDir, srcDir, headHash string, grace time.Duration) Check {
 	if strings.HasSuffix(bi.Commit, "-dirty") {
 		return fail(fmt.Sprintf("раздача собрана из некоммиченного дерева (build %s)", bi.Commit))
 	}
-	if bi.Commit != headHash {
-		return fail(fmt.Sprintf("%s built from commit %s, HEAD is %s", distDir, bi.Commit, headHash))
+	if bi.Tree == "" {
+		return fail(distDir + ": .build-info.json: no tree hash (stale build — make ui)")
+	}
+	if bi.Tree != headTree {
+		return fail(fmt.Sprintf("%s built from tree %s, HEAD tree is %s", distDir, bi.Tree, headTree))
 	}
 
 	sfi, err := os.Stat(srcDir)
@@ -119,12 +125,14 @@ func evalWeb(distDir, srcDir, headHash string, grace time.Duration) Check {
 	}
 
 	return Check{Name: "web", Status: OK,
-		Detail: fmt.Sprintf("build %s = HEAD, dist не старше исходников (grace %s)", headHash, grace)}
+		Detail: fmt.Sprintf("tree %s = HEAD tree, dist не старше исходников (grace %s)", headTree, grace)}
 }
 
-// gitShortHead — короткий хэш HEAD в каталоге dir (корень репозитория).
-func gitShortHead(dir string) (string, error) {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "--short", "HEAD").Output()
+// gitTreeHash — хэш дерева HEAD (git rev-parse HEAD^{tree}) в каталоге
+// dir (корень репозитория). C44: чек сверяет деревья, а не коммиты —
+// squash-merge и переписывание истории меняют коммит, но не дерево.
+func gitTreeHash(dir string) (string, error) {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD^{tree}").Output()
 	if err != nil {
 		return "", err
 	}
@@ -132,15 +140,15 @@ func gitShortHead(dir string) (string, error) {
 }
 
 // checkWeb — чек web для полного прогона doctor: конфиг → параметры,
-// git → HEAD, evalWeb → чек в отчёте. Раздача не включена — INFO.
+// git → дерево HEAD, evalWeb → чек в отчёте. Раздача не включена — INFO.
 func checkWeb(rep *Report, cfg *config.Config) {
 	if cfg.Dashboard.UI == "" {
 		rep.add("web", INFO, "раздача не включена (dashboard.ui) — чек пропущен")
 		return
 	}
-	head, err := gitShortHead(".")
+	head, err := gitTreeHash(".")
 	if err != nil {
-		rep.add("web", FAIL, "git HEAD не читается: "+err.Error())
+		rep.add("web", FAIL, "не удалось получить дерево HEAD: "+err.Error())
 		return
 	}
 	c := evalWeb(cfg.Dashboard.UI, cfg.Dashboard.WebSrc, head,

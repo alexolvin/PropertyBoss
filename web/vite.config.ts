@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-07
 import { execSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,6 +12,13 @@ import tailwindcss from '@tailwindcss/vite'
 // сборки. Встраивается через define, дублируется в dist/.build-info.json
 // (читает pb doctor: чек web, U04; отдаёт /api/meta для сверки).
 const commit = execSync('git describe --always --dirty', {
+  encoding: 'utf8',
+  stdio: ['ignore', 'pipe', 'inherit'],
+}).trim()
+// C44 (TZ-R1, аудит D-02): хэш дерева HEAD — по нему чек web doctor'а
+// сверяет раздачу: squash-merge меняет коммит, но не дерево (содержимое
+// то же). Пишется в .build-info.json и /api/meta (ui_build.tree).
+const tree = execSync('git rev-parse HEAD^{tree}', {
   encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'inherit'],
 }).trim()
@@ -29,7 +36,7 @@ function buildInfoPlugin(): Plugin {
       mkdirSync(outDir, { recursive: true })
       writeFileSync(
         path.join(outDir, '.build-info.json'),
-        JSON.stringify({ commit, built_at: builtAt }) + '\n',
+        JSON.stringify({ commit, tree, built_at: builtAt }) + '\n',
       )
     },
   }

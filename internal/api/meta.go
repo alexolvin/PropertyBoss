@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-07
 
 package api
 
@@ -83,9 +83,11 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 }
 
 // uiBuild — версия сборки, которой сервер раздаёт static:
-// dist/.build-info.json пишет сборщик (TZ UI v5 U02).
+// dist/.build-info.json пишет сборщик (TZ UI v5 U02). Tree — хэш
+// дерева HEAD, с которым сверяется чек web doctor'а (C44).
 type uiBuild struct {
 	Commit  string `json:"commit"`
+	Tree    string `json:"tree"`
 	BuiltAt string `json:"built_at"`
 }
 
