@@ -35,5 +35,13 @@
     "playwright": "^1.63.0",
     "typescript": "~7.0.2",
     "vite": "^6.2.0"
+  },
+  "overrides": {
+    "i18next": {
+      "typescript": "$typescript"
+    },
+    "react-i18next": {
+      "typescript": "$typescript"
+    }
   }
 }
