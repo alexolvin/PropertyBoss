@@ -79,8 +79,9 @@ const SORT_OPTIONS = [
 ] as const
 
 // Значения — как listFilters/listOrderings internal/api/objects.go.
+// PB-2: additive — cottage (полнота Valuo, фильтр-only значение).
 const DEAL_TYPES = ['sale', 'rent', 'auction']
-const PROPERTY_TYPES = ['flat', 'house']
+const PROPERTY_TYPES = ['flat', 'house', 'cottage']
 const SELLER_TYPES = ['private', 'agency', 'developer', 'auction_organizer']
 const DEV_CLASSES = ['far_below', 'below', 'near', 'above', 'far_above', 'none']
 const PHOTO_VALUES = ['true', 'false']

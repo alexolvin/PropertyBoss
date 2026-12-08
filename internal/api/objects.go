@@ -581,32 +581,40 @@ func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 		}
 	}
 	// C52: тип недвижимости — значения нормализации экстракции (flat/house).
+	// PB-2 (additive): cottage — фильтр-only значение полноты Valuo; в данные
+	// пока не попадает, выборка честно пуста (правило 3 задания).
 	if v := r.URL.Query().Get("property_type"); v != "" {
 		switch v {
-		case "flat", "house":
+		case "flat", "house", "cottage":
 			add("objects.property_type = $%d", v)
 		default:
-			return httpError(http.StatusBadRequest, "property_type: flat | house")
+			return httpError(http.StatusBadRequest, "property_type: flat | house | cottage")
 		}
 	}
 	// PB-1: состояние и форма собственности — извлечение из objects.attributes
 	// (JSONB). Whitelist — allowed_values attribute_registry: condition
 	// (0024), ownership_type (0024 UPDATE + более ранний seed). Значения
-	// вне реестра в данные попадают (LLM-путь), но фильтру недоступны.
+	// вне реестра в данные попадают (LLM-путь).
+	// PB-2 (additive, filter-only): newBuild/luxusni и statni_obecni/jiny
+	// расширяют полноту фильтров до Valuo; реестр и извлечение не меняются.
+	// newBuild и municipal присутствуют в данных; statni_obecni — значение
+	// Valuo, разворачивается в statni|municipal; luxusni/jiny — пустая выборка.
 	if v := r.URL.Query().Get("condition"); v != "" {
 		switch v {
-		case "very_good", "good", "average", "poor", "renovated":
+		case "very_good", "good", "average", "poor", "renovated", "newBuild", "luxusni":
 			add("objects.attributes->>'condition' = $%d", v)
 		default:
-			return httpError(http.StatusBadRequest, "condition: very_good | good | average | poor | renovated")
+			return httpError(http.StatusBadRequest, "condition: very_good | good | average | poor | renovated | newBuild | luxusni")
 		}
 	}
 	if v := r.URL.Query().Get("ownership_type"); v != "" {
 		switch v {
-		case "osobni", "druzstevni":
+		case "osobni", "druzstevni", "jiny":
 			add("objects.attributes->>'ownership_type' = $%d", v)
+		case "statni_obecni":
+			add("objects.attributes->>'ownership_type' IN ($%d, $%d)", "statni", "municipal")
 		default:
-			return httpError(http.StatusBadRequest, "ownership_type: osobni | druzstevni")
+			return httpError(http.StatusBadRequest, "ownership_type: osobni | druzstevni | statni_obecni | jiny")
 		}
 	}
 	if v := r.URL.Query().Get("dev_class"); v != "" {

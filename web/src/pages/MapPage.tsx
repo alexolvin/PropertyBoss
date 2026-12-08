@@ -37,9 +37,13 @@ type SheetPos = 'collapsed' | 'mid' | 'expanded'
 
 // --- PB-1: справочники фильтров map-view (те же значения, что в
 // internal/api listParams и attribute_registry).
-const PROPERTY_TYPES = ['flat', 'house'] as const
-const CONDITIONS = ['very_good', 'good', 'average', 'poor', 'renovated'] as const
-const OWNERSHIPS = ['osobni', 'druzstevni'] as const
+// --- PB-2: additive-дополнение до полноты Valuo (filter-only значения,
+// в данные/реестр не входят): cottage; newBuild и luxusni в condition;
+// statni_obecni и jiny в ownership_type. Существующие опции и их порядок
+// не тронуты — новые добавлены в конец списков.
+const PROPERTY_TYPES = ['flat', 'house', 'cottage'] as const
+const CONDITIONS = ['very_good', 'good', 'average', 'poor', 'renovated', 'newBuild', 'luxusni'] as const
+const OWNERSHIPS = ['osobni', 'druzstevni', 'statni_obecni', 'jiny'] as const
 const ROOM_OPTIONS = [1, 2, 3, 4, 5, 6] as const
 const LAYER_IDS = ['base', 'cadastral', 'heat'] as const
 const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_asc', 'ppsm_desc'] as const
