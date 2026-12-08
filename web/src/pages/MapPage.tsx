@@ -777,17 +777,24 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
       onClick: () => void,
       extra?: string,
       aria?: string,
+      extraClass?: string,
+      markerOpacity?: number,
     ) => {
       const el = document.createElement('button')
       el.type = 'button'
-      el.className = `map-pin map-pin-${cls}`
+      el.className = `map-pin map-pin-${cls}${extraClass ? ` ${extraClass}` : ''}`
       el.textContent = extra ?? DEV_SIGN[cls]
       el.setAttribute('aria-label', aria ?? cls)
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
         onClick()
       })
-      const mk = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map)
+      // PB-7 (пункт 2): opacity маркера — только через API Marker:
+      // MapLibre пишет opacity инлайн-стилем на элемент (перебивает CSS-
+      // класс), поэтому приглушение через setOpacity/option, не через CSS.
+      const opts: maplibregl.MarkerOptions = { element: el }
+      if (markerOpacity != null) opts.opacity = markerOpacity
+      const mk = new maplibregl.Marker(opts).setLngLat([lng, lat]).addTo(map)
       markersRef.current.push(mk)
     }
 
@@ -817,6 +824,9 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
     } else {
       for (const c of data.cells) {
         const cls = (c.mixed ? 'none' : c.dev_class) ?? 'none'
+        // PB-7 (пункт 2): номерные маркеры количества поверх choropleth —
+        // вторичный слой: приглушены (opacity 0.7 через Marker API + меньший
+        // шрифт map-pin-count), кликабельность цела.
         addPin(
           c.lng,
           c.lat,
@@ -824,6 +834,8 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           () => setSheet('expanded'),
           String(c.count),
           `${t(`map.class_${cls}`)}, ${c.count} ${t('objects.count_word', { count: c.count })}`,
+          'map-pin-count',
+          0.7,
         )
       }
     }
@@ -1169,11 +1181,16 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
       <div className="pointer-events-none absolute inset-0 z-[4] flex flex-col pb-[calc(56px+env(safe-area-inset-bottom))]">
         <div className="flex flex-col gap-2 px-3 pt-2">
           {/* PB-5 (пункт 3) + PB-6 (пункт 3): единый видимый поиск-бар —
-              chrome rounded-поле Valuo, теперь INLINE в панели шапки
+              chrome rounded-поле Valuo, INLINE в панели шапки
               (.map-search внутри .map-header-panel; раньше — отдельный
-              full-width топ-бар). .map-search остаётся в DOM и интерактивен
-              для PB1-регрессии; панель pointer-events-none, её кликабельные
-              дети — auto (пины под фоном панели остаются кликабельными). */}
+              full-width топ-бар). PB-7 (пункт 1): поиск — отдельная строка
+              по ЦЕНТРУ панели (обёртка basis-full + justify-center, кап
+              max-w-xl на"label): X-центр поиска = X-центр панели на любой
+              ширине (как у Valuo); на ≤390 поле и раньше занимало
+              отдельную строку во всю ширину.
+              .map-search остаётся в DOM и интерактивен для PB1-регрессии;
+              панель pointer-events-none, её кликабельные дети — auto (пины
+              под фоном панели остаются кликабельными). */}
           <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-3 py-2">
             {/* PB-4 (пункт 1) + PB-6 (пункт 3): вордмарк, сегмент-пилюди
                 существующего фильтра deal_type, heart, Filtrovat — внутри
@@ -1233,7 +1250,14 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               <Filter className="size-4" />
               <span className="hidden sm:inline">Filtrovat</span>
             </button>
-            <label className="map-search pointer-events-auto relative flex min-w-[10rem] flex-1 items-center gap-2 rounded-lg border border-input bg-card px-3">
+            {/* PB-7 (пункт 1): строка-обёртка с basis-full (без капа) всегда
+                начинает новую flex-строку панели, justify-center центрирует
+                её; кап max-w-xl — на внутреннем label. Кап НА САМОМ
+                flex-элементе с basis-full 100% уменьшал бы гипотетический
+                размер и на широких вьюпортах поиск оставался бы в первой
+                строке (найдено приёмкой на 1440). */}
+            <div className="flex w-full basis-full justify-center">
+              <label className="map-search pointer-events-auto relative flex w-full max-w-xl items-center gap-2 rounded-lg border border-input bg-card px-3">
           <span className="sr-only">{t('map.search')}</span>
           <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
@@ -1322,7 +1346,8 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               ))}
             </ul>
           )}
-            </label>
+              </label>
+            </div>
           </div>
           {/* Ошибка зон — в плавающей колонке: на 320×568 не перекрывает
               фиксированный tabbar, кнопка «Повторить» достижима */}

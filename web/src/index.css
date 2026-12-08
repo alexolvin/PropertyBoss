@@ -347,6 +347,15 @@
   .map-pin-above {
     color: var(--dev-pos);
   }
+  /* --- PB-7 (пункт 2): номерные маркеры количества (cells) поверх
+     choropleth — вторичный слой: меньший шрифт здесь, а opacity (0.7) —
+     через API Marker (MapLibre пишет opacity инлайн-стилем на элемент
+     маркера и перебивает CSS-класс). Canvas читался чище (ближе к Valuo,
+     где маркеров нет вовсе). Бокс 44×44 и кликабельность не тронуты
+     (U41.2: список исключений target-size пуст — тап-таргет сохраняется). */
+  .map-pin-count {
+    font-size: 0.6875rem;
+  }
   .map-leg-item {
     display: inline-flex;
     align-items: center;
