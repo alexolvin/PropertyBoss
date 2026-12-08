@@ -1,0 +1,13 @@
+# NOTICE
+
+PropertyBoss — сторонние активы с собственной лицензией
+(DESIGN.md §5.4: upstream-лицензия хранится здесь).
+
+## Montserrat (variable, woff2)
+
+- Источник: Google Fonts — https://fonts.google.com/specimen/Montserrat
+  (variable weights 100–900; подмножества cyrillic, latin-ext, latin)
+- Расположение: `web/public/fonts/montserrat-*.woff2`
+- Copyright 2011 The Montserrat Project Authors
+  (https://github.com/JulietaUla/Montserrat)
+- Лицензия: SIL Open Font License 1.1 — https://scripts.sil.org/OFL

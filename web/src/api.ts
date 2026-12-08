@@ -453,6 +453,11 @@ export interface PpsmStats {
   median_minor: number | null
   min_minor: number | null
   max_minor: number | null
+  // PB-5 (пункт 2): квантили 2–98% цены за м² — «реалистичный» диапазон
+  // legend-pill (сырые min/max — выбросы). Опционально: старые мок-фикстуры
+  // и серверы до PB-5 остаётся валидным (pill падает на min/max).
+  ppsm_p02_minor?: number | null
+  ppsm_p98_minor?: number | null
   currency: string | null
 }
 

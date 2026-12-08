@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 
 package api
 
@@ -253,17 +253,23 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 	// валюта — мода по множеству (при равенстве частот — любая из них).
 	// Объекты без цены или площади в метрику не входят; при пустом
 	// множестве агрегаты — NULL (n = 0).
+	// PB-5 (пункт 2): квантили p02/p98 — «реалистичный» диапазон для
+	// legend-pill: сырые min/max — выбросы единичных объектов (1 Kč/м² и
+	// миллионы), шкала на них нечитаема; KPI по-прежнему показывает сырые
+	// min–max (полнота данных не теряется).
 	var stN int64
-	var stAvg, stMedian, stMin, stMax *int64
+	var stAvg, stMedian, stMin, stMax, stP02, stP98 *int64
 	var stCurrency *string
 	if err := s.Pool.QueryRow(ctx,
 		"SELECT count(*), round(avg(ppsm))::bigint,"+
 			" round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ppsm))::bigint,"+
 			" round(min(ppsm))::bigint, round(max(ppsm))::bigint,"+
+			" round(percentile_cont(0.02) WITHIN GROUP (ORDER BY ppsm))::bigint,"+
+			" round(percentile_cont(0.98) WITHIN GROUP (ORDER BY ppsm))::bigint,"+
 			" mode() WITHIN GROUP (ORDER BY currency)"+
 			" FROM ( SELECT objects.current_price_minor::numeric / objects.area_sqm AS ppsm, objects.currency"+
 			mapBaseFrom+where+" AND objects.current_price_minor IS NOT NULL AND objects.area_sqm > 0 ) s",
-		args...).Scan(&stN, &stAvg, &stMedian, &stMin, &stMax, &stCurrency); err != nil {
+		args...).Scan(&stN, &stAvg, &stMedian, &stMin, &stMax, &stP02, &stP98, &stCurrency); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -399,12 +405,14 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		"cells":  cells,
 		"areas":  areas,
 		"ppsm_stats": map[string]any{
-			"n":            stN,
-			"avg_minor":    stAvg,
-			"median_minor": stMedian,
-			"min_minor":    stMin,
-			"max_minor":    stMax,
-			"currency":     stCurrency,
+			"n":              stN,
+			"avg_minor":      stAvg,
+			"median_minor":   stMedian,
+			"min_minor":      stMin,
+			"max_minor":      stMax,
+			"ppsm_p02_minor": stP02,
+			"ppsm_p98_minor": stP98,
+			"currency":       stCurrency,
 		},
 	})
 }

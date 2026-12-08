@@ -8,3 +8,4 @@
 *.webp binary
 *.pdf binary
 *.geojson binary
+*.woff2 binary

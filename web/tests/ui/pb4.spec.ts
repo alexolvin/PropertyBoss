@@ -32,12 +32,16 @@ const META = {
 }
 
 // ppsm_stats — те же агрегаты, что питают KPI-полосу и градиентную pill.
+// PB-5 (пункт 2): квантили p02/p98 — «реалистичный» диапазон pill;
+// сырые min–max (950…2 600) остаются в KPI-полосе.
 const PPSM = {
   n: 120,
   avg_minor: 152000,
   median_minor: 140000,
   min_minor: 95000,
   max_minor: 260000,
+  ppsm_p02_minor: 105000,
+  ppsm_p98_minor: 240000,
   currency: 'CZK',
 }
 
@@ -176,16 +180,22 @@ test('PB4-1: шапка — лого/сабтйтл/тогл/heart/Filtrovat/rou
   // топ-баре сохранена на любой ширине.
   const small = (page.viewportSize()?.width ?? 0) < 360
   if (small) {
-    await expect(page.locator('.map-header-search')).toBeHidden()
+    // PB-5 (пункт 3): поле поиска шапки слито в топ-бар — на любой
+    // ширине на экране один поиск-бар (.map-search).
+    await expect(page.locator('.map-header-search')).toHaveCount(0)
     await expect(page.locator('.map-search input')).toBeVisible()
     return
   }
   await expect(panel).toContainText('карта недвижимости')
-  // Rounded-поле поиска с лупой: input + svg-лупа внутри.
-  await expect(page.locator('.map-header-search input')).toBeVisible()
-  await expect(page.locator('.map-header-search > svg')).toHaveCount(1)
-  // Additive: голая строка поиска PB осталась и кликабельна.
-  await expect(page.locator('.map-search input')).toBeVisible()
+  // PB-5 (пункт 3): ОДИН видимый поиск-бар — chrome rounded-поле
+  // (.map-search) с лупой; .map-header-search слито в него и удалено.
+  await expect(page.locator('.map-header-search')).toHaveCount(0)
+  const search = page.locator('.map-search')
+  await expect(search).toBeVisible()
+  await expect(search.locator('> svg')).toHaveCount(1)
+  await expect(search.locator('input')).toBeVisible()
+  const radius = await search.evaluate((el) => parseFloat(getComputedStyle(el).borderRadius))
+  expect(radius).toBeGreaterThan(0)
 })
 
 // --- Пункт 1: тогл Koupě/Pronájem управляет существующим deal_type.
@@ -230,6 +240,28 @@ test('PB4-3: круглые контролы — locate/info/zoom+/zoom−; zoom
   for (const name of names) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
   }
+  // PB-5 (пункт 1): контролы ИСТИННО круглые — равные bbox и радиус
+  // ≥ половины ширины (rounded-full), белая карточка без обводки.
+  for (const name of names) {
+    const geo = await page.getByRole('button', { name, exact: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const cs = getComputedStyle(el)
+      return { w: r.width, h: r.height, radius: parseFloat(cs.borderRadius), border: cs.borderTopWidth }
+    })
+    expect(Math.abs(geo.w - geo.h)).toBeLessThanOrEqual(1)
+    expect(geo.radius).toBeGreaterThanOrEqual(geo.w / 2 - 1)
+    expect(geo.border).toBe('0px')
+  }
+  // PB-5 (пункт 1): на ≥sm прямоугольный ряд приглушён в текстовые
+  // ссылки (прозрачные фон/обводка) — круглый край визуальный основной.
+  const rectStyle = await page
+    .getByRole('button', { name: 'Фильтры', exact: true })
+    .evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return { bg: cs.backgroundColor, border: cs.borderTopColor }
+    })
+  expect(rectStyle.bg).toBe('rgba(0, 0, 0, 0)')
+  expect(rectStyle.border).toBe('rgba(0, 0, 0, 0)')
   await page.getByRole('button', { name: 'Увеличить масштаб', exact: true }).click()
   await expect(page).toHaveURL(/zoom=12/, { timeout: 10_000 })
   const info = page.getByRole('button', { name: 'О карте', exact: true })
@@ -247,9 +279,15 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
   await expect(page.locator('.map-grad')).toBeVisible()
-  await expect(page.getByLabel('Диапазон цены за м²')).toBeVisible()
+  const pill = page.getByLabel('Диапазон цены за м²')
+  await expect(pill).toBeVisible()
   await expect(page.getByLabel('Показатели области')).toBeVisible()
   await expect(page.locator('.map-legend')).toBeVisible()
+  // PB-5 (пункт 2): pill показывает реалистичный диапазон квантилей
+  // p02–p98 (мок: 1 050 … 2 400 Kč/м²), а не сырые min–max (950…2 600).
+  await expect(pill).toContainText(/1\s050/)
+  await expect(pill).toContainText(/2\s400/)
+  await expect(pill).not.toContainText(/9\s50/)
 })
 
 test('PB4-4b: без ppsm_stats градиентная pill скрыта, легенда отклонений на месте', async ({ page }) => {

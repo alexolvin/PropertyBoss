@@ -57,8 +57,10 @@ const LAYER_IDS = ['base', 'cadastral', 'heat'] as const
 const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_asc', 'ppsm_desc'] as const
 
 // PB-4 (пункт 2): круглая icon-кнопка правого края (44px — зона касания).
+// PB-5 (пункт 1): ИСТИННО круглые белые кнопки Valuo — без обводки,
+// с мягкой тенью (border у Valuo нет; круг читается формой и тенью).
 const ROUND_CTRL =
-  'flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground'
+  'flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md'
 
 // Кадастр ČÚZK (RUIAN, слои участков): публичный ArcGIS REST с CORS.
 const CUZK_PARCEL_URL = 'https://ags.cuzk.cz/arcgis/rest/services/RUIAN/MapServer/5/query'
@@ -1067,19 +1069,25 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
     }
   })()
 
-  // PB-4 (пункт 3): градиентная pill — min/max цены за м² по всему
+  // PB-4 (пункт 3): градиентная pill — диапазон цены за м² по всему
   // отфильтрованному множеству (те же ppsm_stats, что у KPI). При n = 0
   // или отсутствии агрегатов pill скрыта (как KPI).
+  // PB-5 (пункт 2): «реалистичный» диапазон — квантили p02–p98 сервера
+  // (сырые min/max — выбросы единичных объектов: 1 Kč/м² и миллионы);
+  // fallback на min/max, если квантилей в ответе нет (старый сервер/мок).
+  // Единица (м²) показывается один раз, у максимума — как у Valuo.
   const grad = (() => {
     const st = data?.ppsm_stats
-    if (!st || st.n <= 0 || st.currency == null || st.min_minor == null || st.max_minor == null) {
-      return null
-    }
+    if (!st || st.n <= 0 || st.currency == null) return null
+    const lo = st.ppsm_p02_minor ?? st.min_minor
+    const hi = st.ppsm_p98_minor ?? st.max_minor
+    if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)
-    const fmt = (v: number): string =>
-      formatPricePerSqm(v, cur, exp, locale, 1, t('search.sqm'))
-    return { min: fmt(st.min_minor), max: fmt(st.max_minor) }
+    return {
+      min: formatMoney(lo, cur, exp, locale),
+      max: `${formatMoney(hi, cur, exp, locale)}/${t('search.sqm')}`,
+    }
   })()
 
   const filterCurrency = state.country ? meta.market_currencies[state.country] : undefined
@@ -1093,10 +1101,15 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   return (
     <div className="map-page relative flex h-[calc(100dvh_-_46px_-_env(safe-area-inset-bottom))] flex-col">
       <div className="z-[4] bg-background px-3 py-2">
-        <label className="map-search relative flex items-center gap-2">
+        {/* PB-5 (пункт 3): единый видимый поиск-бар — chrome rounded-поле
+            Valuo (рамка + лупа). Слияние: поле поиска шапки (.map-header-
+            search) удалено, его роль (лупа, rounded, «×») переехало сюда;
+            .map-search остаётся в DOM и интерактивен для PB1-регрессии. */}
+        <label className="map-search relative flex items-center gap-2 rounded-lg border border-input bg-card px-3">
           <span className="sr-only">{t('map.search')}</span>
+          <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
-            className="flex-1 rounded-lg px-3 py-0"
+            className="min-w-0 flex-1 border-0 bg-transparent px-0 py-0"
             value={q}
             onChange={(e) => {
               const v = e.target.value
@@ -1214,8 +1227,8 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         </div>
         {/* PB-4 (пункт 1): Valuo-chrome — плавающая скруглённая панель:
             вордмарк + сабтйтл, сегмент-тогл существующего фильтра deal_type,
-            heart, Filtrovat, скруглённое поле поиска с лупой и «×».
-            Additive: голая строка поиска и контролы ниже остаются как есть.
+            heart, Filtrovat. PB-5 (пункт 3): поле поиска шапки слито в
+            топ-бар (.map-search) — на экране один поиск-бар.
             Панель живёт ВНУТРИ map-контейнера поверх canvas (Valuo —
             плавающая панель), а не в потоке страницы: в потоке она отнимала
             ~100px вертикального бюджета и на 320×568 сдвигала шторку под
@@ -1227,10 +1240,10 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
             <span className="text-[15px] font-semibold lowercase tracking-tight text-foreground">
               propertyboss
             </span>
-            {/* 320×568: сабтйтл и поле поиска шапки скрыты — панель остаётся
-                компактной (вордмарк + тогл + heart + Filtrovat), чтобы не
-                накрывать центр карты: пины должны оставаться видимыми и
-                кликабельными (голый поиск PB в топ-баре сохранён). */}
+            {/* 320×568: сабтйтл скрыт — панель остаётся компактной
+                (вордмарк + тогл + heart + Filtrovat), чтобы не накрывать
+                центр карты: пины должны оставаться видимыми и кликабельными
+                (поиск — в топ-баре, PB-5 пункт 3). */}
             <span className="text-[11px] text-muted-foreground max-[360px]:hidden">
               {t('map.header_subtitle')}
             </span>
@@ -1268,44 +1281,18 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           <span className="map-heart text-muted-foreground" aria-hidden="true">
             <Heart className="size-4" />
           </span>
+          {/* PB-5 (пункт 3): текстовая кнопка как у Valuo («Filtrovat»);
+              на <sm остаётся компактной icon-only (min-w-touch ≥44),
+              подпись включается с sm. Открытые фильтры — те же. */}
           <button
             type="button"
             aria-label="Filtrovat"
-            className="flex h-11 w-11 cursor-pointer items-center justify-center text-foreground"
+            className="flex h-11 min-w-touch cursor-pointer items-center justify-center gap-2 px-3 text-sm text-foreground"
             onClick={openFilters}
           >
             <Filter className="size-4" />
+            <span className="hidden sm:inline">Filtrovat</span>
           </button>
-          <label className="map-header-search relative flex min-w-[9rem] flex-1 items-center gap-2 rounded-lg border border-input bg-card px-3 max-[360px]:hidden">
-            <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="sr-only">{t('map.search')}</span>
-            <input
-              className="min-w-0 flex-1 border-0 bg-transparent p-0"
-              value={q}
-              onChange={(e) => {
-                const v = e.target.value
-                setQ(v)
-                qRef.current = v
-                setAcOpen(v.trim().length >= 2)
-                setSuggest(null)
-                setAcIndex(-1)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void searchAddr()
-              }}
-              placeholder={t('map.search_ph')}
-            />
-            {q && (
-              <button
-                type="button"
-                className="cursor-pointer text-foreground"
-                onClick={clearSearch}
-                aria-label={t('common.clear')}
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            )}
-          </label>
         </div>
         {/* PB-4 (пункт 3): на мобиле KPI уходит под градиентную pill
             (max-sm:top-12), на десктопе ограничивается слева от неё. */}
@@ -1330,14 +1317,17 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           </div>
         )}
         {/* PB-4 (пункт 3): градиентная legend-pill справа-сверху — шкала
-            green→yellow→orange→red + min/max цены за м². KPI-полоса и
-            легенда отклонений сохранены (соседствуют). */}
+            green→yellow→orange→red + диапазон цены за м². KPI-полоса и
+            легенда отклонений сохранены (соседствуют).
+            PB-5 (пункт 2): pill крупнее (px-4/py-2, text-sm, жирный текст)
+            и на «реалистичном» диапазоне квантилей p02–p98 (grad выше):
+            сырые min/max — выбросы, шкала на них нечитаема. */}
         {grad && (
           <div
-            className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground tabular-nums"
+            className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums"
             aria-label={t('map.ppsm_range')}
           >
-            <span className="map-grad h-2 w-16 shrink-0 rounded-full" aria-hidden="true" />
+            <span className="map-grad h-3 w-24 shrink-0 rounded-full" aria-hidden="true" />
             <span>{grad.min}</span>
             <span aria-hidden="true">…</span>
             <span>{grad.max}</span>
@@ -1346,7 +1336,10 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         {/* PB-4 (пункт 2): круглые icon-контролы правого края
             (locate / info / zoom+ / zoom−). Прямоугольные контролы под
             картой сохранены; движок карты и map-данные не тронуты —
-            контролы вызывают публичные API существующего экземпляра. */}
+            контролы вызывают публичные API существующего экземпляра.
+            PB-5 (пункт 1): эта колонка — визуальный основной ряд правого
+            края (белые круги Valuo); прямоугольный ряд под картой на ≥sm
+            приглушён в текстовые ссылки (в DOM ради тестов PB1). */}
         {/* 320×568: на карте не остаётся места для колонки из 4 кнопок под
             шапкой/KPI/pill (высота ~200px при карте ~320px) — на этой ширине
             колонка скрыта, zoom проверяется тестами на 390/430; в PB-4 до
@@ -1405,10 +1398,15 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           </span>
         ))}
       </div>
+      {/* PB-5 (пункт 1): с 360px (там же, где появляется колонка круглых
+          контролов) ряд приглушён — прозрачные фон/обводка, muted-текст;
+          круглые контролы правого края визуальный основной. Кнопки
+          остаются в DOM и кликабельны (PB1-тесты: Фильтры/Слои); на <360
+          колонка скрыта, поэтому ряд остаётся основным. */}
       <div className="relative flex flex-wrap gap-2 px-3 pt-2 pb-1">
         <button
           type="button"
-          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
           onClick={myLocation}
         >
           {t('map.my_location')}
@@ -1416,7 +1414,7 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         {moved && (
           <button
             type="button"
-            className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+            className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
             onClick={() => mapRef.current && void load(mapRef.current)}
           >
             {t('map.search_here')}
@@ -1424,14 +1422,14 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         )}
         <button
           type="button"
-          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
           onClick={openFilters}
         >
           {t('objects.filter_title')}
         </button>
         <button
           type="button"
-          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
           aria-expanded={layersOpen}
           aria-haspopup="true"
           onClick={() => setLayersOpen((v) => !v)}
