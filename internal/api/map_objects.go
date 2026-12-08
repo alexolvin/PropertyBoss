@@ -24,6 +24,12 @@ type mapPoint struct {
 	Lng          float64 `json:"lng"`
 	DevClass     string  `json:"dev_class"`
 	HasValuation bool    `json:"has_valuation"`
+	// PB-1 (пункты 6/7): цена, площадь и цена за м² — для попапа пина,
+	// aria-label и вес слоя тепловой карты. NULL — у объекта нет цены/площади.
+	PriceMinor *int64   `json:"price_minor"`
+	Currency   *string  `json:"currency"`
+	AreaSqM    *float64 `json:"area_sqm"`
+	PpsmMinor  *int64   `json:"ppsm_minor"`
 }
 
 // mapCell — агрегированная ячейка point-объектов (ST_SnapToGrid), режим cells.
@@ -242,6 +248,26 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// PB-1 (пункт 7): KPI области — среднее/медиана/min–max цены за м² по
+	// всему отфильтрованному множеству (не только по отображаемым точкам),
+	// валюта — мода по множеству (при равенстве частот — любая из них).
+	// Объекты без цены или площади в метрику не входят; при пустом
+	// множестве агрегаты — NULL (n = 0).
+	var stN int64
+	var stAvg, stMedian, stMin, stMax *int64
+	var stCurrency *string
+	if err := s.Pool.QueryRow(ctx,
+		"SELECT count(*), round(avg(ppsm))::bigint,"+
+			" round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ppsm))::bigint,"+
+			" round(min(ppsm))::bigint, round(max(ppsm))::bigint,"+
+			" mode() WITHIN GROUP (ORDER BY currency)"+
+			" FROM ( SELECT objects.current_price_minor::numeric / objects.area_sqm AS ppsm, objects.currency"+
+			mapBaseFrom+where+" AND objects.current_price_minor IS NOT NULL AND objects.area_sqm > 0 ) s",
+		args...).Scan(&stN, &stAvg, &stMedian, &stMin, &stMax, &stCurrency); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	points := []mapPoint{}
 	cells := []mapCell{}
 	areas := []mapArea{}
@@ -252,7 +278,9 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 	}
 	if total <= pointsMax {
 		rows, err := s.Pool.Query(ctx,
-			"SELECT objects.id, ST_Y(objects.geom::geometry), ST_X(objects.geom::geometry), v.model_version, v.price_deviation"+
+			"SELECT objects.id, ST_Y(objects.geom::geometry), ST_X(objects.geom::geometry), v.model_version, v.price_deviation,"+
+				" objects.current_price_minor, objects.currency, objects.area_sqm,"+
+				" round(objects.current_price_minor::numeric / NULLIF(objects.area_sqm, 0))::bigint"+
 				mapBaseFrom+where+" AND objects.geo_confidence IN ('building', 'street') ORDER BY objects.id",
 			args...)
 		if err != nil {
@@ -264,7 +292,8 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 			var p mapPoint
 			var mv *string
 			var dev *float64
-			if err := rows.Scan(&p.ID, &p.Lat, &p.Lng, &mv, &dev); err != nil {
+			if err := rows.Scan(&p.ID, &p.Lat, &p.Lng, &mv, &dev,
+				&p.PriceMinor, &p.Currency, &p.AreaSqM, &p.PpsmMinor); err != nil {
 				writeErr(w, err)
 				return
 			}
@@ -369,5 +398,13 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		"points": points,
 		"cells":  cells,
 		"areas":  areas,
+		"ppsm_stats": map[string]any{
+			"n":            stN,
+			"avg_minor":    stAvg,
+			"median_minor": stMedian,
+			"min_minor":    stMin,
+			"max_minor":    stMax,
+			"currency":     stCurrency,
+		},
 	})
 }

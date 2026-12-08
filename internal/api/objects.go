@@ -171,8 +171,11 @@ type objectOut struct {
 // (objectsValuationsLateral): slim-COUNT и stage-1 сортировки по
 // отклонению подключают только его, остальные LATERAL — отображение
 // (список отдаёт ≤ per_page строк, полный набор джойнов им не нужен).
+// PB-1: attributes/attributes_unmapped — в наборе списка: строка sheet
+// и попап карты показывают этаж/состояние/год без отдельного запроса
+// на каждый объект (раньше — только экран объекта через loadObjectExtras).
 const objectsSelect = `objects.id, objects.country, objects.deal_type, objects.zone_id, objects.title, objects.address, objects.area_sqm, objects.rooms, objects.property_type,
-	objects.seller_type, objects.seller_name,
+	objects.seller_type, objects.seller_name, objects.attributes, objects.attributes_unmapped,
 	objects.current_price_minor, objects.currency, objects.status, objects.delisted_reason, objects.first_seen_at, objects.last_seen_at, objects.delisted_at,
 	ph.first_price, ph.last_price, ph.n_points,
 	z.name AS zone_name, z.level AS zone_level, z.source AS zone_source,
@@ -354,6 +357,7 @@ func scanObjectRow(sc rowScanner) (*objectOut, error) {
 	var valFB *bool
 	var hz hazardOut
 	var hzSize *int
+	var attrsJSON, unmappedJSON []byte
 	var (
 		phFirst, phLast, phN     *int64
 		trRuText, trRuModel      *string
@@ -368,6 +372,7 @@ func scanObjectRow(sc rowScanner) (*objectOut, error) {
 	)
 	if err := sc.Scan(&o.ID, &o.Country, &o.DealType, &o.ZoneID, &o.Title, &o.Address,
 		&o.AreaSqM, &o.Rooms, &o.PropertyType, &o.SellerType, &o.SellerName,
+		&attrsJSON, &unmappedJSON,
 		&o.PriceMinor, &o.Currency,
 		&o.Status, &o.DelistedReason, &o.FirstSeenAt, &o.LastSeenAt, &o.DelistedAt,
 		&phFirst, &phLast, &phN,
@@ -391,7 +396,21 @@ func scanObjectRow(sc rowScanner) (*objectOut, error) {
 	attachTranslation(&o, "ru", trRuText, trRuModel, trRuTokens, trRuAt)
 	attachTranslation(&o, "en", trEnText, trEnModel, trEnTokens, trEnAt)
 	attachCover(&o, covOrd, covURL, covCard, covList)
+	attachAttributes(&o, attrsJSON, unmappedJSON)
 	return &o, nil
+}
+
+// attachAttributes — attributes/attributes_unmapped из JSONB-колонок
+// (PB-1: список и попап карты несут атрибуты — строка sheet показывает
+// этаж/состояние/год). Невалидный JSON пропускается: поле остаётся
+// пустым, строка не отбрасывается (данные пришли из экстракции).
+func attachAttributes(o *objectOut, attrs, unmapped []byte) {
+	if len(attrs) > 0 && string(attrs) != "null" {
+		_ = json.Unmarshal(attrs, &o.Attributes)
+	}
+	if len(unmapped) > 0 && string(unmapped) != "null" {
+		_ = json.Unmarshal(unmapped, &o.AttributesUnmapped)
+	}
 }
 
 // applyDisplay заполняет PriceDisplay суммой в displayTo по курсу на дату
@@ -464,6 +483,9 @@ var listParams = map[string]bool{
 	// C52: тип сделки и тип недвижимости — значения из CHECK-ограничения
 	// схемы (objects_deal_type_chk) и нормализации экстракции (flat/house).
 	"deal_type": true, "property_type": true,
+	// PB-1: состояние и форма собственности — JSONB-атрибуты objects.
+	// Whitelist значений — allowed_values attribute_registry (SSOT).
+	"condition": true, "ownership_type": true,
 }
 
 // listFilters — U27 (TZ UI v5) + U28: фильтры цены/площади/комнат/зоны/
@@ -565,6 +587,26 @@ func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 			add("objects.property_type = $%d", v)
 		default:
 			return httpError(http.StatusBadRequest, "property_type: flat | house")
+		}
+	}
+	// PB-1: состояние и форма собственности — извлечение из objects.attributes
+	// (JSONB). Whitelist — allowed_values attribute_registry: condition
+	// (0024), ownership_type (0024 UPDATE + более ранний seed). Значения
+	// вне реестра в данные попадают (LLM-путь), но фильтру недоступны.
+	if v := r.URL.Query().Get("condition"); v != "" {
+		switch v {
+		case "very_good", "good", "average", "poor", "renovated":
+			add("objects.attributes->>'condition' = $%d", v)
+		default:
+			return httpError(http.StatusBadRequest, "condition: very_good | good | average | poor | renovated")
+		}
+	}
+	if v := r.URL.Query().Get("ownership_type"); v != "" {
+		switch v {
+		case "osobni", "druzstevni":
+			add("objects.attributes->>'ownership_type' = $%d", v)
+		default:
+			return httpError(http.StatusBadRequest, "ownership_type: osobni | druzstevni")
 		}
 	}
 	if v := r.URL.Query().Get("dev_class"); v != "" {
@@ -812,7 +854,8 @@ func (s *Server) handleGetObject(w http.ResponseWriter, r *http.Request) {
 // только для экрана объекта (TZ_UI v3 §6.3.2, §6.3.6), чтобы список
 // не нес лишние подзапросы. История — по возрастанию: на экране
 // объекта она читается как хроника, а изменение за период UI считает
-// от первой до последней записи.
+// от первой до последней записи. Атрибуты (PB-1) приходят в objectsSelect
+// и отдельного запроса здесь не требуют.
 func (s *Server) loadObjectExtras(ctx context.Context, o *objectOut, id int64) error {
 	rows, err := s.Pool.Query(ctx,
 		`SELECT price_minor, currency, change_at
@@ -886,18 +929,5 @@ func (s *Server) loadObjectExtras(ctx context.Context, o *objectOut, id int64) e
 		return err
 	}
 	o.Photos = photos
-
-	var attrs, unmapped []byte
-	if err := s.Pool.QueryRow(ctx,
-		`SELECT attributes, attributes_unmapped FROM objects WHERE id = $1`, id).
-		Scan(&attrs, &unmapped); err != nil {
-		return err
-	}
-	if len(attrs) > 0 && string(attrs) != "null" {
-		_ = json.Unmarshal(attrs, &o.Attributes)
-	}
-	if len(unmapped) > 0 && string(unmapped) != "null" {
-		_ = json.Unmarshal(unmapped, &o.AttributesUnmapped)
-	}
 	return nil
 }

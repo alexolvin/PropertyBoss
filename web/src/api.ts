@@ -377,6 +377,9 @@ export interface ObjectsParams {
   seller_type?: string
   dev_class?: string
   has_photo?: boolean
+  // PB-1: состояние и форма собственности (JSONB-атрибуты objects).
+  condition?: string
+  ownership_type?: string
 }
 
 export function listObjects(params: ObjectsParams): Promise<ObjectsPage> {
@@ -400,6 +403,8 @@ export function listObjects(params: ObjectsParams): Promise<ObjectsPage> {
   if (params.seller_type) qs.set('seller_type', params.seller_type)
   if (params.dev_class) qs.set('dev_class', params.dev_class)
   if (params.has_photo !== undefined) qs.set('has_photo', params.has_photo ? 'true' : 'false')
+  if (params.condition) qs.set('condition', params.condition)
+  if (params.ownership_type) qs.set('ownership_type', params.ownership_type)
   return get<ObjectsPage>(`/api/objects?${qs.toString()}`)
 }
 
@@ -411,6 +416,13 @@ export interface MapPoint {
   lng: number
   dev_class: DevClass
   has_valuation: boolean
+  // PB-1 (пункты 6/7): цена, валюта, площадь и цена за м² — для попапа
+  // пина, aria-label и веса слоя тепловой карты. NULL — у объекта нет
+  // цены/площади (API отдаёт null).
+  price_minor?: number | null
+  currency?: string | null
+  area_sqm?: number | null
+  ppsm_minor?: number | null
 }
 
 export interface MapCell {
@@ -428,12 +440,29 @@ export interface MapArea {
   mixed: boolean
 }
 
+/**
+ * PB-1 (пункт 7): KPI области — агрегаты цены за м² по всему
+ * отфильтрованному множеству (не по отображаемым точкам). При n = 0
+ * агрегаты null; валюта — мода по множеству.
+ */
+export interface PpsmStats {
+  n: number
+  avg_minor: number | null
+  median_minor: number | null
+  min_minor: number | null
+  max_minor: number | null
+  currency: string | null
+}
+
 export interface MapResponse {
   mode: 'points' | 'cells'
   total: number
   points: MapPoint[]
   cells: MapCell[]
   areas: MapArea[]
+  // PB-1: присутствует в ответах сервера с KPI области; опционально,
+  // чтобы старые мок-фикстуры тестов оставались валидными.
+  ppsm_stats?: PpsmStats | null
 }
 
 export interface MapQuery {
@@ -442,6 +471,17 @@ export interface MapQuery {
   country?: string
   status?: string
   q?: string
+  // PB-1 (пункт 2): фильтры map-view — те же параметры, что у списка
+  // (internal/api listParams), кроме page/per_page/sort/bbox-специфики.
+  deal_type?: string
+  property_type?: string
+  price_min?: number
+  price_max?: number
+  area_min?: number
+  area_max?: number
+  rooms?: number
+  condition?: string
+  ownership_type?: string
 }
 
 export function getMapObjects(p: MapQuery): Promise<MapResponse> {
@@ -451,7 +491,37 @@ export function getMapObjects(p: MapQuery): Promise<MapResponse> {
   if (p.country) qs.set('country', p.country)
   if (p.status) qs.set('status', p.status)
   if (p.q) qs.set('q', p.q)
+  if (p.deal_type) qs.set('deal_type', p.deal_type)
+  if (p.property_type) qs.set('property_type', p.property_type)
+  if (p.price_min !== undefined) qs.set('price_min', String(p.price_min))
+  if (p.price_max !== undefined) qs.set('price_max', String(p.price_max))
+  if (p.area_min !== undefined) qs.set('area_min', String(p.area_min))
+  if (p.area_max !== undefined) qs.set('area_max', String(p.area_max))
+  if (p.rooms !== undefined) qs.set('rooms', String(p.rooms))
+  if (p.condition) qs.set('condition', p.condition)
+  if (p.ownership_type) qs.set('ownership_type', p.ownership_type)
   return get<MapResponse>(`/api/objects/map?${qs.toString()}`)
+}
+
+/** PB-1 (пункт 1): результат подсказки адреса (GET /api/geocode). */
+export interface GeocodeResult {
+  display_name: string
+  lat: number
+  lng: number
+  type: string
+}
+
+/**
+ * Автодополнение адреса (PB-1, пункт 1): Nominatim через собственный
+ * endpoint сервера. Ошибки (503 — не настроено, 502 — провайдер)
+ * бросают ApiError; вызывающий показывает пустой список подсказок.
+ */
+export function geocodeSearch(q: string, country?: string, limit = 5): Promise<{ results: GeocodeResult[] }> {
+  const qs = new URLSearchParams()
+  qs.set('q', q)
+  if (country) qs.set('country', country)
+  qs.set('limit', String(limit))
+  return get<{ results: GeocodeResult[] }>(`/api/geocode?${qs.toString()}`)
 }
 
 export interface ZoneCard {

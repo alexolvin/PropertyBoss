@@ -30,6 +30,7 @@ import (
 
 	"propertyboss/internal/config"
 	"propertyboss/internal/fx"
+	"propertyboss/internal/geocode"
 	"propertyboss/internal/money"
 )
 
@@ -37,11 +38,21 @@ import (
 type Server struct {
 	Pool *pgxpool.Pool
 	Cfg  *config.Config
+	// Geo — клиент Nominatim для автодополнения адреса (PB-1).
+	// nil, если секция geocode не настроена — /api/geocode отвечает 503.
+	Geo *geocode.Client
 }
 
 // New — конструктор.
 func New(pool *pgxpool.Pool, cfg *config.Config) *Server {
-	return &Server{Pool: pool, Cfg: cfg}
+	s := &Server{Pool: pool, Cfg: cfg}
+	if cfg.Geocode.Provider == "nominatim" {
+		s.Geo = geocode.NewClient(
+			cfg.Geocode.BaseURL, cfg.Geocode.UserAgent,
+			cfg.Geocode.RatePerMin, cfg.Geocode.TimeoutSec,
+		)
+	}
+	return s
 }
 
 // Routes — маршруты API.
@@ -60,6 +71,8 @@ func (s *Server) Routes() http.Handler {
 	// U30: литеральный сегмент «map» приоритетнее wild-card {id} (Go 1.22 mux).
 	mux.HandleFunc("GET /api/objects/map", s.handleMapObjects)
 	mux.HandleFunc("GET /api/objects/{id}", s.handleGetObject)
+	// PB-1: автодополнение адреса для карты (Nominatim).
+	mux.HandleFunc("GET /api/geocode", s.handleGeocode)
 	mux.HandleFunc("GET /api/liquidity", s.handleGetLiquidity)
 	mux.HandleFunc("GET /api/models", s.handleModels)
 	mux.HandleFunc("GET /api/zones", s.handleListZones)

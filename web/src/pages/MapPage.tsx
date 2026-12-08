@@ -7,12 +7,15 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import '../map-worker'
 import {
   ApiError,
+  geocodeSearch,
   getMapObjects,
   getObject,
   getZonesGeoJSON,
   listObjects,
   type DevClass,
+  type GeocodeResult,
   type MapArea,
+  type MapPoint,
   type MapResponse,
   type Meta,
   type ObjectItem,
@@ -32,29 +35,396 @@ const DEV_ORDER: DevClass[] = ['far_below', 'below', 'near', 'above', 'far_above
 
 type SheetPos = 'collapsed' | 'mid' | 'expanded'
 
+// --- PB-1: справочники фильтров map-view (те же значения, что в
+// internal/api listParams и attribute_registry).
+const PROPERTY_TYPES = ['flat', 'house'] as const
+const CONDITIONS = ['very_good', 'good', 'average', 'poor', 'renovated'] as const
+const OWNERSHIPS = ['osobni', 'druzstevni'] as const
+const ROOM_OPTIONS = [1, 2, 3, 4, 5, 6] as const
+const LAYER_IDS = ['base', 'cadastral', 'heat'] as const
+const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_asc', 'ppsm_desc'] as const
+
+// Кадастр ČÚZK (RUIAN, слои участков): публичный ArcGIS REST с CORS.
+const CUZK_PARCEL_URL = 'https://ags.cuzk.cz/arcgis/rest/services/RUIAN/MapServer/5/query'
+
+// Слой «без базовой карты»: когда пользователь выключает base, под
+// подложкой остаётся нейтральный фон (стиль-заглушка), а не пустота.
+const MINIMAL_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'pb-plain-bg', type: 'background', paint: { 'background-color': '#e9edf1' } }],
+}
+
+const EMPTY_FC = { type: 'FeatureCollection', features: [] } as unknown as GeoJSON.FeatureCollection
+
 function bboxOf(m: maplibregl.Map): string {
   const b = m.getBounds()
   return `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`
 }
 
+// --- PB-1 (пункт 4): состояние карты в URL (#/map?lat&lng&zoom&фильтры
+// &layers&sort&sheet). Восстановление — при загрузке и при навигации
+// back/forward; запись — replaceState при pan/sheet, pushState при
+// применении фильтров (кнопка «назад» откатывает фильтры, а не только
+// положение карты).
+interface MapState {
+  lat: string
+  lng: string
+  zoom: string
+  country: string
+  deal_type: string
+  property_type: string
+  price_min: string
+  price_max: string
+  area_min: string
+  area_max: string
+  rooms: string
+  condition: string
+  ownership_type: string
+  sort: string
+  layers: string[]
+  sheet: string
+}
+
+type FilterDraft = Pick<
+  MapState,
+  | 'country'
+  | 'deal_type'
+  | 'property_type'
+  | 'price_min'
+  | 'price_max'
+  | 'area_min'
+  | 'area_max'
+  | 'rooms'
+  | 'condition'
+  | 'ownership_type'
+>
+
+const DEFAULT_STATE: MapState = {
+  lat: '',
+  lng: '',
+  zoom: '',
+  country: 'CZ',
+  deal_type: '',
+  property_type: '',
+  price_min: '',
+  price_max: '',
+  area_min: '',
+  area_max: '',
+  rooms: '',
+  condition: '',
+  ownership_type: '',
+  sort: 'date_desc',
+  layers: ['base'],
+  sheet: '',
+}
+
+const FILTER_KEYS: Array<keyof MapState> = [
+  'country',
+  'deal_type',
+  'property_type',
+  'price_min',
+  'price_max',
+  'area_min',
+  'area_max',
+  'rooms',
+  'condition',
+  'ownership_type',
+  'sort',
+]
+
+const draftOf = (s: MapState): FilterDraft => ({
+  country: s.country,
+  deal_type: s.deal_type,
+  property_type: s.property_type,
+  price_min: s.price_min,
+  price_max: s.price_max,
+  area_min: s.area_min,
+  area_max: s.area_max,
+  rooms: s.rooms,
+  condition: s.condition,
+  ownership_type: s.ownership_type,
+})
+
+const inList = (v: string, list: readonly string[]): boolean => (list as readonly string[]).includes(v)
+
+// Разбор hash с санитизацией (образец C52 sanitizeQuery в ListPage):
+// мусорные значения отбрасываются, дефолты подставляются.
+function parseMapState(meta: Meta): MapState {
+  const s: MapState = { ...DEFAULT_STATE, layers: [...DEFAULT_STATE.layers] }
+  const raw = window.location.hash.replace(/^#/, '')
+  const qi = raw.indexOf('?')
+  if (qi < 0) return s
+  const sp = new URLSearchParams(raw.slice(qi + 1))
+  const num = (v: string | null, min: number, max: number): string => {
+    if (v == null) return ''
+    const f = parseFloat(v)
+    return Number.isFinite(f) && f >= min && f <= max ? String(f) : ''
+  }
+  s.lat = num(sp.get('lat'), -90, 90)
+  s.lng = num(sp.get('lng'), -180, 180)
+  const z = sp.get('zoom')
+  s.zoom = z != null && /^\d{1,2}$/.test(z) && Number(z) >= 0 && Number(z) <= 22 ? z : ''
+  const c = sp.get('country')
+  if (c != null && /^[A-Z]{2}$/.test(c)) s.country = c
+  const d = sp.get('deal_type')
+  if (d != null && meta.deal_types.includes(d)) s.deal_type = d
+  const pt = sp.get('property_type')
+  if (pt != null && inList(pt, PROPERTY_TYPES)) s.property_type = pt
+  for (const k of ['price_min', 'price_max', 'area_min', 'area_max'] as const) {
+    const v = sp.get(k)
+    if (v != null) {
+      const f = parseFloat(v)
+      if (Number.isFinite(f) && f >= 0) s[k] = String(f)
+    }
+  }
+  const r = sp.get('rooms')
+  if (r != null && /^\d{1,2}$/.test(r) && Number(r) >= 1 && Number(r) <= 32) s.rooms = r
+  const cond = sp.get('condition')
+  if (cond != null && inList(cond, CONDITIONS)) s.condition = cond
+  const own = sp.get('ownership_type')
+  if (own != null && inList(own, OWNERSHIPS)) s.ownership_type = own
+  const sort = sp.get('sort')
+  if (sort != null && inList(sort, SORT_VALUES)) s.sort = sort
+  if (sp.has('layers')) {
+    s.layers = (sp.get('layers') ?? '')
+      .split(',')
+      .filter((x) => inList(x, LAYER_IDS))
+      .filter((x, i, arr) => arr.indexOf(x) === i)
+  }
+  if (sp.get('sheet') === 'expanded') s.sheet = 'expanded'
+  return s
+}
+
+function serializeMapState(
+  s: MapState,
+  view: { lat: string; lng: string; zoom: string },
+  sheet: SheetPos,
+): string {
+  const sp = new URLSearchParams()
+  if (view.lat) sp.set('lat', view.lat)
+  if (view.lng) sp.set('lng', view.lng)
+  if (view.zoom) sp.set('zoom', view.zoom)
+  for (const k of FILTER_KEYS) {
+    if (s[k] !== DEFAULT_STATE[k]) sp.set(k, String(s[k]))
+  }
+  if (s.layers.join(',') !== DEFAULT_STATE.layers.join(',')) sp.set('layers', s.layers.join(','))
+  if (sheet === 'expanded') sp.set('sheet', 'expanded')
+  const q = sp.toString()
+  return `#/map${q ? `?${q}` : ''}`
+}
+
+function viewOf(map: maplibregl.Map | null): { lat: string; lng: string; zoom: string } {
+  if (!map) return { lat: '', lng: '', zoom: '' }
+  const c = map.getCenter()
+  return {
+    lat: c.lat.toFixed(5),
+    lng: c.lng.toFixed(5),
+    zoom: String(Math.round(map.getZoom() * 100) / 100),
+  }
+}
+
+// Пары «min ≤ max» для числовых диапазонов (тот же инвариант, что в
+// ListPage и search-конфигурациях).
+function rangeBad(min: string, max: string): boolean {
+  const a = min === '' ? null : parseFloat(min)
+  const b = max === '' ? null : parseFloat(max)
+  if (a == null && b == null) return false
+  if (a != null && (!Number.isFinite(a) || a < 0)) return true
+  if (b != null && (!Number.isFinite(b) || b < 0)) return true
+  return a != null && b != null && a > b
+}
+
+// --- PB-1 (пункт 5): слои поверх основной карты. cadastral и heat
+// рисуются ПОД зонами (pb-areas-fill), чтобы полигоны зон оставались
+// кликабельными и видимыми.
+
+function ensureAreaLayers(
+  map: maplibregl.Map,
+  gj: GeoJSON.FeatureCollection | null,
+  onAreaClick: (id: number) => void,
+) {
+  const src = map.getSource('pb-areas') as maplibregl.GeoJSONSource | undefined
+  if (!src) {
+    if (!gj) return
+    map.addSource('pb-areas', { type: 'geojson', data: gj })
+    const cs = getComputedStyle(document.documentElement)
+    const accent = cs.getPropertyValue('--dev-neg').trim() || '#177245'
+    const accentHi = cs.getPropertyValue('--dev-pos').trim() || '#b42318'
+    const muted = cs.getPropertyValue('--muted-foreground').trim() || '#5c6470'
+    map.addLayer({
+      id: 'pb-areas-fill',
+      type: 'fill',
+      source: 'pb-areas',
+      paint: {
+        'fill-color': [
+          'match',
+          ['get', 'dev_class'],
+          'far_below',
+          accent,
+          'below',
+          accent,
+          'near',
+          muted,
+          'above',
+          accentHi,
+          'far_above',
+          accentHi,
+          muted,
+        ],
+        'fill-opacity': 0.28,
+      },
+    })
+    map.addLayer({
+      id: 'pb-areas-line',
+      type: 'line',
+      source: 'pb-areas',
+      paint: { 'line-color': '#171a20', 'line-width': 1, 'line-opacity': 0.4 },
+    })
+    map.on('click', 'pb-areas-fill', (e) => {
+      const id = e.features?.[0]?.properties?.id
+      if (id) onAreaClick(Number(id))
+    })
+  } else {
+    src.setData(gj ?? EMPTY_FC)
+  }
+}
+
+function ensureCadastralLayer(map: maplibregl.Map, gj: GeoJSON.FeatureCollection | null) {
+  const src = map.getSource('pb-cadastr') as maplibregl.GeoJSONSource | undefined
+  if (!src) {
+    if (!gj) return
+    map.addSource('pb-cadastr', { type: 'geojson', data: gj })
+    map.addLayer(
+      {
+        id: 'pb-cadastr-line',
+        type: 'line',
+        source: 'pb-cadastr',
+        paint: { 'line-color': '#c2410c', 'line-width': 1, 'line-opacity': 0.7 },
+      },
+      map.getLayer('pb-areas-fill') ? 'pb-areas-fill' : undefined,
+    )
+  } else {
+    src.setData(gj ?? EMPTY_FC)
+  }
+}
+
+function removeCadastralLayer(map: maplibregl.Map) {
+  if (map.getLayer('pb-cadastr-line')) map.removeLayer('pb-cadastr-line')
+  if (map.getSource('pb-cadastr')) map.removeSource('pb-cadastr')
+}
+
+// Тепловая карта цены за м² (PB-1, пункт 5): вес точки — ppsm_minor,
+// нормировка по максимуму текущей выборки. Пустые данные — прозрачный
+// слой (источник остаётся, data пустая).
+// Тип возврата — unknown: литерал выражения с динамическим максимумом
+// не подстраивается под tuple-спецификацию типов maplibre; на месте
+// использования приводится к допустимому значению свойства.
+function heatWeightExpr(maxW: number): unknown {
+  return ['interpolate', ['linear'], ['get', 'w'], 0, 0.1, maxW, 1]
+}
+
+function ensureHeatLayer(map: maplibregl.Map, data: MapResponse | null, enabled: boolean) {
+  const want =
+    enabled && data && data.mode === 'points'
+      ? ({
+          type: 'FeatureCollection',
+          features: data.points
+            .filter((p) => p.ppsm_minor != null)
+            .map((p) => ({
+              type: 'Feature',
+              properties: { w: p.ppsm_minor ?? 0 },
+              geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+            })),
+        } as unknown as GeoJSON.FeatureCollection)
+      : null
+  const src = map.getSource('pb-heat') as maplibregl.GeoJSONSource | undefined
+  if (!want || want.features.length === 0) {
+    if (src) src.setData(EMPTY_FC)
+    return
+  }
+  const maxW = Math.max(...want.features.map((f) => (f.properties as { w: number }).w))
+  if (!src) {
+    map.addSource('pb-heat', { type: 'geojson', data: want })
+    map.addLayer(
+      {
+        id: 'pb-heat-layer',
+        type: 'heatmap',
+        source: 'pb-heat',
+        paint: {
+          'heatmap-weight': heatWeightExpr(maxW) as number,
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 24],
+          'heatmap-opacity': 0.7,
+          'heatmap-color': [
+            'interpolate',
+            ['linear'],
+            ['heatmap-density'],
+            0,
+            'rgba(33,102,172,0)',
+            0.25,
+            'rgb(70,130,180)',
+            0.5,
+            'rgb(222,200,90)',
+            0.75,
+            'rgb(230,126,34)',
+            1,
+            'rgb(178,24,43)',
+          ],
+        },
+      },
+      map.getLayer('pb-areas-fill') ? 'pb-areas-fill' : undefined,
+    )
+  } else {
+    src.setData(want)
+    map.setPaintProperty('pb-heat-layer', 'heatmap-weight', heatWeightExpr(maxW) as number)
+  }
+}
+
 export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
+  // PB-1: стартовое состояние — из URL (deep-link), один раз при монтировании.
+  const [initial] = useState(() => parseMapState(meta))
   const wrapRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const markersRef = useRef<maplibregl.Marker[]>([])
-  const [sheet, setSheet] = useState<SheetPos>('collapsed')
+  const popupRef = useRef<maplibregl.Popup | null>(null)
+  const [sheet, setSheet] = useState<SheetPos>(initial.sheet === 'expanded' ? 'expanded' : 'collapsed')
   const [data, setData] = useState<MapResponse | null>(null)
   const [moved, setMoved] = useState(false)
   const [q, setQ] = useState('')
-  const [country, setCountry] = useState('CZ')
+  const [state, setState] = useState<MapState>(initial)
+  const [draft, setDraft] = useState<FilterDraft>(() => draftOf(initial))
+  const [rangeInvalid, setRangeInvalid] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [layersOpen, setLayersOpen] = useState(false)
   const [selected, setSelected] = useState<ObjectItem | null>(null)
   const [list, setList] = useState<ObjectItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [zoneError, setZoneError] = useState<string | null>(null)
   const [zonesRetry, setZonesRetry] = useState(0)
+  const [cadastralError, setCadastralError] = useState<string | null>(null)
+  // PB-1 (пункт 1): автодополнение адреса — состояние комбобокса.
+  const [acOpen, setAcOpen] = useState(false)
+  const [suggest, setSuggest] = useState<GeocodeResult[] | null>(null)
+  const [acIndex, setAcIndex] = useState(-1)
   const cfg = meta.map
+
+  // Refs для замыканий (load/moveend/hashchange читают свежее состояние,
+  // не пересоздавая колбэки).
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const sheetRef = useRef(sheet)
+  sheetRef.current = sheet
+  const urlRef = useRef('')
+  const qRef = useRef(q)
+  qRef.current = q
+  const lastDataRef = useRef<MapResponse | null>(null)
+  const areaGjRef = useRef<GeoJSON.FeatureCollection | null>(null)
+  const cadastralGjRef = useRef<GeoJSON.FeatureCollection | null>(null)
+  const styleKeyRef = useRef('')
+  const reloadAfterMoveRef = useRef(false)
+  const cadastralTimerRef = useRef<number | null>(null)
 
   const expOf = (c: string | null) => meta.currencies.find((x) => x.code === c)?.exponent ?? 2
 
@@ -63,16 +433,53 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
     markersRef.current = []
   }
 
+  // Фильтры → параметры API. Цены в фильтре вводятся в мажорных
+  // единицах (Кč); в API уходят минорными (ТЗ §5).
+  const buildMapQuery = useCallback(
+    (s: MapState) => {
+      const code = s.country ? meta.market_currencies[s.country] : undefined
+      const exponent = meta.currencies.find((c) => c.code === code)?.exponent ?? 2
+      const factor = 10 ** exponent
+      const toMinor = (v: string): number | undefined => {
+        if (v === '') return undefined
+        const f = parseFloat(v)
+        return Number.isFinite(f) ? Math.round(f * factor) : undefined
+      }
+      const num = (v: string): number | undefined => {
+        if (v === '') return undefined
+        const f = parseFloat(v)
+        return Number.isFinite(f) ? f : undefined
+      }
+      return {
+        country: s.country || undefined,
+        deal_type: s.deal_type || undefined,
+        property_type: s.property_type || undefined,
+        price_min: toMinor(s.price_min),
+        price_max: toMinor(s.price_max),
+        area_min: num(s.area_min),
+        area_max: num(s.area_max),
+        rooms: s.rooms === '' ? undefined : Number(s.rooms),
+        condition: s.condition || undefined,
+        ownership_type: s.ownership_type || undefined,
+      }
+    },
+    [meta],
+  )
+
+  // st — явный снимок состояния: apply/reset/hashchange вызывают load
+  // сразу после setState, а stateRef обновляется лишь на рендере — без
+  // явного снимка запрос ушёл бы со старыми фильтрами.
   const load = useCallback(
-    async (map: maplibregl.Map) => {
+    async (map: maplibregl.Map, st?: MapState) => {
       if (!cfg?.style_url) return
       setError(null)
+      const s = st ?? stateRef.current
       try {
         const d = await getMapObjects({
           bbox: bboxOf(map),
           zoom: Math.round(map.getZoom()),
-          country: country || undefined,
-          q: q.trim().length >= 2 ? q.trim() : undefined,
+          ...buildMapQuery(s),
+          q: qRef.current.trim().length >= 2 ? qRef.current.trim() : undefined,
         })
         setData(d)
         setMoved(false)
@@ -80,41 +487,219 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         setError(String(e))
       }
     },
-    [cfg?.style_url, country, q],
+    [cfg?.style_url, buildMapQuery],
+  )
+
+  // Запись состояния в URL. push — применение фильтров/сорт (история
+  // навигации); replace — панорамирование, шторка, переключение слоёв.
+  const writeUrl = useCallback((push: boolean, s?: MapState) => {
+    const st = s ?? stateRef.current
+    const h = serializeMapState(st, viewOf(mapRef.current), sheetRef.current)
+    // Для replace-записей пропускаем, если URL уже изменён внешним
+    // переходом (goBack/forward/вставка ссылки). Иначе гонка «отложенный
+    // moveend + goBack» затирала восстановленный URL устаревшим состоянием,
+    // а onHash по совпадению с urlRef считал его «своим» и не восстанавливал.
+    if (!push && window.location.hash !== urlRef.current) return
+    urlRef.current = h
+    if (push) {
+      if (window.location.hash !== h) window.location.hash = h
+    } else {
+      window.history.replaceState(null, '', h)
+    }
+  }, [])
+
+  // Кадастр ČÚZK: перелёт bbox при каждом moveend (дебаунс 600 мс) и
+  // при включении слоя; упрощение геометрии — maxAllowableOffset.
+  const fetchCadastral = useCallback(
+    async (map: maplibregl.Map) => {
+      const b = map.getBounds()
+      const w = b.getWest()
+      const s = b.getSouth()
+      const e = b.getEast()
+      const n = b.getNorth()
+      const offset = Math.max(1e-6, (e - w) / 1000)
+      const qs = new URLSearchParams({
+        f: 'geojson',
+        where: '1=1',
+        outFields: '*',
+        returnGeometry: 'true',
+        maxAllowableOffset: String(offset),
+        geometry: `${w},${s},${e},${n}`,
+        geometryType: 'esriGeometryEnvelope',
+        inSR: '4326',
+        outSR: '4326',
+        spatialRel: 'esriSpatialRelIntersects',
+        resultRecordCount: '2000',
+      })
+      try {
+        const res = await fetch(`${CUZK_PARCEL_URL}?${qs.toString()}`)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const gj = (await res.json()) as GeoJSON.FeatureCollection
+        cadastralGjRef.current = gj
+        setCadastralError(null)
+        ensureCadastralLayer(map, gj)
+      } catch {
+        setCadastralError(t('map.cadastral_error'))
+      }
+    },
+    [t],
   )
 
   useEffect(() => {
     if (!wrapRef.current || !cfg?.style_url) return
     const map = new maplibregl.Map({
       container: wrapRef.current,
-      style: cfg.style_url,
-      center: [cfg.default_lng, cfg.default_lat],
-      zoom: cfg.default_zoom,
+      style: initial.layers.includes('base') ? cfg.style_url : MINIMAL_STYLE,
+      center:
+        initial.lat && initial.lng
+          ? [parseFloat(initial.lng), parseFloat(initial.lat)]
+          : [cfg.default_lng, cfg.default_lat],
+      zoom: initial.zoom ? parseFloat(initial.zoom) : cfg.default_zoom,
       attributionControl: { compact: true },
     })
     mapRef.current = map
+    styleKeyRef.current = initial.layers.includes('base') ? cfg.style_url : 'plain'
+    urlRef.current = serializeMapState(initial, viewOf(map), sheetRef.current)
+    // Санитизация при входе: мусор/ненормализованный hash → нормализованная
+    // запись (replace — без новой записи в истории). urlRef и hash должны
+    // совпадать, иначе guard replace-записей в writeUrl заблокирует обновление
+    // вида после restore.
+    if (window.location.hash !== urlRef.current) {
+      window.history.replaceState(null, '', urlRef.current)
+    }
     map.on('load', () => {
       void load(map)
+      if (initial.layers.includes('cadastral')) void fetchCadastral(map)
     })
-    map.on('moveend', () => setMoved(true))
+    // Смена базового стиля уничтожает источники/слои — восстановиваем
+    // слои PB-1 из refs (данные кэшируются в компонете).
+    map.on('style.load', () => {
+      const layers = stateRef.current.layers
+      styleKeyRef.current = layers.includes('base') ? cfg.style_url : 'plain'
+      ensureCadastralLayer(map, cadastralGjRef.current)
+      ensureHeatLayer(map, lastDataRef.current, layers.includes('heat'))
+      ensureAreaLayers(map, areaGjRef.current, (id) => {
+        location.hash = `#/zones/${id}`
+      })
+    })
+    map.on('moveend', () => {
+      setMoved(true)
+      writeUrl(false)
+      if (reloadAfterMoveRef.current) {
+        reloadAfterMoveRef.current = false
+        void load(map)
+      }
+      if (stateRef.current.layers.includes('cadastral')) {
+        if (cadastralTimerRef.current != null) window.clearTimeout(cadastralTimerRef.current)
+        cadastralTimerRef.current = window.setTimeout(() => void fetchCadastral(map), 600)
+      }
+    })
     return () => {
       clearMarkers()
+      popupRef.current?.remove()
+      popupRef.current = null
+      if (cadastralTimerRef.current != null) window.clearTimeout(cadastralTimerRef.current)
       map.remove()
       mapRef.current = null
     }
-  }, [cfg?.style_url, cfg?.default_lng, cfg?.default_lat, cfg?.default_zoom]) // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cfg?.style_url, cfg?.default_lng, cfg?.default_lat, cfg?.default_zoom])
+
+  // Позиция шторки — в URL (replace): reload возвращает раскрытый список.
+  useEffect(() => {
+    if (!mapRef.current) return
+    writeUrl(false)
+  }, [sheet, writeUrl])
+
+  // PB-1 (пункт 5): переключение слоёв — базовый стиль, cadastral, heat.
+  const layersKey = state.layers.join(',')
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !cfg?.style_url) return
+    const layers = stateRef.current.layers
+    const wantKey = layers.includes('base') ? cfg.style_url : 'plain'
+    const styleChanged = styleKeyRef.current !== wantKey
+    if (styleChanged) {
+      styleKeyRef.current = wantKey
+      map.setStyle(wantKey === 'plain' ? MINIMAL_STYLE : cfg.style_url)
+    }
+    if (layers.includes('cadastral')) {
+      if (cadastralGjRef.current) {
+        if (!styleChanged) ensureCadastralLayer(map, cadastralGjRef.current)
+        // При смене стиля слой восстановит style.load (данные в refs).
+      } else {
+        void fetchCadastral(map)
+      }
+    } else {
+      removeCadastralLayer(map)
+      cadastralGjRef.current = null
+      setCadastralError(null)
+    }
+    if (!styleChanged) ensureHeatLayer(map, lastDataRef.current, layers.includes('heat'))
+    // При смене стиля heat восстановит style.load.
+    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layersKey, cfg?.style_url, fetchCadastral])
+
+  // PB-1 (пункт 4): внешняя навигация по hash (back/forward, вставка
+  // ссылки) — восстановление состояния; собственный push уже сверен
+  // по urlRef и игнорируется.
+  useEffect(() => {
+    const onHash = () => {
+      const raw = window.location.hash.replace(/^#/, '')
+      const path = raw.split('?')[0]
+      if (path !== '/map' && path !== '/' && path !== '') return
+      const next = parseMapState(meta)
+      const h = serializeMapState(next, viewOf(mapRef.current), sheetRef.current)
+      if (h === urlRef.current) return
+      urlRef.current = h
+      // Нормализация URL при внешнем переходе (back/forward/вставка ссылки):
+      // синхронизируем hash с нормализованной формой. replaceState не порождает
+      // hashchange, поэтому безопасно. Без этого hash и urlRef разошлись бы, и
+      // guard replace-записей в writeUrl заблокировал обновление вида.
+      if (window.location.hash !== h) window.history.replaceState(null, '', h)
+      setState(next)
+      setDraft(draftOf(next))
+      setRangeInvalid(false)
+      setSheet(next.sheet === 'expanded' ? 'expanded' : 'collapsed')
+      const map = mapRef.current
+      if (map && next.lat && next.lng) {
+        const lat = parseFloat(next.lat)
+        const lng = parseFloat(next.lng)
+        const zoom = next.zoom === '' ? map.getZoom() : parseFloat(next.zoom)
+        const c = map.getCenter()
+        if (
+          Math.abs(c.lat - lat) > 1e-6 ||
+          Math.abs(c.lng - lng) > 1e-6 ||
+          Math.abs(map.getZoom() - zoom) > 1e-6
+        ) {
+          map.flyTo({ center: [lng, lat], zoom })
+        }
+      }
+      if (map) void load(map, next)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [meta, load])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !data) return
     clearMarkers()
+    lastDataRef.current = data
 
-    const addPin = (lng: number, lat: number, cls: DevClass, onClick: () => void, extra?: string) => {
+    const addPin = (
+      lng: number,
+      lat: number,
+      cls: DevClass,
+      onClick: () => void,
+      extra?: string,
+      aria?: string,
+    ) => {
       const el = document.createElement('button')
       el.type = 'button'
       el.className = `map-pin map-pin-${cls}`
       el.textContent = extra ?? DEV_SIGN[cls]
-      el.setAttribute('aria-label', cls)
+      el.setAttribute('aria-label', aria ?? cls)
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
         onClick()
@@ -125,83 +710,72 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
 
     if (data.mode === 'points') {
       for (const p of data.points) {
-        addPin(p.lng, p.lat, p.dev_class, () => {
-          void getObject(p.id).then((o) => {
-            setSelected(o)
-            setSheet('mid')
-          })
-        })
+        // PB-1 (пункт 6): осмысленный aria-label — класс отклонения +
+        // цена; клик открывает попап-карточку и шторку.
+        const priceTxt =
+          p.price_minor != null && p.currency
+            ? formatMoney(p.price_minor, p.currency, expOf(p.currency), locale)
+            : t('objects.no_price')
+        addPin(
+          p.lng,
+          p.lat,
+          p.dev_class,
+          () => {
+            void getObject(p.id).then((o) => {
+              setSelected(o)
+              setSheet('mid')
+              openPopup(p, o)
+            })
+          },
+          undefined,
+          `${t(`map.class_${p.dev_class}`)}, ${priceTxt}`,
+        )
       }
     } else {
       for (const c of data.cells) {
         const cls = (c.mixed ? 'none' : c.dev_class) ?? 'none'
-        addPin(c.lng, c.lat, cls, () => setSheet('expanded'), String(c.count))
+        addPin(
+          c.lng,
+          c.lat,
+          cls,
+          () => setSheet('expanded'),
+          String(c.count),
+          `${t(`map.class_${cls}`)}, ${c.count} ${t('objects.count_word', { count: c.count })}`,
+        )
       }
     }
 
+    // PB-1 (пункт 5): вес тепловой карты обновляется вместе с данными.
+    ensureHeatLayer(map, data, stateRef.current.layers.includes('heat'))
+
     const ids = data.areas.map((a) => a.zone_id)
-    const src = map.getSource('pb-areas') as maplibregl.GeoJSONSource | undefined
     setZoneError(null)
     if (ids.length === 0) {
-      if (src) src.setData({ type: 'FeatureCollection', features: [] })
+      areaGjRef.current = null
+      ensureAreaLayers(map, null, (id) => {
+        location.hash = `#/zones/${id}`
+      })
       return
     }
-    void getZonesGeoJSON(ids).then((fc) => {
-      const byId = new Map<number, MapArea>()
-      for (const a of data.areas) byId.set(a.zone_id, a)
-      const features = fc.features.map((f) => ({
-        ...f,
-        properties: {
-          ...f.properties,
-          count: byId.get(f.properties.id)?.count ?? 0,
-          mixed: byId.get(f.properties.id)?.mixed ?? false,
-          dev_class: byId.get(f.properties.id)?.dev_class ?? 'none',
-        },
-      }))
-      const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
-      if (map.getSource('pb-areas')) {
-        ;(map.getSource('pb-areas') as maplibregl.GeoJSONSource).setData(gj)
-      } else {
-        map.addSource('pb-areas', { type: 'geojson', data: gj })
-        const cs = getComputedStyle(document.documentElement)
-        const accent = cs.getPropertyValue('--dev-neg').trim() || '#177245'
-        const accentHi = cs.getPropertyValue('--dev-pos').trim() || '#b42318'
-        const muted = cs.getPropertyValue('--muted-foreground').trim() || '#5c6470'
-        map.addLayer({
-          id: 'pb-areas-fill',
-          type: 'fill',
-          source: 'pb-areas',
-          paint: {
-            'fill-color': [
-              'match',
-              ['get', 'dev_class'],
-              'far_below',
-              accent,
-              'below',
-              accent,
-              'near',
-              muted,
-              'above',
-              accentHi,
-              'far_above',
-              accentHi,
-              muted,
-            ],
-            'fill-opacity': 0.28,
+    void getZonesGeoJSON(ids)
+      .then((fc) => {
+        const byId = new Map<number, MapArea>()
+        for (const a of data.areas) byId.set(a.zone_id, a)
+        const features = fc.features.map((f) => ({
+          ...f,
+          properties: {
+            ...f.properties,
+            count: byId.get(f.properties.id)?.count ?? 0,
+            mixed: byId.get(f.properties.id)?.mixed ?? false,
+            dev_class: byId.get(f.properties.id)?.dev_class ?? 'none',
           },
+        }))
+        const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
+        areaGjRef.current = gj
+        ensureAreaLayers(map, gj, (id) => {
+          location.hash = `#/zones/${id}`
         })
-        map.addLayer({
-          id: 'pb-areas-line',
-          type: 'line',
-          source: 'pb-areas',
-          paint: { 'line-color': '#171a20', 'line-width': 1, 'line-opacity': 0.4 },
-        })
-        map.on('click', 'pb-areas-fill', (e) => {
-          const id = e.features?.[0]?.properties?.id
-          if (id) location.hash = `#/zones/${id}`
-        })
-      }
-    })
+      })
       .catch((e) => {
         if (e instanceof ApiError) {
           setZoneError(e.kind === 'offline' ? t('common.offline') : t('common.error', { message: e.message }))
@@ -209,6 +783,7 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           setZoneError(String(e))
         }
       })
+    // eslint-disable-line react-hooks/exhaustive-deps
   }, [data, zonesRetry])
 
   useEffect(() => {
@@ -226,17 +801,72 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   useEffect(() => {
     if (sheet !== 'expanded' || !mapRef.current) return
     void listObjects({
-      country: country || undefined,
+      ...buildMapQuery(state),
       bbox: bboxOf(mapRef.current),
       per_page: 50,
       q: q.trim().length >= 2 ? q.trim() : undefined,
       display_currency: displayCurrency || undefined,
+      sort: state.sort,
     }).then((p) => setList(p.objects))
-  }, [sheet, country, q, displayCurrency, data])
+    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sheet, state, q, displayCurrency, data, buildMapQuery])
+
+  // PB-1 (пункт 1): дебаунс-запрос подсказок адреса (Nominatim через
+  // /api/geocode). Ошибка провайдера — пустой список, не тост.
+  const qTrimmed = q.trim()
+  const acActive = acOpen && qTrimmed.length >= 2
+  useEffect(() => {
+    if (!acActive) {
+      setSuggest(null)
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      geocodeSearch(qTrimmed, stateRef.current.country || undefined, 5)
+        .then((d) => {
+          if (cancelled) return
+          setSuggest(d.results ?? [])
+          setAcIndex(-1)
+        })
+        .catch(() => {
+          if (!cancelled) setSuggest([])
+        })
+    }, 300)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [acActive, qTrimmed])
+
+  const pickSuggestion = (r: GeocodeResult) => {
+    setQ(r.display_name)
+    qRef.current = r.display_name
+    setAcOpen(false)
+    setSuggest(null)
+    setAcIndex(-1)
+    const map = mapRef.current
+    if (!map) return
+    reloadAfterMoveRef.current = true
+    map.flyTo({ center: [r.lng, r.lat], zoom: Math.max(map.getZoom(), 15), duration: 500 })
+    // Страховка: flyTo без изменения вида не порождает moveend —
+    // перезагрузка выборки выполняется по таймауту.
+    window.setTimeout(() => {
+      if (reloadAfterMoveRef.current && mapRef.current) {
+        reloadAfterMoveRef.current = false
+        void load(mapRef.current)
+      }
+    }, 900)
+  }
 
   const searchAddr = async () => {
+    setAcOpen(false)
+    setSuggest(null)
     if (q.trim().length < 2) return
-    const p = await listObjects({ q: q.trim(), country: country || undefined, per_page: 20 })
+    const p = await listObjects({
+      ...buildMapQuery(stateRef.current),
+      q: q.trim(),
+      per_page: 20,
+    })
     setList(p.objects)
     setSheet('expanded')
     const withPt = p.objects.find((o) => o.lat != null && o.lng != null && o.geom_kind === 'point')
@@ -255,6 +885,103 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
     })
   }
 
+  const toggleLayer = (id: string, on: boolean) => {
+    const cur = stateRef.current.layers
+    const nextLayers = on
+      ? LAYER_IDS.filter((x) => x === id || cur.includes(x))
+      : cur.filter((x) => x !== id)
+    const next = { ...stateRef.current, layers: nextLayers }
+    setState(next)
+    writeUrl(false, next)
+  }
+
+  const setDraftField = (k: keyof FilterDraft, v: string) => {
+    setDraft((d) => ({ ...d, [k]: v }))
+    if (k === 'price_min' || k === 'price_max' || k === 'area_min' || k === 'area_max') {
+      setRangeInvalid(false)
+    }
+  }
+
+  const applyFilters = () => {
+    if (rangeBad(draft.price_min, draft.price_max) || rangeBad(draft.area_min, draft.area_max)) {
+      setRangeInvalid(true)
+      return
+    }
+    setRangeInvalid(false)
+    const next = { ...stateRef.current, ...draft }
+    setState(next)
+    setFiltersOpen(false)
+    writeUrl(true, next)
+    if (mapRef.current) void load(mapRef.current, next)
+  }
+
+  // Сброс — в исходное состояние (страна CZ, сортировка по дате,
+  // базовый слой); положение карты сохраняется.
+  const resetFilters = () => {
+    const next: MapState = { ...DEFAULT_STATE, layers: [...DEFAULT_STATE.layers] }
+    setState(next)
+    setDraft(draftOf(next))
+    setRangeInvalid(false)
+    setFiltersOpen(false)
+    writeUrl(true, next)
+    if (mapRef.current) void load(mapRef.current, next)
+  }
+
+  // Попап пина (PB-1, пункт 6): карточка ≥4 полей + ссылка «Подробнее».
+  const openPopup = (p: MapPoint, o: ObjectItem) => {
+    const map = mapRef.current
+    if (!map) return
+    popupRef.current?.remove()
+    const sfx = o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
+    const priceTxt =
+      displayCurrency && o.price_display
+        ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale) + sfx
+        : o.price_minor != null && o.currency
+          ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
+          : t('objects.no_price')
+    const v = o.valuation
+    const devPrefix = v?.null_reason ? v.null_reason.split(':')[0].trim() : ''
+    const devTxt =
+      v && v.price_deviation != null
+        ? formatPercent(v.price_deviation, locale)
+        : v == null
+          ? t('objects.detail_reason_missing')
+          : t(`objects.reason_${devPrefix}`, { defaultValue: v.null_reason })
+    const attrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
+    const av = (k: string): string | null =>
+      attrs[k] != null && attrs[k] !== '' ? String(attrs[k]) : null
+    const rows: Array<[string, string]> = [[t('map.pop_price'), priceTxt]]
+    if (o.area_sqm != null && o.area_sqm > 0 && o.price_minor != null && o.currency) {
+      rows.push([
+        t('map.pop_ppsm'),
+        formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm')),
+      ])
+    }
+    if (o.rooms != null) rows.push([t('map.fact_rooms'), t('objects.rooms_n', { count: o.rooms })])
+    if (o.area_sqm != null) rows.push([t('map.fact_area'), `${o.area_sqm} ${t('search.sqm')}`])
+    const floor = av('floor')
+    if (floor) rows.push([t('map.fact_floor'), floor])
+    const cond = av('condition')
+    if (cond) rows.push([t('map.fact_condition'), t(`objects.val_${cond}`, { defaultValue: cond })])
+    const year = av('year_built')
+    if (year) rows.push([t('map.fact_year'), year])
+    rows.push([t('map.pop_valuation'), devTxt])
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    const html =
+      `<div class="map-pop"><div class="map-pop-title">${esc(o.address ?? t('objects.untitled', { id: o.id }))}</div>` +
+      rows
+        .map(
+          ([k, val]) =>
+            `<div class="map-pop-row"><span class="map-pop-k">${esc(k)}</span><span>${esc(val)}</span></div>`,
+        )
+        .join('') +
+      `<a class="map-pop-more" href="#/objects/${o.id}">${esc(t('common.details'))}</a></div>`
+    const pop = new maplibregl.Popup({ offset: 12, closeButton: true, maxWidth: '320px' })
+    pop.setLngLat([p.lng, p.lat]).setHTML(html).addTo(map)
+    popupRef.current = pop
+  }
+
   if (!cfg?.style_url) {
     return (
       <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
@@ -265,30 +992,130 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
 
   const total = data?.total ?? 0
 
+  // PB-1 (пункт 7): KPI области — агрегаты цены за м² по всему
+  // отфильтрованному множеству (ppsm_stats сервера), не по точкам в
+  // viewport. При n = 0 строка скрыта.
+  const kpi = (() => {
+    const st = data?.ppsm_stats
+    if (!st || st.n <= 0 || st.currency == null) return null
+    const cur = st.currency
+    const exp = expOf(cur)
+    const sqmL = t('search.sqm')
+    const fmt = (v: number | null): string =>
+      v == null ? '—' : `${formatMoney(v, cur, exp, locale)}/${sqmL}`
+    return {
+      avg: fmt(st.avg_minor),
+      median: fmt(st.median_minor),
+      min: fmt(st.min_minor),
+      max: fmt(st.max_minor),
+      n: st.n.toLocaleString(locale),
+    }
+  })()
+
+  const filterCurrency = state.country ? meta.market_currencies[state.country] : undefined
+  const priceMinLabel = filterCurrency
+    ? t('search.price_min', { currency: filterCurrency })
+    : t('objects.price_min_plain')
+  const priceMaxLabel = filterCurrency
+    ? t('search.price_max', { currency: filterCurrency })
+    : t('objects.price_max_plain')
+
   return (
     <div className="map-page relative flex h-[calc(100dvh_-_46px_-_env(safe-area-inset-bottom))] flex-col">
       <div className="z-[4] bg-background px-3 py-2">
-        <label className="map-search flex items-center gap-2">
+        <label className="map-search relative flex items-center gap-2">
           <span className="sr-only">{t('map.search')}</span>
           <input
             className="flex-1 rounded-lg px-3 py-0"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void searchAddr()
+            onChange={(e) => {
+              const v = e.target.value
+              setQ(v)
+              qRef.current = v
+              setAcOpen(v.trim().length >= 2)
+              setSuggest(null)
+              setAcIndex(-1)
             }}
+            onKeyDown={(e) => {
+              const opts = suggest ?? []
+              if (e.key === 'ArrowDown' && acOpen && opts.length > 0) {
+                e.preventDefault()
+                setAcIndex((i) => (i < opts.length - 1 ? i + 1 : 0))
+              } else if (e.key === 'ArrowUp' && acOpen && opts.length > 0) {
+                e.preventDefault()
+                setAcIndex((i) => (i > 0 ? i - 1 : opts.length - 1))
+              } else if (e.key === 'Enter') {
+                if (acOpen && acIndex >= 0 && acIndex < opts.length) {
+                  e.preventDefault()
+                  pickSuggestion(opts[acIndex])
+                } else {
+                  void searchAddr()
+                }
+              } else if (e.key === 'Escape') {
+                setAcOpen(false)
+                setAcIndex(-1)
+              }
+            }}
+            onBlur={() => setAcOpen(false)}
             placeholder={t('map.search_ph')}
             aria-label={t('map.search')}
+            role="combobox"
+            aria-expanded={acOpen && suggest !== null && suggest.length > 0}
+            aria-controls={acOpen && suggest !== null && suggest.length > 0 ? 'pb-ac-list' : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              acOpen && suggest !== null && acIndex >= 0 && acIndex < suggest.length
+                ? `pb-ac-opt-${acIndex}`
+                : undefined
+            }
           />
           {q && (
             <button
               type="button"
               className="map-clear min-w-touch min-h-touch cursor-pointer border-0 bg-transparent text-2xl text-foreground"
-              onClick={() => setQ('')}
+              onClick={() => {
+                setQ('')
+                qRef.current = ''
+                setAcOpen(false)
+                setSuggest(null)
+                setAcIndex(-1)
+              }}
               aria-label={t('common.clear')}
             >
               ×
             </button>
+          )}
+          {/* PB-1 (пункт 1): выпадающие подсказки адреса. Пустая выдача —
+              вне listbox (у listbox должны быть только option). */}
+          {acOpen && suggest !== null && suggest.length === 0 && (
+            <div className="absolute left-3 right-3 top-full z-[6] mt-1 rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground shadow-lg">
+              {t('map.ac_empty')}
+            </div>
+          )}
+          {acOpen && suggest !== null && suggest.length > 0 && (
+            <ul
+              id="pb-ac-list"
+              role="listbox"
+              aria-label={t('map.ac_label')}
+              className="absolute left-3 right-3 top-full z-[6] mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-card shadow-lg"
+            >
+              {suggest.map((r, i) => (
+                <li
+                  key={`${r.lat}-${r.lng}-${i}`}
+                  id={`pb-ac-opt-${i}`}
+                  role="option"
+                  aria-selected={i === acIndex}
+                  className={
+                    'cursor-pointer px-3 py-2 text-sm text-foreground ' +
+                    (i === acIndex ? 'bg-accent text-accent-foreground' : '')
+                  }
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickSuggestion(r)}
+                >
+                  {r.display_name}
+                </li>
+              ))}
+            </ul>
           )}
         </label>
       </div>
@@ -308,7 +1135,33 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           </button>
         </>
       )}
-      <div ref={wrapRef} className="map-canvas min-h-[45%] flex-1" />
+      {/* Карту оборачивает relative-контейнер: KPI области (PB-1, пункт 7)
+          накладывается на карту (паттерн Valuo — шкала цен на карте) и не
+          отнимает высоту у шторки: на 320×568 бюджет высоты вьюпорта уже
+          занят, и KPI в потоке сжимал bottom-sheet до некликабельности. */}
+      <div className="relative flex min-h-[45%] flex-1">
+        <div ref={wrapRef} className="map-canvas h-full w-full" />
+        {kpi && (
+          <div
+            className="map-kpi pointer-events-none absolute left-3 top-2 z-[3] flex max-w-[calc(100%_-_1.5rem)] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground tabular-nums"
+            aria-label={t('map.kpi_label')}
+          >
+            <span>
+              {t('map.kpi_avg')} <b className="font-semibold text-foreground">{kpi.avg}</b>
+            </span>
+            <span>
+              {t('map.kpi_median')} <b className="font-semibold text-foreground">{kpi.median}</b>
+            </span>
+            <span>
+              {t('map.kpi_range')}{' '}
+              <b className="font-semibold text-foreground">
+                {kpi.min}–{kpi.max}
+              </b>
+            </span>
+            <span>n={kpi.n}</span>
+          </div>
+        )}
+      </div>
       <div
         className="map-legend flex flex-wrap gap-x-2.5 gap-y-1.5 bg-background px-3 py-1.5 text-xs"
         aria-label={t('map.legend')}
@@ -319,7 +1172,7 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           </span>
         ))}
       </div>
-      <div className="flex flex-wrap gap-2 px-3 pt-2 pb-1">
+      <div className="relative flex flex-wrap gap-2 px-3 pt-2 pb-1">
         <button
           type="button"
           className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
@@ -339,10 +1192,58 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         <button
           type="button"
           className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
-          onClick={() => setFiltersOpen(true)}
+          onClick={() => {
+            setDraft(draftOf(stateRef.current))
+            setRangeInvalid(false)
+            setFiltersOpen(true)
+          }}
         >
           {t('objects.filter_title')}
         </button>
+        <button
+          type="button"
+          className="map-ctrl min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+          aria-expanded={layersOpen}
+          aria-haspopup="true"
+          onClick={() => setLayersOpen((v) => !v)}
+        >
+          {t('map.layers')}
+        </button>
+        {/* PB-1 (пункт 5): панель слоёв — поповер над кнопкой (bottom-full),
+            не блок в потоке: в потоке она отнимала ~150px вертикального
+            бюджета, и на 320×568 её нижние строки уходили под фиксированный
+            tabbar (чекбокс «Тепловая карта» недостижим). Состояние — в URL
+            (layers=…). */}
+        {layersOpen && (
+          <div
+            className="map-layers absolute bottom-full left-3 right-3 z-[6] mb-1 rounded-lg border border-border bg-card px-3 py-2 shadow-lg"
+            role="group"
+            aria-label={t('map.layers')}
+          >
+            {(
+              [
+                ['base', t('map.layer_base')],
+                ['cadastral', t('map.layer_cadastral')],
+                ['heat', t('map.layer_heat')],
+              ] as const
+            ).map(([id, label]) => (
+              <label
+                key={id}
+                className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground"
+              >
+                <input
+                  type="checkbox"
+                  checked={state.layers.includes(id)}
+                  onChange={(e) => toggleLayer(id, e.target.checked)}
+                />
+                {label}
+              </label>
+            ))}
+            {cadastralError && (
+              <div className="mt-1 text-[13px] text-destructive">{cadastralError}</div>
+            )}
+          </div>
+        )}
       </div>
       {error && (
         <div className="error map-err mx-3 my-2 whitespace-pre-wrap text-[15px] text-destructive">
@@ -364,6 +1265,33 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           <span className="block h-1 w-9 rounded-[2px] bg-border" aria-hidden="true" />
           <span>{t('map.in_view', { count: total })}</span>
         </button>
+        {/* PB-1 (пункт 3): сортировка — внутри sheet (критерий задания:
+            «в sheet есть контрол сортировки»); видна в среднем и
+            раскрытом положении, значения те же, что у сортировки списка
+            объектов (API из C52). Смена sort перезапрашивает список
+            (эффект listObjects зависит от state). */}
+        {sheet !== 'collapsed' && (
+          <label className="flex min-h-touch items-center gap-2 border-t border-border px-3">
+            <span className="sr-only">{t('objects.filter_sort')}</span>
+            <select
+              className="w-full border-0 bg-transparent p-0 text-sm text-foreground"
+              aria-label={t('objects.filter_sort')}
+              value={state.sort}
+              onChange={(e) => {
+                const next = { ...stateRef.current, sort: e.target.value }
+                setState(next)
+                writeUrl(true, next)
+              }}
+            >
+              <option value="date_desc">{t('objects.sort_date_desc')}</option>
+              <option value="date_asc">{t('objects.sort_date_asc')}</option>
+              <option value="price_asc">{t('objects.sort_price_asc')}</option>
+              <option value="price_desc">{t('objects.sort_price_desc')}</option>
+              <option value="ppsm_asc">{t('objects.sort_ppsm_asc')}</option>
+              <option value="ppsm_desc">{t('objects.sort_ppsm_desc')}</option>
+            </select>
+          </label>
+        )}
         {sheet === 'mid' && selected && (
           <a
             className="sheet-card row flex gap-3 border-b border-border px-3 pt-2 pb-4 text-inherit no-underline touch-manipulation"
@@ -401,10 +1329,15 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         onClose={() => setFiltersOpen(false)}
         className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
       >
-        <div className="mb-3">
-          <label className="block text-sm text-muted-foreground mb-1">
+        {/* PB-1 (пункт 2): фильтры map-view — те же группы, что у списка
+            (internal/api listParams); страна сохранена первой. */}
+        <div className="mb-3 grid gap-3">
+          <label className="block text-sm text-muted-foreground">
             {t('objects.filter_country')}
-            <select value={country} onChange={(e) => setCountry(e.target.value)}>
+            {/* Страна — черновик наравне с остальными: применяться
+                кнопкой «Применить» (иначе Apply затирал бы выбор
+                старым draft.country). */}
+            <select value={draft.country} onChange={(e) => setDraftField('country', e.target.value)}>
               {meta.countries.map((c) => (
                 <option key={c} value={c}>
                   {t(`countries.${c}`, { defaultValue: c })}
@@ -412,17 +1345,140 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               ))}
             </select>
           </label>
+          <label className="block text-sm text-muted-foreground">
+            {t('map.filter_deal')}
+            <select value={draft.deal_type} onChange={(e) => setDraftField('deal_type', e.target.value)}>
+              <option value="">{t('objects.all_deal_types')}</option>
+              {meta.deal_types.map((d) => (
+                <option key={d} value={d}>
+                  {t(`search.deal_${d}`, { defaultValue: d })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm text-muted-foreground">
+            {t('map.filter_property_type')}
+            <select
+              value={draft.property_type}
+              onChange={(e) => setDraftField('property_type', e.target.value)}
+            >
+              <option value="">{t('objects.all_property_types')}</option>
+              {PROPERTY_TYPES.map((p) => (
+                <option key={p} value={p}>
+                  {t(`objects.type_${p}`, { defaultValue: p })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="block text-sm text-muted-foreground">
+            <span className="mb-1 block">{t('map.filter_price')}</span>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="flex-1"
+                value={draft.price_min}
+                onChange={(e) => setDraftField('price_min', e.target.value)}
+                placeholder={priceMinLabel}
+                aria-label={priceMinLabel}
+              />
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="flex-1"
+                value={draft.price_max}
+                onChange={(e) => setDraftField('price_max', e.target.value)}
+                placeholder={priceMaxLabel}
+                aria-label={priceMaxLabel}
+              />
+            </div>
+          </div>
+          <div className="block text-sm text-muted-foreground">
+            <span className="mb-1 block">{t('map.filter_area')}</span>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="flex-1"
+                value={draft.area_min}
+                onChange={(e) => setDraftField('area_min', e.target.value)}
+                placeholder={t('search.area_min')}
+                aria-label={t('search.area_min')}
+              />
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className="flex-1"
+                value={draft.area_max}
+                onChange={(e) => setDraftField('area_max', e.target.value)}
+                placeholder={t('search.area_max')}
+                aria-label={t('search.area_max')}
+              />
+            </div>
+          </div>
+          <label className="block text-sm text-muted-foreground">
+            {t('map.filter_condition')}
+            <select
+              value={draft.condition}
+              onChange={(e) => setDraftField('condition', e.target.value)}
+            >
+              <option value="">{t('map.filter_any')}</option>
+              {CONDITIONS.map((c) => (
+                <option key={c} value={c}>
+                  {t(`objects.val_${c}`, { defaultValue: c })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm text-muted-foreground">
+            {t('objects.filter_rooms')}
+            <select value={draft.rooms} onChange={(e) => setDraftField('rooms', e.target.value)}>
+              <option value="">{t('objects.all_rooms')}</option>
+              {ROOM_OPTIONS.map((n) => (
+                <option key={n} value={String(n)}>
+                  {t('objects.rooms_n', { count: n })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm text-muted-foreground">
+            {t('map.filter_ownership')}
+            <select
+              value={draft.ownership_type}
+              onChange={(e) => setDraftField('ownership_type', e.target.value)}
+            >
+              <option value="">{t('map.filter_any')}</option>
+              {OWNERSHIPS.map((o) => (
+                <option key={o} value={o}>
+                  {t(`objects.val_${o}`, { defaultValue: o })}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        <button
-          type="button"
-          className="min-h-touch cursor-pointer rounded-[10px] border border-foreground bg-foreground px-[18px] py-2.5 text-base font-medium text-background"
-          onClick={() => {
-            setFiltersOpen(false)
-            if (mapRef.current) void load(mapRef.current)
-          }}
-        >
-          {t('objects.filter_apply')}
-        </button>
+        {rangeInvalid && (
+          <div className="mb-2 text-sm text-destructive">{t('objects.filter_range_invalid')}</div>
+        )}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="min-h-touch cursor-pointer rounded-[10px] border border-foreground bg-foreground px-[18px] py-2.5 text-base font-medium text-background"
+            onClick={applyFilters}
+          >
+            {t('objects.filter_apply')}
+          </button>
+          <button
+            type="button"
+            className="min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[18px] py-2.5 text-base font-medium text-foreground"
+            onClick={resetFilters}
+          >
+            {t('objects.empty_reset')}
+          </button>
+        </div>
       </Dialog>
     </div>
   )
@@ -468,6 +1524,14 @@ function SheetCard({
       : v?.price_deviation != null && v.price_deviation > 0
         ? 'text-dev-pos'
         : ''
+  // PB-1 (пункт 8): характеристики строки шторки — комнатам, площади,
+  // этажу, состоянию и году всегда место; пустые значения — «—».
+  const attrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
+  const av = (k: string): string | null =>
+    attrs[k] != null && attrs[k] !== '' ? String(attrs[k]) : null
+  const floor = av('floor')
+  const cond = av('condition')
+  const year = av('year_built')
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       {/* C51.3: заголовок карточки шторки — цена + адрес; статус
@@ -490,8 +1554,11 @@ function SheetCard({
       </span>
       <span className="row-facts mt-1.5 text-[13px] text-muted-foreground">
         {[
-          o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : null,
-          o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : null,
+          `${t('map.fact_area')}: ${o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : '—'}`,
+          `${t('map.fact_rooms')}: ${o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : '—'}`,
+          `${t('map.fact_floor')}: ${floor ?? '—'}`,
+          `${t('map.fact_condition')}: ${cond ? t(`objects.val_${cond}`, { defaultValue: cond }) : '—'}`,
+          `${t('map.fact_year')}: ${year ?? '—'}`,
           o.deal_type ? t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type }) : null,
         ]
           .filter(Boolean)

@@ -323,6 +323,46 @@
     max-height: 55dvh;
   }
 
+  /* --- Попап пина карты (PB-1, пункт 6): контент карты рисует
+     MapLibre своим DOM — утилитами не оформляется, остаётся классом.
+     Фон/текст — токены попапа (тёмная тема системная) */
+  .maplibregl-popup-content {
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border-radius: var(--radius-lg);
+  }
+  .maplibregl-popup-close-button {
+    color: var(--foreground);
+    font-size: 18px;
+  }
+  .map-pop {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .map-pop-title {
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .map-pop-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 1px 0;
+  }
+  .map-pop-k {
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  .map-pop-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--spacing-touch);
+    margin-top: 4px;
+    font-weight: 600;
+    color: var(--foreground);
+    text-decoration: underline;
+  }
+
   /* --- Служебное раскрытие экрана объекта (§6.3.7): native <details>,
      маркер снят, открытое состояние даёт отступ */
   details.service {
