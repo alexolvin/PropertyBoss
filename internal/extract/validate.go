@@ -4,15 +4,24 @@
 // validate.go — программная проверка ответа модели по реестру
 // атрибутов (ТЗ v4 §4.3). Провалившее значение отбрасывается, а не
 // «исправляется вручную»: догадка запрещена (ТЗ §0.3). Проверки:
-//   - enum: значение из allowed_values (регистр нормализуется —
-//     допустимые значения реестра хранятся в нижнем регистре);
+//   - enum: значение из allowed_values (сравнение без учёта регистра;
+//     в ответ сохраняется каноническая форма реестра — energy_class
+//     хранит A–G в верхнем регистре, C49: «G» отбраковывался как «g»);
 //   - int/float: число, целое для int, в диапазоне value_min..value_max.
 //     Границы — данные реестра (ТЗ §0.10); NULL в реестре — граница не
 //     задана, код домысливать её не вправе;
 //   - bool: только true/false;
-//   - площадь: жилая не больше общей (area_sqm ≤ total_area), если
-//     вторая площадь известна (из ответа или из уже сохранённых
-//     значений); недостоверная пара отбрасывается целиком.
+//   - пары (pairRules): первое значение не больше второго — жилая
+//     площадь не больше общей (area_sqm ≤ total_area), этаж не больше
+//     числа этажей дома (floor ≤ floors, C49 B2); если оба значения
+//     известны (из ответа или из уже сохранённых), недостоверная пара
+//     отбрасывается целиком.
+//
+// Поверх результата — evidenceGuards (C49 B1+B3): цитата значения
+// обязана быть дословно в тексте объявления (строгий контракт —
+// условие владельца 2026-12-08); monthly_expenses, равный цене
+// аренды, отбрасывается (вероятно, модель записала аренду как
+// расходы).
 //
 // Confidence модели — число 0..1; сверху ограничивается max_confidence
 // (ТЗ v4 §4.3: «уверенность модели, ограничена значением из конфига»).
@@ -27,6 +36,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"propertyboss/internal/attrules"
 )
 
 // attrSpec — атрибут реестра в виде, нужном проверке и промпту.
@@ -59,14 +70,19 @@ type validated struct {
 	Confidence float64 // min(confidence модели, max_confidence)
 }
 
-// areaPairs — пары площадей, где первая не должна превышать вторую
-// (ключи реестра).
-var areaPairs = [][2]string{{"area_sqm", "total_area"}}
+// pairRules — пары ключей реестра, где первое значение не должно
+// превышать второе; недостоверная пара отбрасывается целиком.
+// Площади: жилая ≤ общая. Этажи: этаж ≤ число этажей дома (C49 B2 —
+// зеркало дефекта 7409: модель записала этаж как число этажей).
+var pairRules = [][2]string{
+	{"area_sqm", "total_area"},
+	{"floor", "floors"},
+}
 
 // validateAttrs — проверяет атрибуты ответа по реестру. Возвращает
 // прошедшие (типизированные значения) и число отброшенных. known —
 // уже сохранённые значения объекта (attributes JSONB) для проверки
-// консистентности площадей.
+// консистентности пар (pairRules).
 func validateAttrs(got map[string]*extractedAttr, specs map[string]attrSpec, maxConf float64, known map[string]any) (out []validated, dropped int) {
 	for key, e := range got {
 		if e == nil || e.Value == nil {
@@ -103,7 +119,7 @@ func validateAttrs(got map[string]*extractedAttr, specs map[string]attrSpec, max
 		})
 	}
 
-	// Консистентность площадей — по состоянию объекта ПОСЛЕ записи:
+	// Консистентность пар — по состоянию объекта ПОСЛЕ записи:
 	// ответ плюс уже сохранённые.
 	merged := make(map[string]any, len(known)+len(out))
 	for k, v := range known {
@@ -113,14 +129,14 @@ func validateAttrs(got map[string]*extractedAttr, specs map[string]attrSpec, max
 		merged[v.Key] = v.Value
 	}
 	bad := map[string]bool{}
-	for _, pair := range areaPairs {
+	for _, pair := range pairRules {
 		a, ea := toFloat(merged[pair[0]])
 		b, eb := toFloat(merged[pair[1]])
 		if !ea || !eb {
 			continue // не числа — проверить нечем
 		}
 		if a > b {
-			// Жилая больше общей — данные недостоверны: оба значения
+			// Пара недостоверна (первое больше второго) — оба значения
 			// отбрасываем, а не «чиним».
 			bad[pair[0]] = true
 			bad[pair[1]] = true
@@ -140,6 +156,45 @@ func validateAttrs(got map[string]*extractedAttr, specs map[string]attrSpec, max
 	return out, dropped
 }
 
+// evidenceGuards — пост-валидация C49 (B1+B3) поверх результата
+// validateAttrs. B1 (строгий контракт — условие владельца 2026-12-08):
+// цитата значения обязана быть дословно в тексте объявления; сравнение
+// через attrules.Normalize (тот же, что в CheckMine: регистр и кратность
+// пробелов не значимы). Пустая цитата — та же отбраковка: без
+// доказательства значение не записывается (дефолт-филл 0 без фразы в
+// тексте умирает здесь). B3: monthly_expenses, равный цене аренды
+// (в основных единицах — масштаб через money.Currency.Scale, экспонента
+// из справочника currencies, не литерал), отбрасывается: на Rentals
+// цена — это nájem, и совпадение «расходов» с ним почти наверняка
+// запись аренды как расходов (дефект 28176).
+func evidenceGuards(valid []validated, got map[string]*extractedAttr, text string, rentPrice *float64) (kept []validated, qMissing, qMismatch, rentDup int) {
+	normText := attrules.Normalize(text)
+	kept = valid[:0]
+	for _, v := range valid {
+		e := got[v.Key]
+		q := ""
+		if e != nil {
+			q = attrules.Normalize(e.Quote)
+		}
+		if q == "" {
+			qMissing++
+			continue
+		}
+		if !strings.Contains(normText, q) {
+			qMismatch++
+			continue
+		}
+		if rentPrice != nil && v.Key == "monthly_expenses" {
+			if f, ok := toFloat(v.Value); ok && f == *rentPrice {
+				rentDup++
+				continue
+			}
+		}
+		kept = append(kept, v)
+	}
+	return kept, qMissing, qMismatch, rentDup
+}
+
 func quoteIsLivingArea(q string) bool {
 	s := strings.ToLower(q)
 	living := strings.Contains(s, "obytn") || strings.Contains(s, "užitn") || strings.Contains(s, "uzitn")
@@ -149,7 +204,7 @@ func quoteIsLivingArea(q string) bool {
 
 // normValue — приводит значение ответа к типу реестра или сообщает,
 // что проверка провалена. int → int64, float → float64, bool → bool,
-// enum → строка в нижнем регистре.
+// enum → каноническая строка реестра (сравнение без учёта регистра).
 func normValue(v any, spec attrSpec) (any, bool) {
 	switch spec.DataType {
 	case "bool":
@@ -170,8 +225,10 @@ func normValue(v any, spec attrSpec) (any, bool) {
 		}
 		s = strings.ToLower(strings.TrimSpace(s))
 		for _, allowed := range spec.Values {
-			if s == allowed {
-				return s, true
+			// Регистр значения модели не значим: сохраняется каноническая
+			// форма реестра (для energy_class — A–G в верхнем регистре).
+			if strings.EqualFold(s, allowed) {
+				return allowed, true
 			}
 		}
 		return nil, false

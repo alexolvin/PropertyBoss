@@ -67,12 +67,15 @@ func TestParseResponseThinkPrefix(t *testing.T) {
 
 func testSpecs() map[string]attrSpec {
 	return map[string]attrSpec{
-		"rooms":      {Key: "rooms", DataType: "int", Min: pf(0), Max: pf(30)},
-		"area_sqm":   {Key: "area_sqm", DataType: "float", Min: pf(1), Max: pf(5000)},
-		"total_area": {Key: "total_area", DataType: "float", Min: pf(1), Max: pf(5000)},
-		"condition":  {Key: "condition", DataType: "enum", Values: []string{"old", "good"}},
-		"has_garden": {Key: "has_garden", DataType: "bool"},
-		"year_built": {Key: "year_built", DataType: "int", Min: pf(1800), Max: pf(2026)},
+		"rooms":            {Key: "rooms", DataType: "int", Min: pf(0), Max: pf(30)},
+		"area_sqm":         {Key: "area_sqm", DataType: "float", Min: pf(1), Max: pf(5000)},
+		"total_area":       {Key: "total_area", DataType: "float", Min: pf(1), Max: pf(5000)},
+		"condition":        {Key: "condition", DataType: "enum", Values: []string{"old", "good"}},
+		"has_garden":       {Key: "has_garden", DataType: "bool"},
+		"year_built":       {Key: "year_built", DataType: "int", Min: pf(1800), Max: pf(2026)},
+		"floor":            {Key: "floor", DataType: "int", Min: pf(0), Max: pf(60)},
+		"floors":           {Key: "floors", DataType: "int", Min: pf(1), Max: pf(60)},
+		"monthly_expenses": {Key: "monthly_expenses", DataType: "float", Min: pf(0), Max: pf(100000)},
 	}
 }
 
@@ -176,6 +179,28 @@ func TestValidateAttrs(t *testing.T) {
 			wantDropped: 1,
 		},
 		{
+			// B2 (C49): этаж не больше числа этажей дома; пара
+			// недостоверна — отбрасываются оба значения (дефект 7409).
+			name: "floor > floors in response",
+			got: map[string]*extractedAttr{
+				"floor":  val("floor", float64(2), 0.9),
+				"floors": val("floors", float64(1), 0.9),
+			},
+			wantDropped: 2,
+		},
+		{
+			name:        "floor > known floors",
+			got:         map[string]*extractedAttr{"floor": val("floor", float64(3), 0.9)},
+			known:       map[string]any{"floors": float64(2)},
+			wantDropped: 1,
+		},
+		{
+			name:     "floor within known floors",
+			got:      map[string]*extractedAttr{"floor": val("floor", float64(2), 0.9)},
+			known:    map[string]any{"floors": float64(3)},
+			wantKeys: []string{"floor"},
+		},
+		{
 			name: "total_area from obytná quote is living area",
 			got: map[string]*extractedAttr{
 				"total_area": func() *extractedAttr {
@@ -213,12 +238,160 @@ func TestValidateAttrs(t *testing.T) {
 	}
 }
 
+// C49 defect: energy_class в реестре хранит A–G в верхнем регистре;
+// регистр значения модели не значим — в ответ сохраняется каноническая
+// форма реестра («g» из ответа → «G», как в реестре).
+func TestValidateAttrsEnumCanonicalForm(t *testing.T) {
+	specs := map[string]attrSpec{
+		"energy_class": {Key: "energy_class", DataType: "enum", Values: []string{"A", "G"}},
+	}
+	out, dropped := validateAttrs(
+		map[string]*extractedAttr{"energy_class": val("energy_class", "g", 0.7)},
+		specs, 0.9, nil)
+	if dropped != 0 || len(out) != 1 || out[0].Value != "G" {
+		t.Fatalf("каноническая форма не сохранена: %+v, dropped %d", out, dropped)
+	}
+}
+
 func TestValidateConfidenceCapped(t *testing.T) {
 	out, _ := validateAttrs(
 		map[string]*extractedAttr{"rooms": val("rooms", float64(2), 0.95)},
 		testSpecs(), 0.5, nil)
 	if len(out) != 1 || out[0].Confidence != 0.5 {
 		t.Fatalf("потолок не применён: %+v", out)
+	}
+}
+
+// --- evidenceGuards (C49 B1+B3) ---
+
+func TestEvidenceGuards(t *testing.T) {
+	text := "Prodej bytu 3+1 v Brně. Náklady na měsíc 2000 Kč. Byt se nachází v 2. patře."
+	conf := 0.9
+	got := func(key string, v any, quote string) map[string]*extractedAttr {
+		return map[string]*extractedAttr{key: {Value: v, Confidence: &conf, Quote: quote}}
+	}
+	vals := func(key string, v any) []validated {
+		return []validated{{Key: key, Value: v, Confidence: 0.9}}
+	}
+	rent := pf(2000) // цена аренды = 2000
+	otherRent := pf(15000)
+	cases := []struct {
+		name         string
+		got          map[string]*extractedAttr
+		valid        []validated
+		rentPrice    *float64
+		wantKeys     []string
+		wantMissing  int
+		wantMismatch int
+		wantRentDup  int
+	}{
+		{
+			name:     "B1: цитата из текста — значение остаётся",
+			got:      got("monthly_expenses", float64(2000), "Náklady na měsíc 2000 Kč"),
+			valid:    vals("monthly_expenses", float64(2000)),
+			wantKeys: []string{"monthly_expenses"},
+		},
+		{
+			name:         "B1: цитата не из текста — отбрасывается",
+			got:          got("monthly_expenses", float64(2000), "Náklady 3000 Kč"),
+			valid:        vals("monthly_expenses", float64(2000)),
+			wantMismatch: 1,
+		},
+		{
+			name:        "B1: пустая цитата — отбрасывается (дефолт-филл без доказательства)",
+			got:         got("monthly_expenses", float64(2000), ""),
+			valid:       vals("monthly_expenses", float64(2000)),
+			wantMissing: 1,
+		},
+		{
+			// Регистр и кратность пробелов — Normalize (тот же, что в
+			// CheckMine): сравнение нечувствительно к ним.
+			name:     "B1: регистр/пробелы отличаются — Normalize совпал",
+			got:      got("monthly_expenses", float64(2000), "náklady   na MĚSÍC 2000 kč"),
+			valid:    vals("monthly_expenses", float64(2000)),
+			wantKeys: []string{"monthly_expenses"},
+		},
+		{
+			// B3 (C49): monthly_expenses == цена аренды на rentals —
+			// почти наверняка модель записала аренду как расходы (28176).
+			name:        "B3: расходы равны цене аренды — отбрасываются",
+			got:         got("monthly_expenses", float64(2000), "Náklady na měsíc 2000 Kč"),
+			valid:       vals("monthly_expenses", float64(2000)),
+			rentPrice:   rent,
+			wantRentDup: 1,
+		},
+		{
+			name:      "B3: расходы не равны цене аренды — остаются",
+			got:       got("monthly_expenses", float64(2000), "Náklady na měsíc 2000 Kč"),
+			valid:     vals("monthly_expenses", float64(2000)),
+			rentPrice: otherRent,
+			wantKeys:  []string{"monthly_expenses"},
+		},
+		{
+			name:        "B3: целое значение, равное аренде — отбрасывается",
+			got:         got("monthly_expenses", int64(2000), "Náklady na měsíc 2000 Kč"),
+			valid:       vals("monthly_expenses", int64(2000)),
+			rentPrice:   rent,
+			wantRentDup: 1,
+		},
+		{
+			name:     "B3: продажа (цены аренды нет) — остаются",
+			got:      got("monthly_expenses", float64(2000), "Náklady na měsíc 2000 Kč"),
+			valid:    vals("monthly_expenses", float64(2000)),
+			wantKeys: []string{"monthly_expenses"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			kept, qMissing, qMismatch, rentDup := evidenceGuards(tc.valid, tc.got, text, tc.rentPrice)
+			if len(kept) != len(tc.wantKeys) {
+				t.Fatalf("осталось: %d, ожидалось %d: %+v", len(kept), len(tc.wantKeys), kept)
+			}
+			for _, v := range kept {
+				found := false
+				for _, k := range tc.wantKeys {
+					if v.Key == k {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("неожиданный ключ %q", v.Key)
+				}
+			}
+			if qMissing != tc.wantMissing || qMismatch != tc.wantMismatch || rentDup != tc.wantRentDup {
+				t.Fatalf("счётчики: missing %d (ож. %d), mismatch %d (ож. %d), rentDup %d (ож. %d)",
+					qMissing, tc.wantMissing, qMismatch, tc.wantMismatch, rentDup, tc.wantRentDup)
+			}
+		})
+	}
+}
+
+// --- candObj.rentPrice (C49 B3) ---
+
+func TestCandObjRentPrice(t *testing.T) {
+	czk := "CZK"
+	eur := "EUR"
+	exp := 2
+	minor := int64(2327900) // 23279 CZK в халержах (объект 28176)
+
+	// Масштаб — через money.Currency.Scale() (экспонента из справочника
+	// currencies), не литерал 100 — условие владельца C49.
+	o := candObj{dealType: "rent", priceMinor: &minor, currency: &czk, exponent: &exp}
+	rp := o.rentPrice()
+	if rp == nil || *rp != 23279 {
+		t.Fatalf("2327900 минорных / масштаб = %v, ожидалось 23279", rp)
+	}
+	if sale := (candObj{dealType: "sale", priceMinor: &minor, currency: &czk, exponent: &exp}).rentPrice(); sale != nil {
+		t.Fatal("продажа: ожидался nil")
+	}
+	if noPrice := (candObj{dealType: "rent", currency: &czk, exponent: &exp}).rentPrice(); noPrice != nil {
+		t.Fatal("без цены: ожидался nil")
+	}
+	if noExp := (candObj{dealType: "rent", priceMinor: &minor, currency: &czk}).rentPrice(); noExp != nil {
+		t.Fatal("без экспоненты: ожидался nil")
+	}
+	if rp2 := (candObj{dealType: "rent", priceMinor: &minor, currency: &eur, exponent: &exp}).rentPrice(); rp2 == nil || *rp2 != 23279 {
+		t.Fatalf("EUR: %v", rp2)
 	}
 }
 

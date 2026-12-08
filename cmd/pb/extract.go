@@ -115,6 +115,8 @@ func runExtractRun(ctx context.Context, cfg *config.Config, args []string) error
 		rep.CallErrors, rep.ParseFailed, rep.Valid, rep.Dropped, rep.Tokens)
 	log.Printf("extract: мининга %d, без цитаты %d, промоутед шаблонов %d, готово к промоушну (ждёт ревизии) %d, зеркал заполнено %d",
 		rep.Mined, rep.NoQuote, rep.Promoted, rep.Ready, rep.MirrorFilled)
+	log.Printf("extract: evidence guards: без цитаты %d, цитата не из текста %d, расходы=аренда %d",
+		rep.QuoteMissing, rep.QuoteMismatch, rep.RentDup)
 	if rep.ShadowDone+rep.ShadowMismatch+rep.ShadowPending+rep.ShadowErrors > 0 {
 		log.Printf("extract: теневой контроль: совпало %d, расхождений %d, pending %d, ошибок %d",
 			rep.ShadowDone, rep.ShadowMismatch, rep.ShadowPending, rep.ShadowErrors)

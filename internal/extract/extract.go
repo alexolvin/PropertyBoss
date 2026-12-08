@@ -48,6 +48,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"propertyboss/internal/attrules"
+	"propertyboss/internal/money"
 )
 
 // Config — параметры прогона (зеркало config.Config.Extract;
@@ -79,17 +80,25 @@ type Config struct {
 
 // Report — результат прогона.
 type Report struct {
-	Candidates  int  // кандидатов выбрано
-	Extracted   int  // успешных обращений к модели
-	Skipped     int  // идемпотентность: уже извлекалось
-	TooLong     int  // описание длиннее max_chars — не отправлялось
-	NoMissing   int  // пропавших атрибутов не оказалось (гонка с enrich)
-	CallErrors  int  // ошибки обращения — повторится в следующем прогоне
-	ParseFailed int  // модель ответила, но ответ не JSON — значений нет
-	Valid       int  // значений записано
-	Dropped     int  // значений отброшено проверкой по реестру
-	Tokens      int  // токенов потрачено этим прогоном
-	BudgetHit   bool // бюджет исчерпан — прогон остановлен
+	Candidates  int // кандидатов выбрано
+	Extracted   int // успешных обращений к модели
+	Skipped     int // идемпотентность: уже извлекалось
+	TooLong     int // описание длиннее max_chars — не отправлялось
+	NoMissing   int // пропавших атрибутов не оказалось (гонка с enrich)
+	CallErrors  int // ошибки обращения — повторится в следующем прогоне
+	ParseFailed int // модель ответила, но ответ не JSON — значений нет
+	Valid       int // значений записано
+	Dropped     int // значений отброшено проверкой по реестру
+	// Evidence guards (C49 B1+B3): отбраковка пост-валидации —
+	// значения без дословной цитаты в тексте объявления
+	// (QuoteMissing — цитаты нет вовсе, QuoteMismatch — цитата не
+	// нашлась в тексте) и monthly_expenses, равный цене аренды
+	// (RentDup — запись аренды как расходов).
+	QuoteMissing  int
+	QuoteMismatch int
+	RentDup       int
+	Tokens        int  // токенов потрачено этим прогоном
+	BudgetHit     bool // бюджет исчерпан — прогон остановлен
 	// Мининг: шаблонов создано/усилено; значений без доказательной цитаты
 	// (не минятся); candidate → active в конце прогона (только если
 	// авто-промоушн включён); готово к промоушну, ждёт ревизии (если удержан).
@@ -123,7 +132,26 @@ Area keys are different quantities. Never copy one number into another key just 
 - area_sqm: living/usable interior area only. Czech: obytná plocha, užitná plocha. Not celková, not pozemek.
 - total_area: gross/total area of the building or unit. Czech: celková plocha, celková výměra of the house/flat (not the land). Never copy obytná/užitná into total_area. If the listing only states obytná/užitná, omit total_area.
 - plot_area: land/garden/plot. Czech: pozemek, plocha pozemku, zahrada, parcela. Never a building floor area.
-If the same phrase would fill two area keys with the same number, keep only the key whose definition matches that phrase.`
+If the same phrase would fill two area keys with the same number, keep only the key whose definition matches that phrase.
+
+Floor and floors are different quantities. Never copy one into another.
+- floor: which floor the unit is on. Czech: v X. patře, X. nadzemním podlaží, X.NP. «v prvním patře» states floor = 1, NOT floors = 1.
+- floors: how many floors the building has. Czech: počet podlaží, X-podlažní dům.
+
+Ownership type and seller type answer different questions.
+- ownership_type: legal form of ownership. Czech: osobní vlastnictví, družstevní vlastnictví.
+- seller_type: who is selling. Czech: soukromý inzerent, realitní kancelář, developer. «osobní vlastnictví» says nothing about the seller.
+
+Monthly expenses are monthly operating costs, not rent.
+- monthly_expenses: náklady, provozní náklady, služby, energie za měsíc. Not nájem (rent), not the price, not kauce (deposit).
+
+Condition and renovation keys describe the unit (flat), not the building, unless the text says otherwise.
+- A building-level feature (construction material, revitalization of the house, number of floors) does not transfer to the unit automatically.
+- panel_renovation applies only to panel houses: a masonry (zděný) house → omit. «prochází zateplením/rekonstrukcí» = in progress → omit; the registry has no "in progress" value (only original, revitalized).
+
+No phrase — omit, do not fill a default. A plausible default is not a stated value: if the text never states monthly costs, omit monthly_expenses; 0 is not a default.
+
+Before answering, re-read every quote you wrote: it must support its value. If a quote contradicts the value, omit the attribute.`
 
 // Run — прогон извлечения по кандидатам (limit <= 0 — все;
 // country — пусто или ISO-код). sample=true — пропорциональная случайная
@@ -259,6 +287,30 @@ type candObj struct {
 	country string
 	desc    string
 	attrs   map[string]any // objects.attributes
+	// B3 (C49): тип сделки и цена — для отбраковки monthly_expenses,
+	// равного цене аренды (модель записывает nájem как расходы).
+	dealType   string  // objects.deal_type
+	priceMinor *int64  // objects.current_price_minor (минорные единицы)
+	currency   *string // objects.currency
+	exponent   *int    // currencies.exponent — масштаб из справочника
+}
+
+// rentPrice — цена аренды в основных единицах валюты (B3):
+// current_price_minor / Scale. Масштаб — money.Currency.Scale
+// (10^Exponent, экспонента из справочника currencies), не литерал:
+// условие владельца C49 — сравнивать через функцию, не через 100.
+// nil — цена аренды неизвестна (не rent, нет цены/валюты/экспоненты):
+// проверка B3 не выполняется.
+func (o candObj) rentPrice() *float64 {
+	if o.dealType != "rent" || o.priceMinor == nil || o.currency == nil || o.exponent == nil {
+		return nil
+	}
+	scale := money.Currency{Code: *o.currency, Exponent: *o.exponent}.Scale()
+	if scale <= 0 {
+		return nil
+	}
+	f := float64(*o.priceMinor) / float64(scale)
+	return &f
 }
 
 // candidateFilter — условие кандидата (ТЗ v4 §4.3): есть детальная
@@ -287,8 +339,11 @@ func candidates(ctx context.Context, pool *pgxpool.Pool, limit int, country stri
 		return fmt.Sprintf("$%d", len(args))
 	}
 	c := ph(country)
-	q := "SELECT o.id, o.country, o.description_original, o.attributes\nFROM objects o\nWHERE " +
-		candidateFilter(c) + "\nORDER BY o.id"
+	q := "SELECT o.id, o.country, o.description_original, o.attributes,\n" +
+		"       o.deal_type, o.current_price_minor, o.currency, c.exponent\n" +
+		"FROM objects o\n" +
+		"LEFT JOIN currencies c ON c.code = o.currency\n" +
+		"WHERE " + candidateFilter(c) + "\nORDER BY o.id"
 	if limit > 0 {
 		q += " LIMIT " + ph(limit)
 	}
@@ -301,7 +356,8 @@ func candidates(ctx context.Context, pool *pgxpool.Pool, limit int, country stri
 	for rows.Next() {
 		var o candObj
 		var attrsRaw []byte
-		if err := rows.Scan(&o.id, &o.country, &o.desc, &attrsRaw); err != nil {
+		if err := rows.Scan(&o.id, &o.country, &o.desc, &attrsRaw,
+			&o.dealType, &o.priceMinor, &o.currency, &o.exponent); err != nil {
 			return nil, fmt.Errorf("extract: чтение кандидатов: %w", err)
 		}
 		o.attrs = map[string]any{}
@@ -392,8 +448,12 @@ func loadObject(ctx context.Context, pool *pgxpool.Pool, id int64) (candObj, err
 	var attrsRaw []byte
 	var desc *string
 	err := pool.QueryRow(ctx, `
-		SELECT o.id, o.country, o.description_original, o.attributes
-		FROM objects o WHERE o.id = $1`, id).Scan(&o.id, &o.country, &desc, &attrsRaw)
+		SELECT o.id, o.country, o.description_original, o.attributes,
+		       o.deal_type, o.current_price_minor, o.currency, c.exponent
+		FROM objects o
+		LEFT JOIN currencies c ON c.code = o.currency
+		WHERE o.id = $1`, id).Scan(&o.id, &o.country, &desc, &attrsRaw,
+		&o.dealType, &o.priceMinor, &o.currency, &o.exponent)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return candObj{}, nil
@@ -452,7 +512,7 @@ func extractOne(ctx context.Context, pool *pgxpool.Pool, client *Client, c *Conf
 	rep.Extracted++
 	rep.Tokens += tokens
 
-	if err := markExtracted(ctx, pool, o.id, c.Model, c.AttrListVersion, hash, tokens); err != nil {
+	if err := markExtracted(ctx, pool, o.id, c.Model, c.AttrListVersion, hash, tokens, text); err != nil {
 		return fmt.Errorf("extract: учёт вызова: %w", err)
 	}
 
@@ -468,6 +528,14 @@ func extractOne(ctx context.Context, pool *pgxpool.Pool, client *Client, c *Conf
 	}
 	valid, dropped := validateAttrs(got, specs, c.MaxConfidence, o.attrs)
 	rep.Dropped += dropped
+	// C49 B1+B3 (evidenceGuards): дословная цитата значения в тексте
+	// объявления и expenses ≠ цена аренды — поверх проверки по
+	// реестру (масштаб цены — money.Currency.Scale, не литерал).
+	kept, qMissing, qMismatch, rentDup := evidenceGuards(valid, got, o.desc, o.rentPrice())
+	rep.QuoteMissing += qMissing
+	rep.QuoteMismatch += qMismatch
+	rep.RentDup += rentDup
+	valid = kept
 	if len(valid) == 0 {
 		return nil
 	}
@@ -646,12 +714,15 @@ func alreadyExtracted(ctx context.Context, pool *pgxpool.Pool, objID int64, hash
 // markExtracted — учёт вызова (идемпотентность + бюджет). model —
 // модель из конфига (стабильная часть ключа); реальное имя,
 // обслужившее запрос, — в attribute_values.model (провенанс).
-func markExtracted(ctx context.Context, pool *pgxpool.Pool, objID int64, model, listVersion, hash string, tokens int) error {
+// raw — сырой ответ модели (B4, C49): цитаты числовых атрибутов
+// невосстановимы из шаблонов мининга (цифры в pattern запрещены),
+// вердикция повторного прогона обязана видеть полный ответ.
+func markExtracted(ctx context.Context, pool *pgxpool.Pool, objID int64, model, listVersion, hash string, tokens int, raw string) error {
 	_, err := pool.Exec(ctx, `
-		INSERT INTO llm_extractions (object_id, model, attr_list_version, source_hash, tokens)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO llm_extractions (object_id, model, attr_list_version, source_hash, tokens, raw_response)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (object_id, model, attr_list_version, source_hash) DO NOTHING`,
-		objID, model, listVersion, hash, tokens)
+		objID, model, listVersion, hash, tokens, raw)
 	return err
 }
 

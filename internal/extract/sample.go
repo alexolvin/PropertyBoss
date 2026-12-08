@@ -200,8 +200,10 @@ LIMIT $3`, selArgs...)
 	log.Printf("extract: выборка: id (%d): %s", len(ids), strings.Join(idStrs, ", "))
 
 	frows, err := pool.Query(ctx, `
-SELECT o.id, o.country, o.description_original, o.attributes
+SELECT o.id, o.country, o.description_original, o.attributes,
+       o.deal_type, o.current_price_minor, o.currency, c.exponent
 FROM objects o
+LEFT JOIN currencies c ON c.code = o.currency
 WHERE o.id = ANY($1)
 ORDER BY o.id`, []any{ids}...)
 	if err != nil {
@@ -212,7 +214,8 @@ ORDER BY o.id`, []any{ids}...)
 	for frows.Next() {
 		var o candObj
 		var attrsRaw []byte
-		if err := frows.Scan(&o.id, &o.country, &o.desc, &attrsRaw); err != nil {
+		if err := frows.Scan(&o.id, &o.country, &o.desc, &attrsRaw,
+			&o.dealType, &o.priceMinor, &o.currency, &o.exponent); err != nil {
 			return nil, fmt.Errorf("extract: выборка: чтение объектов: %w", err)
 		}
 		o.attrs = map[string]any{}

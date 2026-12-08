@@ -84,6 +84,21 @@ func TestStringRoundTrip(t *testing.T) {
 	}
 }
 
+// Scale — множитель минорных единиц валюты (10^Exponent): тот же pow10,
+// что использует Parse/String. Проверка B3 (C49) сравнивает через него,
+// а не через литерал 100.
+func TestCurrencyScale(t *testing.T) {
+	if got := czkc.Scale(); got != 100 {
+		t.Errorf("CZK Scale = %d, ожидалось 100", got)
+	}
+	if got := eurc.Scale(); got != 100 {
+		t.Errorf("EUR Scale = %d, ожидалось 100", got)
+	}
+	if got := (Currency{Code: "JPY", Exponent: 0}).Scale(); got != 1 {
+		t.Errorf("JPY Scale = %d, ожидалось 1", got)
+	}
+}
+
 // Классическая ловушка float (0.1 + 0.2 ≠ 0.3) обязана пройти точно.
 func TestNoFloatClassic(t *testing.T) {
 	a := mustParse(t, "0.10", eurc)
