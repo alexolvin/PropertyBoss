@@ -331,6 +331,8 @@
     "yes": "yes",
     "no": "no",
     "rooms_n": "{{count}} rooms",
+    "rooms_kk": "{{count}}+kk",
+    "rooms_plus1": "{{count}}+1",
     "data_as_of": "data as of {{time}}",
     "detail_location": "Location",
     "zone": "Zone",

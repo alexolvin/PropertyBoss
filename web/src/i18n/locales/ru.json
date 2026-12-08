@@ -331,6 +331,8 @@
     "yes": "да",
     "no": "нет",
     "rooms_n": "{{count}} комн.",
+    "rooms_kk": "{{count}}+kk",
+    "rooms_plus1": "{{count}}+1",
     "data_as_of": "данные на {{time}}",
     "detail_location": "Расположение",
     "zone": "Зона",

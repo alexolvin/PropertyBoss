@@ -372,7 +372,9 @@ export interface ObjectsParams {
   price_max?: number
   area_min?: number
   area_max?: number
-  rooms?: number
+  // PB-3: токен (6plus / <n>kk / <n>plus1) или число — сервер разбирает
+  // на своей стороне; String()-сериализация одинакова.
+  rooms?: number | string
   zone_id?: number
   seller_type?: string
   dev_class?: string
@@ -479,7 +481,9 @@ export interface MapQuery {
   price_max?: number
   area_min?: number
   area_max?: number
-  rooms?: number
+  // PB-3: токен (6plus / <n>kk / <n>plus1) или число — сервер разбирает
+  // на своей стороне; String()-сериализация одинакова.
+  rooms?: number | string
   condition?: string
   ownership_type?: string
 }

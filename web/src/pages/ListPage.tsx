@@ -86,6 +86,10 @@ const SELLER_TYPES = ['private', 'agency', 'developer', 'auction_organizer']
 const DEV_CLASSES = ['far_below', 'below', 'near', 'above', 'far_above', 'none']
 const PHOTO_VALUES = ['true', 'false']
 
+// PB-3: additive-расширение select «Комнаты» (те же токены, что в MapPage:
+// kk-нотация и «6 и более» разбираются на стороне API из disposition).
+const ROOM_EXTRA = ['1kk', '1plus1', '2kk', '2plus1', '3kk', '3plus1', '4kk', '4plus1', '5kk', '5plus1', '6plus'] as const
+
 // URL публичный: значения, которые API отклонило бы (400), заменяются
 // дефолтами при чтении — битая расшаренная ссылка показывает список,
 // а не ошибку сервера.
@@ -100,7 +104,9 @@ function sanitizeQuery(q: ListQuery): ListQuery {
     const v = parseFloat(q[k])
     if (q[k] !== '' && !(Number.isFinite(v) && v >= 0)) q[k] = ''
   }
-  if (!/^\d{1,2}$/.test(q.rooms) || Number(q.rooms) < 1) q.rooms = ''
+  if (!/^\d{1,2}$/.test(q.rooms) || Number(q.rooms) < 1) {
+    if (!(ROOM_EXTRA as readonly string[]).includes(q.rooms)) q.rooms = ''
+  }
   if (!/^\d+$/.test(q.zone_id) || Number(q.zone_id) < 1) q.zone_id = ''
   return q
 }
@@ -175,6 +181,12 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   const [brokenCovers, setBrokenCovers] = useState<Set<number>>(new Set())
 
   const [sheetOpen, setSheetOpen] = useState(false)
+  // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
+  const roomOptionLabel = (v: string): string => {
+    if (v === '6plus') return t('objects.val_sixAndMore')
+    if (v.endsWith('kk')) return t('objects.rooms_kk', { count: Number(v.slice(0, -2)) })
+    return t('objects.rooms_plus1', { count: Number(v.slice(0, -5)) })
+  }
   // Черновик листа — отдельно от применённого query: список меняется
   // только по «Применить» (макет Этапа 2).
   const [draft, setDraft] = useState<ListQuery>(query)
@@ -213,7 +225,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
       price_max: toMinor(q.price_max),
       area_min: num(q.area_min),
       area_max: num(q.area_max),
-      rooms: q.rooms === '' ? undefined : Number(q.rooms),
+      rooms: q.rooms === '' ? undefined : q.rooms,
       zone_id: q.zone_id === '' ? undefined : Number(q.zone_id),
       seller_type: q.seller_type || undefined,
       dev_class: q.dev_class || undefined,
@@ -933,9 +945,14 @@ export default function ListPage({ meta, displayCurrency }: Props) {
             {t('objects.filter_rooms')}
             <select value={draft.rooms} onChange={(e) => setDraftField('rooms', e.target.value)}>
               <option value="">{t('objects.all_rooms')}</option>
-              {[1, 2, 3, 4, 5].map((n) => (
+              {[1, 2, 3, 4, 5, 6].map((n) => (
                 <option key={n} value={String(n)}>
                   {t('objects.rooms_n', { count: n })}
+                </option>
+              ))}
+              {ROOM_EXTRA.map((v) => (
+                <option key={v} value={v}>
+                  {roomOptionLabel(v)}
                 </option>
               ))}
             </select>

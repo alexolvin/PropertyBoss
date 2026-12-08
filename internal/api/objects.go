@@ -472,6 +472,23 @@ var devClassFilter = map[string]string{
 	"none":      "v.price_deviation IS NULL",
 }
 
+// roomsDispositionCodes — PB-3: kk-нотация → коды disposition для
+// строчного сопоставления с objects.attributes->>'disposition' (lower()).
+// Словарь — ulovdomov (миграция 0046) и LEGACY-коды DISP_ (слой отображения
+// ObjectPage). Схема не меняется — сопоставление на уровне запроса.
+var roomsDispositionCodes = map[string][]string{
+	"1kk":    {"onepluskk", "onepluskitchenette"},
+	"1plus1": {"oneplusone", "disp_1_1"},
+	"2kk":    {"twopluskk", "twopluskitchenette"},
+	"2plus1": {"twoplusone"},
+	"3kk":    {"threepluskk", "threepluskitchenette", "disp_3_kk"},
+	"3plus1": {"threeplusone"},
+	"4kk":    {"fourpluskk", "fourpluskitchenette"},
+	"4plus1": {"fourplusone"},
+	"5kk":    {"fivepluskk", "fivepluskitchenette"},
+	"5plus1": {"fiveplusone"},
+}
+
 // listParams — все допустимые параметры списка (U27: неизвестный — 400
 // с именем, молчаливое игнорирование параметра — дефект).
 var listParams = map[string]bool{
@@ -549,12 +566,33 @@ func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 	if areaMax != nil {
 		add("objects.area_sqm <= $%d", *areaMax)
 	}
+	// PB-3: rooms — additive-расширение до полноты Valuo: "6plus"
+	// (rooms >= 6) и kk-нотация (<n>kk / <n>plus1) разбираются на уровне
+	// запроса из attributes->>'disposition', без изменения схемы.
 	if v := r.URL.Query().Get("rooms"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 32 {
-			return httpError(http.StatusBadRequest, "rooms: целое 1..32")
+		switch v {
+		case "6plus":
+			add("objects.rooms >= $%d", 6)
+		default:
+			if codes, ok := roomsDispositionCodes[v]; ok {
+				// Не через add(): cond уже отформатирован, а Sprintf без
+				// вербаторов дописал бы «%!(EXTRA …)» прямо в SQL.
+				ph := make([]string, len(codes))
+				codesAny := make([]any, len(codes))
+				for i := range codes {
+					ph[i] = fmt.Sprintf("$%d", len(*args)+1+i)
+					codesAny[i] = codes[i]
+				}
+				*conds = append(*conds, "lower(objects.attributes->>'disposition') IN ("+strings.Join(ph, ", ")+")")
+				*args = append(*args, codesAny...)
+			} else {
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 1 || n > 32 {
+					return httpError(http.StatusBadRequest, "rooms: целое 1..32 | 6plus | <n>kk | <n>plus1")
+				}
+				add("objects.rooms = $%d", n)
+			}
 		}
-		add("objects.rooms = $%d", n)
 	}
 	if v := r.URL.Query().Get("zone_id"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -599,12 +637,14 @@ func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 	// расширяют полноту фильтров до Valuo; реестр и извлечение не меняются.
 	// newBuild и municipal присутствуют в данных; statni_obecni — значение
 	// Valuo, разворачивается в statni|municipal; luxusni/jiny — пустая выборка.
+	// PB-3 (additive): preReconstruction («před rekonstrukčí») — новое
+	// значение рядом с renovated; присутствует в данных (402 объекта).
 	if v := r.URL.Query().Get("condition"); v != "" {
 		switch v {
-		case "very_good", "good", "average", "poor", "renovated", "newBuild", "luxusni":
+		case "very_good", "good", "average", "poor", "renovated", "newBuild", "luxusni", "preReconstruction":
 			add("objects.attributes->>'condition' = $%d", v)
 		default:
-			return httpError(http.StatusBadRequest, "condition: very_good | good | average | poor | renovated | newBuild | luxusni")
+			return httpError(http.StatusBadRequest, "condition: very_good | good | average | poor | renovated | newBuild | luxusni | preReconstruction")
 		}
 	}
 	if v := r.URL.Query().Get("ownership_type"); v != "" {

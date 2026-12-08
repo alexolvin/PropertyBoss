@@ -41,10 +41,17 @@ type SheetPos = 'collapsed' | 'mid' | 'expanded'
 // в данные/реестр не входят): cottage; newBuild и luxusni в condition;
 // statni_obecni и jiny в ownership_type. Существующие опции и их порядок
 // не тронуты — новые добавлены в конец списков.
+// --- PB-3: preReconstruction в condition («před rekonstrukčí», данные есть);
+// ROOM_EXTRA в комнатах (kk-нотация и «6 и более»).
 const PROPERTY_TYPES = ['flat', 'house', 'cottage'] as const
-const CONDITIONS = ['very_good', 'good', 'average', 'poor', 'renovated', 'newBuild', 'luxusni'] as const
+const CONDITIONS = ['very_good', 'good', 'average', 'poor', 'renovated', 'newBuild', 'luxusni', 'preReconstruction'] as const
 const OWNERSHIPS = ['osobni', 'druzstevni', 'statni_obecni', 'jiny'] as const
 const ROOM_OPTIONS = [1, 2, 3, 4, 5, 6] as const
+// PB-3: additive-расширение select «Комнаты» до полноты Valuo: kk-нотация
+// (разбирается на уровне API из disposition) и «6 и более» (rooms >= 6).
+// Существующие опции и порядок не тронуты — новые в конце (порядок Valuo:
+// kk-опции, затем 6+).
+const ROOM_EXTRA = ['1kk', '1plus1', '2kk', '2plus1', '3kk', '3plus1', '4kk', '4plus1', '5kk', '5plus1', '6plus'] as const
 const LAYER_IDS = ['base', 'cadastral', 'heat'] as const
 const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_asc', 'ppsm_desc'] as const
 
@@ -183,7 +190,7 @@ function parseMapState(meta: Meta): MapState {
     }
   }
   const r = sp.get('rooms')
-  if (r != null && /^\d{1,2}$/.test(r) && Number(r) >= 1 && Number(r) <= 32) s.rooms = r
+  if (r != null && ((/^\d{1,2}$/.test(r) && Number(r) >= 1 && Number(r) <= 32) || inList(r, ROOM_EXTRA))) s.rooms = r
   const cond = sp.get('condition')
   if (cond != null && inList(cond, CONDITIONS)) s.condition = cond
   const own = sp.get('ownership_type')
@@ -402,6 +409,12 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   const [rangeInvalid, setRangeInvalid] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
+  // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
+  const roomOptionLabel = (v: string): string => {
+    if (v === '6plus') return t('objects.val_sixAndMore')
+    if (v.endsWith('kk')) return t('objects.rooms_kk', { count: Number(v.slice(0, -2)) })
+    return t('objects.rooms_plus1', { count: Number(v.slice(0, -5)) })
+  }
   const [selected, setSelected] = useState<ObjectItem | null>(null)
   const [list, setList] = useState<ObjectItem[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -462,7 +475,7 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
         price_max: toMinor(s.price_max),
         area_min: num(s.area_min),
         area_max: num(s.area_max),
-        rooms: s.rooms === '' ? undefined : Number(s.rooms),
+        rooms: s.rooms === '' ? undefined : s.rooms,
         condition: s.condition || undefined,
         ownership_type: s.ownership_type || undefined,
       }
@@ -1445,6 +1458,11 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               {ROOM_OPTIONS.map((n) => (
                 <option key={n} value={String(n)}>
                   {t('objects.rooms_n', { count: n })}
+                </option>
+              ))}
+              {ROOM_EXTRA.map((v) => (
+                <option key={v} value={v}>
+                  {roomOptionLabel(v)}
                 </option>
               ))}
             </select>
