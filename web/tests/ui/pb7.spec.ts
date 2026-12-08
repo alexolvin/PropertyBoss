@@ -235,16 +235,15 @@ test.describe('choropleth-навигация', () => {
   })
 })
 
-// --- Пункт 1 (регрессия широкого вьюпорта): на 1440 поиск — отдельная
-// строка панели по центру. На узких вьюпортах (320/390/430) поиск и до PB-7
-// занимал отдельную строку, и PB7-1 был зелёным в обеих схемах; кап
-// max-w-xl на flex-элементе с basis-full уменьшал гипотетический размер и
-// на широких вьюпортах держал поиск в первой строке — PB7-5 закрывает
-// эту ловушку.
+// --- Пункт 1 (регрессия широкого вьюпорта): PB-8 (пункт 1) — на 1440
+// шапка ОДНОУРОВНЕВАЯ «пилюля» Valuo (grid 1fr/auto/1fr): вордмарк слева,
+// поиск по ЦЕНТРУ, правая группа справа — панель ниже 80px (одна строка).
+// До PB-8 панель была двухуровой (высота > 80) — приёмка PB7-5 закрыла
+// ловушку капа max-w-xl на basis-full; теперь фиксируется новая схема.
 test.describe('широкий вьюпорт', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('PB7-5: поиск — отдельная строка по центру панели на 1440', async ({ page }) => {
+  test('PB7-5: одноуровневая шапка — поиск по центру панели на 1440', async ({ page }) => {
     await page.goto('/')
     await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
     const panel = page.locator('.map-header-panel')
@@ -254,11 +253,19 @@ test.describe('широкий вьюпорт', () => {
     const sb = await search.boundingBox()
     expect(pb).not.toBeNull()
     expect(sb).not.toBeNull()
-    // Две строки панели (вордмарк+pill сверху, поиск снизу) — высота > 80.
-    expect(pb!.height).toBeGreaterThan(80)
-    // X-центры совпадают (допуск 2px — симметрия px-паддингов панели).
+    // PB-8: одна строка (вордмарк + поиск + правая группа) — высота < 80.
+    expect(pb!.height).toBeLessThan(80)
+    // X-центры совпадают (допуск 2px — симметрия px-паддингов панели;
+    // grid 1fr/auto/1fr центрирует среднюю колонку).
     const cxPanel = pb!.x + pb!.width / 2
     const cxSearch = sb!.x + sb!.width / 2
     expect(Math.abs(cxSearch - cxPanel)).toBeLessThanOrEqual(2)
+    // Правая группа (Filtrovat) — справа от поиска в той же строке.
+    const filt = page.getByRole('button', { name: 'Filtrovat', exact: true })
+    const fb = await filt.boundingBox()
+    expect(fb).not.toBeNull()
+    expect(fb!.y).toBeGreaterThanOrEqual(pb!.y - 1)
+    expect(fb!.y + fb!.height).toBeLessThanOrEqual(pb!.y + pb!.height + 1)
+    expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
   })
 })

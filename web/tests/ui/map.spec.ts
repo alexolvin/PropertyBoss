@@ -100,6 +100,12 @@ test('U31: карта — раздел по умолчанию, canvas и лег
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
   await expect(page.locator('.map-canvas')).toBeVisible()
+  // PB-8 (пункт 2): легенда отклонений — opt-in (по умолчанию скрыта):
+  // включаем чекбоксом в поповере «Слои», затем утверждаем данные.
+  const layersBtn = isRu(testInfo) ? 'Слои' : 'Layers'
+  const legendCheckbox = isRu(testInfo) ? 'Легенда отклонений' : 'Deviation legend'
+  await page.getByRole('button', { name: layersBtn, exact: true }).click()
+  await page.getByLabel(legendCheckbox).check()
   await expect(page.locator('.map-legend')).toContainText('15')
   await expect(page.locator('.tabbar a').first()).toHaveClass(/active/)
 })

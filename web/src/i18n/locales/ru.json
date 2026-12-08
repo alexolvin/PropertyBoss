@@ -36,6 +36,7 @@
     "layer_base": "Базовая карта",
     "layer_cadastral": "Кадастр (ČÚZK)",
     "layer_heat": "Тепловая карта цен",
+    "layer_legend": "Легенда отклонений",
     "cadastral_error": "Кадастр: слой не загрузился",
     "filter_deal": "Сделка",
     "filter_property_type": "Тип объекта",

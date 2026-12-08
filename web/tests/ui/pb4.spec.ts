@@ -186,7 +186,9 @@ test('PB4-1: шапка — лого/сабтйтл/тогл/heart/Filtrovat/rou
     await expect(page.locator('.map-search input')).toBeVisible()
     return
   }
-  await expect(panel).toContainText('карта недвижимости')
+  // PB-8 (пункт 3): подпись под лого — чешская лексика Valuo (фиксирована
+  // вне локали, прецедент Koupě/Pronájem).
+  await expect(panel).toContainText('mapa nemovitostí')
   // PB-5 (пункт 3): ОДИН видимый поиск-бар — chrome rounded-поле
   // (.map-search) с лупой; .map-header-search слито в него и удалено.
   await expect(page.locator('.map-header-search')).toHaveCount(0)
@@ -273,7 +275,7 @@ test('PB4-3: круглые контролы — locate/info/zoom+/zoom−; zoom
 
 // --- Пункт 3: градиентная pill + KPI + легенда отклонений соседствуют.
 
-test('PB4-4: градиентная pill видна при агрегатах; KPI/легенда целы; без агрегатов pill скрыта', async ({ page }) => {
+test('PB4-4: градиентная pill видна при агрегатах; KPI цел; легенда opt-in; без агрегатов pill скрыта', async ({ page }) => {
   pinRu(page)
   mockPB4(page)
   await page.goto('/')
@@ -282,7 +284,9 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   const pill = page.getByLabel('Диапазон цены за м²')
   await expect(pill).toBeVisible()
   await expect(page.getByLabel('Показатели области')).toBeVisible()
-  await expect(page.locator('.map-legend')).toBeVisible()
+  // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию — включается
+  // чекбоксом «Легенда отклонений» в поповере «Слои» (PB8-тесты).
+  await expect(page.locator('.map-legend')).toHaveCount(0)
   // PB-5 (пункт 2): pill показывает реалистичный диапазон квантилей
   // p02–p98 (мок: 1 050 … 2 400 Kč/м²), а не сырые min–max (950…2 600).
   await expect(pill).toContainText(/1\s050/)
@@ -290,13 +294,14 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   await expect(pill).not.toContainText(/9\s50/)
 })
 
-test('PB4-4b: без ppsm_stats градиентная pill скрыта, легенда отклонений на месте', async ({ page }) => {
+test('PB4-4b: без ppsm_stats градиентная pill скрыта; легенда отклонений opt-in', async ({ page }) => {
   pinRu(page)
   mockPB4(page, { mapBody: MAP_NO_STATS })
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
   await expect(page.locator('.map-grad')).toHaveCount(0)
-  await expect(page.locator('.map-legend')).toBeVisible()
+  // PB-8 (пункт 2): легенда отклонений по умолчанию скрыта (opt-in слой).
+  await expect(page.locator('.map-legend')).toHaveCount(0)
 })
 
 // --- Пункт 1: Filtrovat открывает тот же диалог с прежними опциями.

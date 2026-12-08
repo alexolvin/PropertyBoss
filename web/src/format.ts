@@ -30,6 +30,43 @@ export function formatMoney(
   }
 }
 
+// PB-8 (пункт 2): легенда/KPI карты — валюта как у Valuo: CZK пишется
+// «Kč» (не код «CZK»); прочие валюты — код как раньше. Лексика Valuo
+// фиксирована вне локали (прецедент Koupě/Pronájem, PB-4/5/6/7).
+export function currencySymbol(currency: string): string {
+  return currency === 'CZK' ? 'Kč' : currency
+}
+
+// PB-8: число + символ валюты (без единицы — единицу подставляет
+// вызывающий: «Kč/м²» в legend-пилюле, «Kč/м²» на каждой величине KPI).
+export function formatMoneySymbol(
+  minor: number | null,
+  currency: string | null,
+  exponent: number,
+  locale: string,
+): string {
+  if (minor === null || currency === null) return '—'
+  const value = minor / 10 ** exponent
+  const frac = INTEGER_CURRENCIES.has(currency) ? 0 : exponent
+  const opts = { minimumFractionDigits: 0, maximumFractionDigits: frac }
+  return `${new Intl.NumberFormat(locale, opts).format(value)} ${currencySymbol(currency)}`
+}
+
+// PB-8: голое число (без валюты) — единица показывается один раз во всём
+// диапазоне, как у Valuo («30 129 … 104 041 Kč/m²»).
+export function formatNumberOnly(
+  minor: number | null,
+  currency: string | null,
+  exponent: number,
+  locale: string,
+): string {
+  if (minor === null) return '—'
+  const value = minor / 10 ** exponent
+  const frac = currency != null && INTEGER_CURRENCIES.has(currency) ? 0 : exponent
+  const opts = { minimumFractionDigits: 0, maximumFractionDigits: frac }
+  return new Intl.NumberFormat(locale, opts).format(value)
+}
+
 export function formatDate(iso: string | null, locale: string): string {
   if (!iso) return '—'
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso))

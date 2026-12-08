@@ -20,7 +20,14 @@ import {
   type Meta,
   type ObjectItem,
 } from '../api'
-import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
+import {
+  currencySymbol,
+  formatMoney,
+  formatMoneySymbol,
+  formatNumberOnly,
+  formatPercent,
+  formatPricePerSqm,
+} from '../format'
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
 import { cn } from '../lib/utils'
@@ -473,6 +480,11 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   const [rangeInvalid, setRangeInvalid] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [layersOpen, setLayersOpen] = useState(false)
+  // PB-8 (пункт 2): легенда отклонений — опциональный слой (чекбокс в
+  // поповере «Слои»), по умолчанию ВЫКЛ (как у Valuo: главный легенда-
+  // элемент — градиентная pill). Состояние — компонентное: легенда есть
+  // UI chrome, а не слой карты; URL-параметр layers=… не меняется.
+  const [legendOn, setLegendOn] = useState(false)
   // PB-4 (пункт 2): поповер «О карте» у круглого info-контрола.
   const [aboutOpen, setAboutOpen] = useState(false)
   // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
@@ -1129,8 +1141,10 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
     const cur = st.currency
     const exp = expOf(cur)
     const sqmL = t('search.sqm')
+    // PB-8 (пункт 2): единица как у Valuo — «Kč/м²» (символ валюты, не
+    // код «CZK»); формат числа — прежний (целые кроны).
     const fmt = (v: number | null): string =>
-      v == null ? '—' : `${formatMoney(v, cur, exp, locale)}/${sqmL}`
+      v == null ? '—' : `${formatMoneySymbol(v, cur, exp, locale)}/${sqmL}`
     return {
       avg: fmt(st.avg_minor),
       median: fmt(st.median_minor),
@@ -1155,9 +1169,12 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
     if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)
+    // PB-8 (пункт 2): единица как у Valuo — числа голое, «Kč/м²» один
+    // раз во всём диапазоне («30 129 … 104 041 Kč/m²»).
     return {
-      min: formatMoney(lo, cur, exp, locale),
-      max: `${formatMoney(hi, cur, exp, locale)}/${t('search.sqm')}`,
+      min: formatNumberOnly(lo, cur, exp, locale),
+      max: formatNumberOnly(hi, cur, exp, locale),
+      unit: `${currencySymbol(cur)}/${t('search.sqm')}`,
     }
   })()
 
@@ -1191,21 +1208,35 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               .map-search остаётся в DOM и интерактивен для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
-          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-3 py-2">
+          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-3 py-2 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
             {/* PB-4 (пункт 1) + PB-6 (пункт 3): вордмарк, сегмент-пилюди
                 существующего фильтра deal_type, heart, Filtrovat — внутри
-                единой панели шапки (раньше — отдельные full-width блоки). */}
-            <span className="flex flex-col leading-tight">
+                единой панели шапки (раньше — отдельные full-width блоки).
+                PB-8 (пункт 1): на ≥lg панель — ОДНОУРОВНЕВАЯ «пилюля»
+                Valuo: grid 1fr/auto/1fr — вордмарк слева, поиск по ЦЕНТРУ
+                (auto-колонка между равными 1fr), правая группа справа;
+                на <lg — прежняя переносная раскладка (строка 1: вордмарк +
+                правая группа, строка 2: поиск по центру). Порядок детей
+                задан order-утилитами, DOM-порядок сохранён. */}
+            <span className="order-1 flex flex-col leading-tight lg:justify-self-start">
               <span className="text-[15px] font-semibold lowercase tracking-tight text-foreground">
                 propertyboss
               </span>
               {/* 320×568: сабтйтл скрыт — панель остаётся компактной, чтобы
                   не накрывать центр карты: пины должны оставаться видимыми
                   и кликабельными (поиск — inline в этой же панели). */}
+              {/* PB-8 (пункт 3): подпись как у Valuo — чешская лексика
+                  фиксирована вне локали (прецедент Koupě/Pronájem):
+                  однородная латиница без кириллицы в шапке. */}
               <span className="text-[11px] text-muted-foreground max-[360px]:hidden">
-                {t('map.header_subtitle')}
+                mapa nemovitostí
               </span>
             </span>
+            {/* PB-8 (пункт 1): правая группа (segment-пилюля + heart +
+                Filtrovat) — один flex-элемент; на <lg order-2 (после
+                вордмарка, до поиска), на ≥lg order-3 (правая колонка
+                grid'а). */}
+            <span className="order-2 flex items-center gap-x-3 lg:order-3 lg:justify-self-end">
             <span
               className="flex overflow-hidden rounded-full border border-border"
               role="group"
@@ -1250,13 +1281,19 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               <Filter className="size-4" />
               <span className="hidden sm:inline">Filtrovat</span>
             </button>
+            </span>
             {/* PB-7 (пункт 1): строка-обёртка с basis-full (без капа) всегда
                 начинает новую flex-строку панели, justify-center центрирует
                 её; кап max-w-xl — на внутреннем label. Кап НА САМОМ
                 flex-элементе с basis-full 100% уменьшал бы гипотетический
                 размер и на широких вьюпортах поиск оставался бы в первой
-                строке (найдено приёмкой на 1440). */}
-            <div className="flex w-full basis-full justify-center">
+                строке (найдено приёмкой на 1440).
+                PB-8 (пункт 1): на ≥lg обёртка — средняя колонка grid
+                (order-2): поиск остаётся по ЦЕНТРУ панели; basis-full
+                сброшен, ширина — min(36rem, 34vw): авто-колонка получает
+                определённую ширину (валуовская «вала» поиска) и не сжимается
+                до содержимого input'а. */}
+            <div className="order-3 flex w-full basis-full justify-center lg:order-2 lg:w-[min(36rem,34vw)] lg:basis-auto lg:justify-self-center">
               <label className="map-search pointer-events-auto relative flex w-full max-w-xl items-center gap-2 rounded-lg border border-input bg-card px-3">
           <span className="sr-only">{t('map.search')}</span>
           <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -1292,7 +1329,9 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
               }
             }}
             onBlur={() => setAcOpen(false)}
-            placeholder={t('map.search_ph')}
+            /* PB-8 (пункт 3): placeholder как у Valuo — чешская лексика
+               фиксирована вне локали (прецедент Koupě/Pronájem, сабтйтл). */
+            placeholder="Ulice, město…"
             aria-label={t('map.search')}
             role="combobox"
             aria-expanded={acOpen && suggest !== null && suggest.length > 0}
@@ -1409,6 +1448,9 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
             <span>{grad.min}</span>
             <span aria-hidden="true">…</span>
             <span>{grad.max}</span>
+            {/* PB-8 (пункт 2): единица «Kč/м²» один раз во всём диапазоне
+                (как у Valuo: «30 129 … 104 041 Kč/m²») — числа голое. */}
+            <span>{grad.unit}</span>
           </div>
         )}
         {/* PB-4 (пункт 2): круглые icon-контролы правого края
@@ -1466,17 +1508,22 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
           </div>
         )}
         {/* PB-6 (пункт 4): легенда отклонений приглушена (данные сохранены
-            полностью) — градиентная pill — главный легенда-элемент. */}
-        <div
-          className="map-legend pointer-events-none mx-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 self-start rounded-lg bg-card/80 px-2 py-1 text-xs text-muted-foreground opacity-80"
-          aria-label={t('map.legend')}
-        >
-        {DEV_ORDER.map((c) => (
-          <span key={c} className={`map-leg-item map-pin-${c}`}>
-            <b aria-hidden="true">{DEV_SIGN[c]}</b> {t(`map.class_${c}`)}
-          </span>
-        ))}
-      </div>
+            полностью) — градиентная pill — главный легенда-элемент.
+            PB-8 (пункт 2): по умолчанию скрыта (Valuo: слева внизу ничего
+            нет) — возвращается чекбоксом «Легенда отклонений» в поповере
+            «Слои» (опциональный слой, не по умолчанию). */}
+        {legendOn && (
+          <div
+            className="map-legend pointer-events-none mx-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 self-start rounded-lg bg-card/80 px-2 py-1 text-xs text-muted-foreground opacity-80"
+            aria-label={t('map.legend')}
+          >
+            {DEV_ORDER.map((c) => (
+              <span key={c} className={`map-leg-item map-pin-${c}`}>
+                <b aria-hidden="true">{DEV_SIGN[c]}</b> {t(`map.class_${c}`)}
+              </span>
+            ))}
+          </div>
+        )}
       {/* PB-5 (пункт 1): с 360px (там же, где появляется колонка круглых
           контролов) ряд приглушён — прозрачные фон/обводка, muted-текст;
           круглые контролы правого края визуальный основной. Кнопки
@@ -1545,6 +1592,16 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
                 {label}
               </label>
             ))}
+            {/* PB-8 (пункт 2): легенда отклонений — 4-й чекбокс опционального
+                слоя; данные легенды (.map-legend) сохранены полностью. */}
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={legendOn}
+                onChange={(e) => setLegendOn(e.target.checked)}
+              />
+              {t('map.layer_legend')}
+            </label>
             {cadastralError && (
               <div className="mt-1 text-[13px] text-destructive">{cadastralError}</div>
             )}

@@ -369,7 +369,12 @@ test('PB6-6: градиентная pill — главная легенда; KPI 
   expect(kpiTxt).toContain('медиана')
   expect(kpiTxt).toContain('диапазон')
   expect(kpiTxt).toContain('n=120')
+  // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию (опциональный
+  // слой) — включаем чекбоксом в поповере «Слои» и утверждаем приглушение.
   const legend = page.locator('.map-legend')
+  await expect(legend).toHaveCount(0)
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Легенда отклонений').check()
   await expect(legend).toBeVisible()
   expect(await legend.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.8')
 })

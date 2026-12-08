@@ -442,7 +442,8 @@ test('PB1-5: слои — включение, запрос кадастра и �
   await page.getByRole('button', { name: 'Слои', exact: true }).click()
   const panel = page.locator('.map-layers')
   await expect(panel).toBeVisible()
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(3)
+  // PB-8 (пункт 2): 4-й чекбокс — легенда отклонений (opt-in слой).
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(4)
   await panel.getByLabel('Кадастр (ČÚZK)').check()
   await expect.poll(() => m.cadastralHits(), { timeout: 10_000 }).toBeGreaterThan(0)
   await expect.poll(() => decodedHash(page)).toContain('layers=base,cadastral')
