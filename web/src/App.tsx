@@ -71,6 +71,10 @@ export default function App() {
   const [displayCurrency, setDisplayCurrency] = useState<string>(
     () => localStorage.getItem('pb.displayCurrency') ?? '',
   )
+  // PB-9 (пункт 2): нижняя панель разделов на карте — opt-in (Valuo вкладок
+  // не имеет): по умолчанию ВЫКЛ, чекбокс в поповере «Слои» (MapPage);
+  // в остальных разделах панель видна всегда — навигация сохранена.
+  const [tabbarOn, setTabbarOn] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
   // TZ UI v5 U09: скелетон при старте — только если /api/meta дольше 300 мс.
   const [metaLoading, setMetaLoading] = useState(true)
@@ -154,13 +158,19 @@ export default function App() {
           : route.name
 
   return (
-    <AppShell section={section} mapMode={route.name === 'map'}>
+    <AppShell
+      section={section}
+      mapMode={route.name === 'map'}
+      hideTabbar={route.name === 'map' && !tabbarOn}
+    >
       {route.name === 'map' && (
         <Suspense fallback={<div className="skeleton-block" aria-hidden="true" />}>
           <MapPage
             meta={meta}
             displayCurrency={displayCurrency}
             highlightId={route.highlight}
+            tabbarOn={tabbarOn}
+            onTabbarChange={setTabbarOn}
           />
         </Suspense>
       )}

@@ -107,6 +107,10 @@ test('U31: карта — раздел по умолчанию, canvas и лег
   await page.getByRole('button', { name: layersBtn, exact: true }).click()
   await page.getByLabel(legendCheckbox).check()
   await expect(page.locator('.map-legend')).toContainText('15')
+  // PB-9 (пункт 2): нижняя панель на карте opt-in — включаем, затем
+  // утверждаем инвариант подсветки активной вкладки.
+  const tabbarCheckbox = isRu(testInfo) ? 'Панель разделов' : 'Section tabs'
+  await page.getByLabel(tabbarCheckbox).check()
   await expect(page.locator('.tabbar a').first()).toHaveClass(/active/)
 })
 

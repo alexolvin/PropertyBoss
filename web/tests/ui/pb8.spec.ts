@@ -235,6 +235,9 @@ test('PB8-3: legend/KPI — валюта в символе Kč, единица K
   await expect(pill).toContainText(/2\s400/)
   await expect(pill).not.toContainText(/9\s50/)
   // KPI — каждая величина с символом Kč, без кода «CZK».
+  // PB-9 (пункт 2): KPI-полоса opt-in — включаем чекбоксом «Слои».
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Панель статистики').check()
   const kpi = page.locator('.map-kpi')
   await expect(kpi).toBeVisible()
   await expect(kpi).toContainText('Kč/м²')
@@ -254,7 +257,9 @@ test('PB8-4: легенда отклонений — скрыта по умол�
   // Опциональный слой: 4-й чекбокс в поповере «Слои», по умолчанию выкл.
   await page.getByRole('button', { name: 'Слои', exact: true }).click()
   const panel = page.locator('.map-layers')
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(4)
+  // PB-9 (пункт 2): в поповере также чекбоксы KPI-полосы и панели
+  // разделов — всего 6.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(6)
   const cb = panel.getByLabel('Легенда отклонений')
   await expect(cb).not.toBeChecked()
   await cb.check()

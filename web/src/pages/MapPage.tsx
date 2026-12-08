@@ -37,6 +37,10 @@ interface Props {
   meta: Meta
   displayCurrency: string
   highlightId?: number
+  // PB-9 (пункт 2): нижняя панель разделов — opt-in чекбокс в поповере
+  // «Слои» (Valuo вкладок не имеет); состояние живёт в App (там же AppShell).
+  tabbarOn: boolean
+  onTabbarChange: (value: boolean) => void
 }
 
 const DEV_ORDER: DevClass[] = ['far_below', 'below', 'near', 'above', 'far_above', 'none']
@@ -462,7 +466,13 @@ function ensureHeatLayer(map: maplibregl.Map, data: MapResponse | null, enabled:
   }
 }
 
-export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
+export default function MapPage({
+  meta,
+  displayCurrency,
+  highlightId,
+  tabbarOn,
+  onTabbarChange,
+}: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   // PB-1: стартовое состояние — из URL (deep-link), один раз при монтировании.
@@ -485,6 +495,10 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
   // элемент — градиентная pill). Состояние — компонентное: легенда есть
   // UI chrome, а не слой карты; URL-параметр layers=… не меняется.
   const [legendOn, setLegendOn] = useState(false)
+  // PB-9 (пункт 2): KPI-полоса агрегатов — opt-in как легенда (Valuo
+  // статистический блок не имеет): по умолчанию ВЫКЛ, чекбокс в поповере
+  // «Слои»; данные ppsm_stats сохранены полностью.
+  const [kpiOn, setKpiOn] = useState(false)
   // PB-4 (пункт 2): поповер «О карте» у круглого info-контрола.
   const [aboutOpen, setAboutOpen] = useState(false)
   // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
@@ -1413,7 +1427,7 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
             PB-6 (пункт 4): KPI приглушён (полупрозрачная карточка, мелкий
             шрифт) — данные сохранены полностью; главный легенда-элемент —
             градиентная pill. */}
-        {kpi && (
+        {kpi && kpiOn && (
           <div
             className="map-kpi pointer-events-none absolute left-3 top-[8rem] z-[3] flex max-w-[calc(100%_-_1.5rem)] max-sm:top-[11.5rem] sm:max-w-[calc(100%_-_15rem)] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-card/70 px-3 py-1.5 text-[11px] text-muted-foreground opacity-80 tabular-nums"
             aria-label={t('map.kpi_label')}
@@ -1601,6 +1615,25 @@ export default function MapPage({ meta, displayCurrency, highlightId }: Props) {
                 onChange={(e) => setLegendOn(e.target.checked)}
               />
               {t('map.layer_legend')}
+            </label>
+            {/* PB-9 (пункт 2): KPI-полоса и нижняя панель разделов —
+                opt-in (Valuo ни того, ни другого не имеет); функционал и
+                данные сохранены полностью — чекбоксы включают обратно. */}
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={kpiOn}
+                onChange={(e) => setKpiOn(e.target.checked)}
+              />
+              {t('map.layer_kpi')}
+            </label>
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={tabbarOn}
+                onChange={(e) => onTabbarChange(e.target.checked)}
+              />
+              {t('map.layer_tabbar')}
             </label>
             {cadastralError && (
               <div className="mt-1 text-[13px] text-destructive">{cadastralError}</div>

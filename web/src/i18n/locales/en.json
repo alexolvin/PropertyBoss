@@ -37,6 +37,8 @@
     "layer_cadastral": "Cadastral (ČÚZK)",
     "layer_heat": "Price heatmap",
     "layer_legend": "Deviation legend",
+    "layer_kpi": "Stats panel",
+    "layer_tabbar": "Section tabs",
     "cadastral_error": "Cadastral: layer failed to load",
     "filter_deal": "Deal type",
     "filter_property_type": "Property type",

@@ -258,6 +258,10 @@ test.describe('choropleth', () => {
 test('PB6-2: карта full-bleed, chrome — оверлей, вкладки плавающие и доступные', async ({ page }) => {
   await page.goto('/')
   await page.waitForSelector('.map-canvas', { timeout: 20_000 })
+  // PB-9 (пункт 2): на карте нижняя панель opt-in (Valuo вкладок не
+  // имеет) — включаем чекбоксом «Панель разделов» в поповере «Слои».
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Панель разделов').check()
   const vp = page.viewportSize()!
   const root = await page.locator('.map-page').boundingBox()
   expect(root!.height).toBe(vp.height)
@@ -299,6 +303,9 @@ test.describe('узкие ширины', () => {
   test('PB6-3: 320×568 — все четыре вкладки и шторка работают', async ({ page }) => {
     await page.goto('/')
     await page.waitForSelector('.map-canvas', { timeout: 20_000 })
+    // PB-9 (пункт 2): панель разделов на карте opt-in — включаем.
+    await page.getByRole('button', { name: 'Слои', exact: true }).click()
+    await page.getByLabel('Панель разделов').check()
     for (const href of ['#/list', '#/models', '#/settings']) {
       await page.locator(`.tabbar a[href="${href}"]`).click()
       await expect(page).toHaveURL(new RegExp(href.replace('/', '\\/')), { timeout: 10_000 })
@@ -358,6 +365,12 @@ test('PB6-6: градиентная pill — главная легенда; KPI 
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
   const pill = page.locator('.map-grad-pill')
+  // PB-9 (пункт 2): KPI-полоса — opt-in (Valuo статистики не имеет);
+  // включаем чекбоксом и закрываем поповер (ниже он открывается
+  // заново для легенды отклонений).
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Панель статистики').check()
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
   await expect(pill).toBeVisible({ timeout: 10_000 })
   await expect(pill.locator('.map-grad')).toBeVisible()
   expect(await pill.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')

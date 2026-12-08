@@ -443,7 +443,8 @@ test('PB1-5: слои — включение, запрос кадастра и �
   const panel = page.locator('.map-layers')
   await expect(panel).toBeVisible()
   // PB-8 (пункт 2): 4-й чекбокс — легенда отклонений (opt-in слой).
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(4)
+  // PB-9 (пункт 2): добавлены чекбоксы KPI-полосы и панели разделов — 6.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(6)
   await panel.getByLabel('Кадастр (ČÚZK)').check()
   await expect.poll(() => m.cadastralHits(), { timeout: 10_000 }).toBeGreaterThan(0)
   await expect.poll(() => decodedHash(page)).toContain('layers=base,cadastral')
@@ -538,6 +539,10 @@ test('PB1-7: KPI области — агрегаты и размер выбор�
   mockPB1(page)
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
+  // PB-9 (пункт 2): KPI-полоса — opt-in (Valuo статистики не имеет);
+  // включаем чекбоксом «Панель статистики» в поповере «Слои».
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Панель статистики').check()
   const kpi = page.locator('.map-kpi')
   await expect(kpi).toBeVisible({ timeout: 10_000 })
   const txt = (await kpi.textContent()) ?? ''
@@ -556,6 +561,10 @@ test('PB1-7: KPI — без агрегатов сервера строка ск�
   mockPB1(page, { mapBody: { ...MAP, ppsm_stats: null } })
   await page.goto('/')
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
+  // PB-9 (пункт 2): KPI opt-in — включаем; без агрегатов сервера
+  // строка по-прежнему скрыта.
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Панель статистики').check()
   await expect(page.locator('.map-kpi')).toHaveCount(0)
 })
 

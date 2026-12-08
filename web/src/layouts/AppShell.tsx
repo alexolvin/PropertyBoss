@@ -10,13 +10,17 @@ interface Props {
   section: 'map' | 'list' | 'models' | 'settings'
   // Карта на всю ширину (main без ограничения колонки) — класс map-main.
   mapMode?: boolean
+  // PB-9 (пункт 2): панель разделов скрыта ( Valuo вкладок не имеет).
+  // App включает её обратно чекбоксом в поповере «Слои» на карте; в
+  // остальных разделах панель рендерится всегда — навигация сохранена.
+  hideTabbar?: boolean
   children: ReactNode
 }
 
 // Каркас экранов (DESIGN.md §5): main + нижняя панель разделов.
 // Панель — текст без иконок (макет Этапа 2, §8); классы .tabbar/.active
 // — инвариант тестов §10, менять имена нельзя.
-export default function AppShell({ section, mapMode, children }: Props) {
+export default function AppShell({ section, mapMode, hideTabbar, children }: Props) {
   const { t } = useTranslation()
   const tabs = [
     { key: 'map', href: '#/', label: t('map.tab') },
@@ -33,39 +37,44 @@ export default function AppShell({ section, mapMode, children }: Props) {
       {/* PB-6 (пункт 2): в mapMode панель — плавающий полупрозрачный
           оверлей (карта видна сквозь неё), не непрозрачная полоса: навигация
           сохранена полностью, классы .tabbar/.active — инвариант тестов.
-          В остальных разделах — прежняя фиксированная полоса. */}
-      <nav
-        className={cn(
-          'tabbar fixed inset-x-0 bottom-0 z-30 flex bg-background border-t border-border pb-[env(safe-area-inset-bottom)]',
-          mapMode &&
-            'inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] rounded-2xl border border-border border-t-0 bg-card/85 backdrop-blur-md shadow-[0_4px_18px_rgba(0,0,0,0.14)] pb-0',
-        )}
-        aria-label={t('app.title')}
-      >
-        {tabs.map((tab) => (
-          <a
-            key={tab.key}
-            href={tab.href}
-            // C52: клик по активной вкладке не переход — ссылка вела бы
-            // на «чистый» маршрут и стирала фильтры/сортировку из URL.
-            onClick={(e) => {
-              if (section === tab.key) e.preventDefault()
-            }}
-            className={cn(
-              'flex-1 flex items-center justify-center min-h-touch py-2 text-[13px] text-muted-foreground no-underline border-t-2 border-transparent -mt-px touch-manipulation',
-              // В плавающей панели верхняя черта активной вкладки заменена
-              // фоновой «пилюлей» (border-t-0 гасит черту прежнего стиля).
-              mapMode && 'border-t-0 mt-0 rounded-xl',
-              section === tab.key &&
-                'active text-foreground font-semibold border-t-foreground',
-              mapMode && section === tab.key && 'bg-foreground/10',
-            )}
-            aria-current={section === tab.key ? 'page' : undefined}
-          >
-            {tab.label}
-          </a>
-        ))}
-      </nav>
+          В остальных разделах — прежняя фиксированная полоса.
+          PB-9 (пункт 2): на карте панель opt-in (hideTabbar — App включает
+          её чекбоксом «Панель разделов» в поповере «Слои»); вне карты
+          панель видна всегда, классы и разметка не менялись. */}
+      {!hideTabbar && (
+        <nav
+          className={cn(
+            'tabbar fixed inset-x-0 bottom-0 z-30 flex bg-background border-t border-border pb-[env(safe-area-inset-bottom)]',
+            mapMode &&
+              'inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] rounded-2xl border border-border border-t-0 bg-card/85 backdrop-blur-md shadow-[0_4px_18px_rgba(0,0,0,0.14)] pb-0',
+          )}
+          aria-label={t('app.title')}
+        >
+          {tabs.map((tab) => (
+            <a
+              key={tab.key}
+              href={tab.href}
+              // C52: клик по активной вкладке не переход — ссылка вела бы
+              // на «чистый» маршрут и стирала фильтры/сортировку из URL.
+              onClick={(e) => {
+                if (section === tab.key) e.preventDefault()
+              }}
+              className={cn(
+                'flex-1 flex items-center justify-center min-h-touch py-2 text-[13px] text-muted-foreground no-underline border-t-2 border-transparent -mt-px touch-manipulation',
+                // В плавающей панели верхняя черта активной вкладки заменена
+                // фоновой «пилюлей» (border-t-0 гасит черту прежнего стиля).
+                mapMode && 'border-t-0 mt-0 rounded-xl',
+                section === tab.key &&
+                  'active text-foreground font-semibold border-t-foreground',
+                mapMode && section === tab.key && 'bg-foreground/10',
+              )}
+              aria-current={section === tab.key ? 'page' : undefined}
+            >
+              {tab.label}
+            </a>
+          ))}
+        </nav>
+      )}
     </>
   )
 }
