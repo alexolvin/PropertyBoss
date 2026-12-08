@@ -43,11 +43,14 @@ type mapCell struct {
 
 // mapArea — зональная группа area-объектов (заполняется всегда,
 // независимо от режима; точками не отдаются ни при каком total).
+// PB-6 (пункт 1): PpsmMinor — средняя цена за м² внутри зоны для
+// ценового choropleth (additive-поле; зоны без площади/цены — null).
 type mapArea struct {
-	ZoneID   int64   `json:"zone_id"`
-	Count    int64   `json:"count"`
-	DevClass *string `json:"dev_class"`
-	Mixed    bool    `json:"mixed"`
+	ZoneID    int64   `json:"zone_id"`
+	Count     int64   `json:"count"`
+	DevClass  *string `json:"dev_class"`
+	Mixed     bool    `json:"mixed"`
+	PpsmMinor *int64  `json:"ppsm_minor"`
 }
 
 // devClassCount — (класс, количество) для подсчёта большинства.
@@ -392,6 +395,41 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		}
 		dc, mixed := majorityDev(cls)
 		areas = append(areas, mapArea{ZoneID: z, Count: sum, DevClass: dc, Mixed: mixed})
+	}
+
+	// PB-6 (пункт 1): цена за м² по зонам для ценового choropleth —
+	// тот же набор фильтров и тех же area-объектов, что и у areas.
+	// Зона без объектов с площадью > 0 остаётся с null (нейтральная
+	// заливка на карте).
+	ppsmByZone := map[int64]*int64{}
+	rowsP, err := s.Pool.Query(ctx,
+		"SELECT objects.zone_id, "+
+			"(sum(objects.current_price_minor) FILTER (WHERE objects.area_sqm > 0)"+
+			" / NULLIF(sum(objects.area_sqm) FILTER (WHERE objects.area_sqm > 0), 0))::bigint"+
+			mapBaseFrom+
+			where+" AND objects.geo_confidence IN ('municipality', 'postcode', 'zone') AND objects.zone_id IS NOT NULL"+
+			" GROUP BY objects.zone_id",
+		args...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsP.Close()
+	for rowsP.Next() {
+		var zoneID int64
+		var ppsm *int64
+		if err := rowsP.Scan(&zoneID, &ppsm); err != nil {
+			writeErr(w, err)
+			return
+		}
+		ppsmByZone[zoneID] = ppsm
+	}
+	if err := rowsP.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	for i := range areas {
+		areas[i].PpsmMinor = ppsmByZone[areas[i].ZoneID]
 	}
 
 	mode := "points"

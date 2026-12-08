@@ -440,6 +440,9 @@ export interface MapArea {
   count: number
   dev_class: DevClass | null
   mixed: boolean
+  // PB-6 (пункт 1): средняя цена за м² зоны для ценового choropleth.
+  // Опционально: старые мок-фикстуры тестов его не содержат.
+  ppsm_minor?: number | null
 }
 
 /**

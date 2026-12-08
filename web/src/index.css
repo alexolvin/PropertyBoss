@@ -164,11 +164,15 @@
     flex-direction: column;
   }
 
-  /* Карта на всю ширину (AppShell mapMode) */
+  /* Карта на всю ширину (AppShell mapMode). PB-6 (пункт 2): full-bleed —
+     отступ под нижнюю панель убран: панель в mapMode плавает оверлеем над
+     картой (AppShell), а MapPage сам reserves под неё место внутри колонки
+     (pb-[calc(56px+env(safe-area-inset-bottom))]); root страницы — ровно
+     100dvh с overflow-hidden, паддинг main давал бы прокрутку вьюпорта. */
   main.map-main {
     max-width: none;
     padding: 0;
-    padding-bottom: calc(46px + env(safe-area-inset-bottom));
+    padding-bottom: 0;
     min-height: 100dvh;
   }
 
@@ -368,6 +372,14 @@
     background: var(--popover);
     color: var(--popover-foreground);
     border-radius: var(--radius-lg);
+    /* PB-6 (пункт 2): full-bleed — нижний chrome (шторка + плавающая
+     панель вкладок) плавает НАД картой; попап садится под него. Кап
+     высоты: на 320×568 попап целиком не помещается под пином, и низ
+     (ссылка «Подробнее») уходит под панель вкладок — клик не доходит.
+     25rem ≈ зона нижнего chrome (панель 53 + свёрнутая шторка 52 +
+     запас); на вьюпортах ≥ 390 контент (≈ 286px) не скроллится. */
+    max-height: calc(100dvh - 25rem);
+    overflow-y: auto;
   }
   .maplibregl-popup-close-button {
     color: var(--foreground);

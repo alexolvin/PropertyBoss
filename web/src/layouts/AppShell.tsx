@@ -30,8 +30,16 @@ export default function AppShell({ section, mapMode, children }: Props) {
       <main id="main" className={mapMode ? 'map-main' : undefined}>
         {children}
       </main>
+      {/* PB-6 (пункт 2): в mapMode панель — плавающий полупрозрачный
+          оверлей (карта видна сквозь неё), не непрозрачная полоса: навигация
+          сохранена полностью, классы .tabbar/.active — инвариант тестов.
+          В остальных разделах — прежняя фиксированная полоса. */}
       <nav
-        className="tabbar fixed inset-x-0 bottom-0 z-30 flex bg-background border-t border-border pb-[env(safe-area-inset-bottom)]"
+        className={cn(
+          'tabbar fixed inset-x-0 bottom-0 z-30 flex bg-background border-t border-border pb-[env(safe-area-inset-bottom)]',
+          mapMode &&
+            'inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] rounded-2xl border border-border border-t-0 bg-card/85 backdrop-blur-md shadow-[0_4px_18px_rgba(0,0,0,0.14)] pb-0',
+        )}
         aria-label={t('app.title')}
       >
         {tabs.map((tab) => (
@@ -45,8 +53,12 @@ export default function AppShell({ section, mapMode, children }: Props) {
             }}
             className={cn(
               'flex-1 flex items-center justify-center min-h-touch py-2 text-[13px] text-muted-foreground no-underline border-t-2 border-transparent -mt-px touch-manipulation',
+              // В плавающей панели верхняя черта активной вкладки заменена
+              // фоновой «пилюлей» (border-t-0 гасит черту прежнего стиля).
+              mapMode && 'border-t-0 mt-0 rounded-xl',
               section === tab.key &&
                 'active text-foreground font-semibold border-t-foreground',
+              mapMode && section === tab.key && 'bg-foreground/10',
             )}
             aria-current={section === tab.key ? 'page' : undefined}
           >
