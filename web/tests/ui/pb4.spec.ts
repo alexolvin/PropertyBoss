@@ -283,6 +283,10 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   await expect(page.locator('.map-grad')).toBeVisible()
   const pill = page.getByLabel('Диапазон цены за м²')
   await expect(pill).toBeVisible()
+  // PB-9 (пункт 2): KPI-полоса opt-in (Valuo статистики не имеет) —
+  // включаем чекбоксом «Панель статистики», данные целы.
+  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByLabel('Панель статистики').check()
   await expect(page.getByLabel('Показатели области')).toBeVisible()
   // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию — включается
   // чекбоксом «Легенда отклонений» в поповере «Слои» (PB8-тесты).
