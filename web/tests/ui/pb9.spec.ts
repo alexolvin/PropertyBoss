@@ -133,8 +133,8 @@ function mockPB9(page: Page) {
 }
 
 // --- Пункт 2: по умолчанию на карте нет KPI-полосы и панели разделов
-// (Valuo: ни статистического блока, ни вкладок); в поповере «Слои»
-// два новых чекбокса, по умолчанию выключены.
+// (Valuo: ни статистического блока, ни вкладок); в поповере «Vrstvy»
+// два новых чекбокса, по умолчанию выключены (PB-10: подписи чешские).
 test('PB9-1: карта по умолчанию — KPI и панель разделов скрыты, чекбоксы в «Слои»', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB9(page)
@@ -142,12 +142,13 @@ test('PB9-1: карта по умолчанию — KPI и панель разд
   await page.waitForSelector('.map-page', { timeout: 20_000 })
   await expect(page.locator('.map-kpi')).toHaveCount(0)
   await expect(page.locator('.tabbar')).toHaveCount(0)
-  const layersBtn = isRu(testInfo) ? 'Слои' : 'Layers'
-  await page.getByRole('button', { name: layersBtn, exact: true }).click()
+  // PB-10 (пункт 1): подписи chrome карты фиксированы вне локали — чешские.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(6)
-  const kpiCb = panel.getByLabel(isRu(testInfo) ? 'Панель статистики' : 'Stats panel')
-  const tabCb = panel.getByLabel(isRu(testInfo) ? 'Панель разделов' : 'Section tabs')
+  // PB-10 (пункт 2): + чекбокс нижней панели — всего 7.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  const kpiCb = panel.getByLabel('Panel statistik')
+  const tabCb = panel.getByLabel('Panely sekcí')
   await expect(kpiCb).not.toBeChecked()
   await expect(tabCb).not.toBeChecked()
 })
@@ -159,10 +160,9 @@ test('PB9-2: KPI opt-in — чекбокс включает агрегаты, п
   mockPB9(page)
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
-  const layersBtn = isRu(testInfo) ? 'Слои' : 'Layers'
-  const kpiLabel = isRu(testInfo) ? 'Панель статистики' : 'Stats panel'
-  await page.getByRole('button', { name: layersBtn, exact: true }).click()
-  const kpiCb = page.locator('.map-layers').getByLabel(kpiLabel)
+  // PB-10 (пункт 1): подписи chrome карты фиксированы вне локали — чешские.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  const kpiCb = page.locator('.map-layers').getByLabel('Panel statistik')
   await kpiCb.check()
   const kpi = page.locator('.map-kpi')
   await expect(kpi).toBeVisible({ timeout: 10_000 })
@@ -180,10 +180,9 @@ test('PB9-3: панель разделов opt-in — вкладки и нави
   mockPB9(page)
   await page.goto('/')
   await page.waitForSelector('.map-canvas', { timeout: 20_000 })
-  const layersBtn = isRu(testInfo) ? 'Слои' : 'Layers'
-  const tabLabel = isRu(testInfo) ? 'Панель разделов' : 'Section tabs'
-  await page.getByRole('button', { name: layersBtn, exact: true }).click()
-  const tabCb = page.locator('.map-layers').getByLabel(tabLabel)
+  // PB-10 (пункт 1): подписи chrome карты фиксированы вне локали — чешские.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  const tabCb = page.locator('.map-layers').getByLabel('Panely sekcí')
   await tabCb.check()
   const tab = page.locator('.tabbar')
   await expect(tab).toBeVisible({ timeout: 10_000 })

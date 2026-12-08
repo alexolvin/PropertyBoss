@@ -45,6 +45,18 @@ interface Props {
 
 const DEV_ORDER: DevClass[] = ['far_below', 'below', 'near', 'above', 'far_above', 'none']
 
+// PB-10 (пункт 1): подписи классов легенды — чешская лексика фиксирована
+// вне локали (прецедент Koupě/Pronájem, PB-8 placeholder): процентная
+// шкала зеркалит i18n-значения, class_none без кириллицы.
+const CLASS_LABELS: Record<DevClass, string> = {
+  far_below: '≤ −15%',
+  below: '−15…−5%',
+  near: '−5…+5%',
+  above: '+5…+15%',
+  far_above: '≥ +15%',
+  none: 'bez publikovaného odhadu',
+}
+
 type SheetPos = 'collapsed' | 'mid' | 'expanded'
 
 // --- PB-1: справочники фильтров map-view (те же значения, что в
@@ -499,6 +511,11 @@ export default function MapPage({
   // статистический блок не имеет): по умолчанию ВЫКЛ, чекбокс в поповере
   // «Слои»; данные ppsm_stats сохранены полностью.
   const [kpiOn, setKpiOn] = useState(false)
+  // PB-10 (пункт 2): нижняя панель (шторка) со счётчиком «N v oblasti» —
+  // opt-in как KPI/легенда (у Valuo нижней панели нет): по умолчанию ВЫКЛ,
+  // чекбокс в поповере «Vrstvy»; состояние шторки/сортировка/список
+  // сохранены полностью — чекбокс включает обратно.
+  const [sheetOn, setSheetOn] = useState(false)
   // PB-4 (пункт 2): поповер «О карте» у круглого info-контрола.
   const [aboutOpen, setAboutOpen] = useState(false)
   // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
@@ -648,7 +665,9 @@ export default function MapPage({
         setCadastralError(null)
         ensureCadastralLayer(map, gj)
       } catch {
-        setCadastralError(t('map.cadastral_error'))
+        // PB-10 (пункт 1): ошибка в поповере «Vrstvy» — chrome карты,
+        // чешская лексика фиксирована вне локали.
+        setCadastralError('Katastr: vrstva nenačetla')
       }
     },
     [t],
@@ -901,7 +920,12 @@ export default function MapPage({
       })
       .catch((e) => {
         if (e instanceof ApiError) {
-          setZoneError(e.kind === 'offline' ? t('common.offline') : t('common.error', { message: e.message }))
+          // PB-10 (пункт 1): баннеры ошибки зоны — chrome карты.
+          setZoneError(
+            e.kind === 'offline'
+              ? 'Chybí připojení. Zkontrolujte připojení.'
+              : `Chyba: ${e.message}`,
+          )
         } else {
           setZoneError(String(e))
         }
@@ -1104,22 +1128,25 @@ export default function MapPage({
     const attrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
     const av = (k: string): string | null =>
       attrs[k] != null && attrs[k] !== '' ? String(attrs[k]) : null
-    const rows: Array<[string, string]> = [[t('map.pop_price'), priceTxt]]
+    // PB-10 (пункт 1): подписи попапа пина — тултип карты, чешская
+    // лексика фиксирована вне локали; ЗНАЧЕНИЯ (цена, состояние, rooms)
+    // остаются i18n — они зеркалят локализованный список.
+    const rows: Array<[string, string]> = [['Cena', priceTxt]]
     if (o.area_sqm != null && o.area_sqm > 0 && o.price_minor != null && o.currency) {
       rows.push([
-        t('map.pop_ppsm'),
+        'Cena za m²',
         formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm')),
       ])
     }
-    if (o.rooms != null) rows.push([t('map.fact_rooms'), t('objects.rooms_n', { count: o.rooms })])
-    if (o.area_sqm != null) rows.push([t('map.fact_area'), `${o.area_sqm} ${t('search.sqm')}`])
+    if (o.rooms != null) rows.push(['Místnosti', t('objects.rooms_n', { count: o.rooms })])
+    if (o.area_sqm != null) rows.push(['Plocha', `${o.area_sqm} ${t('search.sqm')}`])
     const floor = av('floor')
-    if (floor) rows.push([t('map.fact_floor'), floor])
+    if (floor) rows.push(['Podlaží', floor])
     const cond = av('condition')
-    if (cond) rows.push([t('map.fact_condition'), t(`objects.val_${cond}`, { defaultValue: cond })])
+    if (cond) rows.push(['Stav', t(`objects.val_${cond}`, { defaultValue: cond })])
     const year = av('year_built')
-    if (year) rows.push([t('map.fact_year'), year])
-    rows.push([t('map.pop_valuation'), devTxt])
+    if (year) rows.push(['Rok', year])
+    rows.push(['Odhad', devTxt])
     const esc = (s: string) =>
       s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     const html =
@@ -1130,7 +1157,7 @@ export default function MapPage({
             `<div class="map-pop-row"><span class="map-pop-k">${esc(k)}</span><span>${esc(val)}</span></div>`,
         )
         .join('') +
-      `<a class="map-pop-more" href="#/objects/${o.id}">${esc(t('common.details'))}</a></div>`
+      `<a class="map-pop-more" href="#/objects/${o.id}">${esc('Více')}</a></div>`
     const pop = new maplibregl.Popup({ offset: 12, closeButton: true, maxWidth: '320px' })
     pop.setLngLat([p.lng, p.lat]).setHTML(html).addTo(map)
     popupRef.current = pop
@@ -1139,7 +1166,7 @@ export default function MapPage({
   if (!cfg?.style_url) {
     return (
       <div className="error text-destructive text-[15px] my-2 whitespace-pre-wrap">
-        {t('map.no_style')}
+        Styl mapy není nastaven (dashboard.map.style_url).
       </div>
     )
   }
@@ -1154,9 +1181,12 @@ export default function MapPage({
     if (!st || st.n <= 0 || st.currency == null) return null
     const cur = st.currency
     const exp = expOf(cur)
-    const sqmL = t('search.sqm')
-    // PB-8 (пункт 2): единица как у Valuo — «Kč/м²» (символ валюты, не
-    // код «CZK»); формат числа — прежний (целые кроны).
+    // PB-10 (пункт 1): единица площади фиксирована вне локали — латинская
+    // «m²» как у Valuo («Kč/m²»); i18n search.sqm остаётся для локализованных
+    // значений (попап, карточки, список).
+    const sqmL = 'm²'
+    // PB-8 (пункт 2): единица как у Valuo — символ валюты, не код «CZK»;
+    // формат числа — прежний (целые кроны).
     const fmt = (v: number | null): string =>
       v == null ? '—' : `${formatMoneySymbol(v, cur, exp, locale)}/${sqmL}`
     return {
@@ -1183,12 +1213,13 @@ export default function MapPage({
     if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)
-    // PB-8 (пункт 2): единица как у Valuo — числа голое, «Kč/м²» один
-    // раз во всём диапазоне («30 129 … 104 041 Kč/m²»).
+    // PB-8 (пункт 2): единица как у Valuo — числа голое, «Kč/m²» один
+    // раз во всём диапазоне («30 129 … 104 041 Kč/m²»). PB-10 (пункт 1):
+    // единица «m²» фиксирована вне локали (латиница, как у Valuo).
     return {
       min: formatNumberOnly(lo, cur, exp, locale),
       max: formatNumberOnly(hi, cur, exp, locale),
-      unit: `${currencySymbol(cur)}/${t('search.sqm')}`,
+      unit: `${currencySymbol(cur)}/m²`,
     }
   })()
 
@@ -1254,7 +1285,7 @@ export default function MapPage({
             <span
               className="flex overflow-hidden rounded-full border border-border"
               role="group"
-              aria-label={t('map.filter_deal')}
+              aria-label="Prodej / pronájem"
             >
               {/* h-11: тач-таргет ≥44 (U41); визуально сегмент-пилюля
                   остаётся компактной (PB-6 пункт 3). */}
@@ -1309,7 +1340,9 @@ export default function MapPage({
                 до содержимого input'а. */}
             <div className="order-3 flex w-full basis-full justify-center lg:order-2 lg:w-[min(36rem,34vw)] lg:basis-auto lg:justify-self-center">
               <label className="map-search pointer-events-auto relative flex w-full max-w-xl items-center gap-2 rounded-lg border border-input bg-card px-3">
-          <span className="sr-only">{t('map.search')}</span>
+          {/* PB-10 (пункт 1): a11y-подписи поиска — chrome карты, чешская
+              лексика фиксирована вне локали (прецедент placeholder PB-8). */}
+          <span className="sr-only">Hledat adresu</span>
           <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <input
             className="min-w-0 flex-1 border-0 bg-transparent px-0 py-0"
@@ -1346,7 +1379,7 @@ export default function MapPage({
             /* PB-8 (пункт 3): placeholder как у Valuo — чешская лексика
                фиксирована вне локали (прецедент Koupě/Pronájem, сабтйтл). */
             placeholder="Ulice, město…"
-            aria-label={t('map.search')}
+            aria-label="Hledat adresu"
             role="combobox"
             aria-expanded={acOpen && suggest !== null && suggest.length > 0}
             aria-controls={acOpen && suggest !== null && suggest.length > 0 ? 'pb-ac-list' : undefined}
@@ -1362,7 +1395,7 @@ export default function MapPage({
               type="button"
               className="map-clear min-w-touch min-h-touch cursor-pointer border-0 bg-transparent text-2xl text-foreground"
               onClick={clearSearch}
-              aria-label={t('common.clear')}
+              aria-label="Vymazat"
             >
               ×
             </button>
@@ -1371,14 +1404,14 @@ export default function MapPage({
               вне listbox (у listbox должны быть только option). */}
           {acOpen && suggest !== null && suggest.length === 0 && (
             <div className="absolute left-3 right-3 top-full z-[6] mt-1 rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground shadow-lg">
-              {t('map.ac_empty')}
+              Nenalezeno
             </div>
           )}
           {acOpen && suggest !== null && suggest.length > 0 && (
             <ul
               id="pb-ac-list"
               role="listbox"
-              aria-label={t('map.ac_label')}
+              aria-label="Nápověda adresy"
               className="absolute left-3 right-3 top-full z-[6] mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-card shadow-lg"
             >
               {suggest.map((r, i) => (
@@ -1414,7 +1447,7 @@ export default function MapPage({
                 className="retry-btn map-err pointer-events-auto min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
                 onClick={() => setZonesRetry((n) => n + 1)}
               >
-                {t('common.retry')}
+                Zkusit znovu
               </button>
             </>
           )}
@@ -1430,16 +1463,16 @@ export default function MapPage({
         {kpi && kpiOn && (
           <div
             className="map-kpi pointer-events-none absolute left-3 top-[8rem] z-[3] flex max-w-[calc(100%_-_1.5rem)] max-sm:top-[11.5rem] sm:max-w-[calc(100%_-_15rem)] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-card/70 px-3 py-1.5 text-[11px] text-muted-foreground opacity-80 tabular-nums"
-            aria-label={t('map.kpi_label')}
+            aria-label="Statistiky oblasti"
           >
             <span>
-              {t('map.kpi_avg')} <b className="font-semibold text-foreground">{kpi.avg}</b>
+              prům. <b className="font-semibold text-foreground">{kpi.avg}</b>
             </span>
             <span>
-              {t('map.kpi_median')} <b className="font-semibold text-foreground">{kpi.median}</b>
+              medián <b className="font-semibold text-foreground">{kpi.median}</b>
             </span>
             <span>
-              {t('map.kpi_range')}{' '}
+              rozpětí{' '}
               <b className="font-semibold text-foreground">
                 {kpi.min}–{kpi.max}
               </b>
@@ -1456,7 +1489,7 @@ export default function MapPage({
         {grad && (
           <div
             className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums"
-            aria-label={t('map.ppsm_range')}
+            aria-label="Rozsah ceny za m²"
           >
             <span className="map-grad h-3 w-24 shrink-0 rounded-full" aria-hidden="true" />
             <span>{grad.min}</span>
@@ -1481,7 +1514,7 @@ export default function MapPage({
         <div className="pointer-events-auto absolute right-2 top-1/2 z-[3] flex -translate-y-1/2 flex-col gap-2 max-[360px]:hidden">
           <button
             type="button"
-            aria-label={t('map.ctrl_geolocate')}
+            aria-label="Geolokace"
             className={ROUND_CTRL}
             onClick={myLocation}
           >
@@ -1489,7 +1522,7 @@ export default function MapPage({
           </button>
           <button
             type="button"
-            aria-label={t('map.ctrl_about')}
+            aria-label="O mapě"
             aria-expanded={aboutOpen}
             className={ROUND_CTRL}
             onClick={() => setAboutOpen((v) => !v)}
@@ -1498,7 +1531,7 @@ export default function MapPage({
           </button>
           <button
             type="button"
-            aria-label={t('map.ctrl_zoom_in')}
+            aria-label="Přiblížit"
             className={ROUND_CTRL}
             onClick={() => mapRef.current?.zoomIn()}
           >
@@ -1506,7 +1539,7 @@ export default function MapPage({
           </button>
           <button
             type="button"
-            aria-label={t('map.ctrl_zoom_out')}
+            aria-label="Oddálit"
             className={ROUND_CTRL}
             onClick={() => mapRef.current?.zoomOut()}
           >
@@ -1518,7 +1551,8 @@ export default function MapPage({
             className="pointer-events-auto absolute right-16 top-1/2 z-[6] w-64 -translate-y-1/2 rounded-lg border border-border bg-card p-3 text-sm text-foreground shadow-lg"
             role="note"
           >
-            {t('map.about_body')}
+            PropertyBoss zobrazuje inzáty a odchylky cen od trhu. Filtry —
+            podle země, typu inzáty, ceny, plochy, místností a stavu.
           </div>
         )}
         {/* PB-6 (пункт 4): легенда отклонений приглушена (данные сохранены
@@ -1529,11 +1563,11 @@ export default function MapPage({
         {legendOn && (
           <div
             className="map-legend pointer-events-none mx-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 self-start rounded-lg bg-card/80 px-2 py-1 text-xs text-muted-foreground opacity-80"
-            aria-label={t('map.legend')}
+            aria-label="Legenda odchylek ceny"
           >
             {DEV_ORDER.map((c) => (
               <span key={c} className={`map-leg-item map-pin-${c}`}>
-                <b aria-hidden="true">{DEV_SIGN[c]}</b> {t(`map.class_${c}`)}
+                <b aria-hidden="true">{DEV_SIGN[c]}</b> {CLASS_LABELS[c]}
               </span>
             ))}
           </div>
@@ -1541,7 +1575,7 @@ export default function MapPage({
       {/* PB-5 (пункт 1): с 360px (там же, где появляется колонка круглых
           контролов) ряд приглушён — прозрачные фон/обводка, muted-текст;
           круглые контролы правого края визуальный основной. Кнопки
-          остаются в DOM и кликабельны (PB1-тесты: Фильтры/Слои); на <360
+          остаются в DOM и кликабельны (PB1-тесты: Filtry/Vrstvy); на <360
           колонка скрыта, поэтому ряд остаётся основным. */}
       <div className="pointer-events-none relative flex flex-wrap gap-2 px-3 pt-1">
         <button
@@ -1549,7 +1583,7 @@ export default function MapPage({
           className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
           onClick={myLocation}
         >
-          {t('map.my_location')}
+          Moje umístění
         </button>
         {moved && (
           <button
@@ -1557,7 +1591,7 @@ export default function MapPage({
             className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
             onClick={() => mapRef.current && void load(mapRef.current)}
           >
-            {t('map.search_here')}
+            Hledat v této oblasti
           </button>
         )}
         <button
@@ -1565,7 +1599,7 @@ export default function MapPage({
           className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
           onClick={openFilters}
         >
-          {t('objects.filter_title')}
+          Filtry
         </button>
         <button
           type="button"
@@ -1574,7 +1608,7 @@ export default function MapPage({
           aria-haspopup="true"
           onClick={() => setLayersOpen((v) => !v)}
         >
-          {t('map.layers')}
+          Vrstvy
         </button>
         {/* PB-1 (пункт 5): панель слоёв — поповер над кнопкой (bottom-full),
             не блок в потоке: в потоке она отнимала ~150px вертикального
@@ -1585,13 +1619,13 @@ export default function MapPage({
           <div
             className="map-layers pointer-events-auto absolute bottom-full left-3 right-3 z-[6] mb-1 rounded-lg border border-border bg-card px-3 py-2 shadow-lg"
             role="group"
-            aria-label={t('map.layers')}
+            aria-label="Vrstvy"
           >
             {(
               [
-                ['base', t('map.layer_base')],
-                ['cadastral', t('map.layer_cadastral')],
-                ['heat', t('map.layer_heat')],
+                ['base', 'Základní mapa'],
+                ['cadastral', 'Katastr (ČÚZK)'],
+                ['heat', 'Teplá mapa cen'],
               ] as const
             ).map(([id, label]) => (
               <label
@@ -1614,7 +1648,7 @@ export default function MapPage({
                 checked={legendOn}
                 onChange={(e) => setLegendOn(e.target.checked)}
               />
-              {t('map.layer_legend')}
+              Legenda odchylek
             </label>
             {/* PB-9 (пункт 2): KPI-полоса и нижняя панель разделов —
                 opt-in (Valuo ни того, ни другого не имеет); функционал и
@@ -1625,7 +1659,7 @@ export default function MapPage({
                 checked={kpiOn}
                 onChange={(e) => setKpiOn(e.target.checked)}
               />
-              {t('map.layer_kpi')}
+              Panel statistik
             </label>
             <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground">
               <input
@@ -1633,7 +1667,18 @@ export default function MapPage({
                 checked={tabbarOn}
                 onChange={(e) => onTabbarChange(e.target.checked)}
               />
-              {t('map.layer_tabbar')}
+              Panely sekcí
+            </label>
+            {/* PB-10 (пункт 2): нижняя панель со счётчиком — opt-in (у
+                Valuo нижней панели нет); сортировка/список/карточка
+                выбранных объектов сохранены полностью. */}
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={sheetOn}
+                onChange={(e) => setSheetOn(e.target.checked)}
+              />
+              Panel seznamu
             </label>
             {cadastralError && (
               <div className="mt-1 text-[13px] text-destructive">{cadastralError}</div>
@@ -1648,11 +1693,15 @@ export default function MapPage({
       )}
       {/* PB-6 (пункт 2): шторка — часть плавающего chrome: скруглённый
           верх, полупрозрачность не нужна (контентный список), но тень
-          отделяет её от холста карты. */}
+          отделяет её от холста карты.
+          PB-10 (пункт 2): opt-in (Valuo нижней панели не имеет) — по
+          умолчанию ВЫКЛ, чекбокс «Panel seznamu» в поповере «Vrstvy»;
+          aria/счётчик — чешская лексика вне локали (прецедент PB-8). */}
+      {sheetOn && (
       <div
         className={`map-sheet map-sheet-${sheet} pointer-events-auto overflow-auto rounded-t-xl border-t border-border bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.10)]`}
         role="region"
-        aria-label={t('map.sheet')}
+        aria-label="Objekty v oblasti"
       >
         <button
           type="button"
@@ -1662,7 +1711,7 @@ export default function MapPage({
           }
         >
           <span className="block h-1 w-9 rounded-[2px] bg-border" aria-hidden="true" />
-          <span>{t('map.in_view', { count: total })}</span>
+          <span>{`${total} v oblasti`}</span>
         </button>
         {/* PB-1 (пункт 3): сортировка — внутри sheet (критерий задания:
             «в sheet есть контрол сортировки»); видна в среднем и
@@ -1722,6 +1771,7 @@ export default function MapPage({
           </ul>
         )}
       </div>
+      )}
       </div>
       <Dialog
         open={filtersOpen}

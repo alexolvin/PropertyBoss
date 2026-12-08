@@ -14,6 +14,14 @@ function pinLocale(page: Page, testInfo: TestInfo) {
   page.addInitScript((l) => localStorage.setItem('pb.locale', l), isRu(testInfo) ? 'ru' : 'en')
 }
 
+// PB-10 (пункт 2): нижняя панель opt-in — включаем чекбоксом «Panel
+// seznamu» в поповере «Vrstvy» перед сценариями со шторкой.
+async function enableSheet(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Panel seznamu').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -101,16 +109,14 @@ test('U31: карта — раздел по умолчанию, canvas и лег
   await page.waitForSelector('.map-page', { timeout: 20_000 })
   await expect(page.locator('.map-canvas')).toBeVisible()
   // PB-8 (пункт 2): легенда отклонений — opt-in (по умолчанию скрыта):
-  // включаем чекбоксом в поповере «Слои», затем утверждаем данные.
-  const layersBtn = isRu(testInfo) ? 'Слои' : 'Layers'
-  const legendCheckbox = isRu(testInfo) ? 'Легенда отклонений' : 'Deviation legend'
-  await page.getByRole('button', { name: layersBtn, exact: true }).click()
-  await page.getByLabel(legendCheckbox).check()
+  // включаем чекбоксом в поповере «Vrstvy», затем утверждаем данные.
+  // PB-10 (пункт 1): подписи chrome фиксированы вне локали — чешские.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Legenda odchylek').check()
   await expect(page.locator('.map-legend')).toContainText('15')
   // PB-9 (пункт 2): нижняя панель на карте opt-in — включаем, затем
   // утверждаем инвариант подсветки активной вкладки.
-  const tabbarCheckbox = isRu(testInfo) ? 'Панель разделов' : 'Section tabs'
-  await page.getByLabel(tabbarCheckbox).check()
+  await page.getByLabel('Panely sekcí').check()
   await expect(page.locator('.tabbar a').first()).toHaveClass(/active/)
 })
 
@@ -118,6 +124,9 @@ test('U33: три положения листа — касание ручки', 
   pinLocale(page, testInfo)
   mockMap(page)
   await page.goto('/')
+  // PB-10 (пункт 2): шторка opt-in — включаем чекбоксом в поповере.
+  await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  await enableSheet(page)
   await page.waitForSelector('.sheet-handle', { timeout: 20_000 })
   const sheet = page.locator('.map-sheet')
   await expect(sheet).toHaveClass(/collapsed/)
@@ -134,6 +143,8 @@ test('U35: метка → лист mid с карточкой', async ({ page }, 
   mockMap(page)
   await page.goto('/')
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
+  // PB-10 (пункт 2): шторка opt-in — включаем до клика по метке.
+  await enableSheet(page)
   await page.locator('.map-pin').first().click()
   await expect(page.locator('.map-sheet')).toHaveClass(/mid/)
   await expect(page.locator('.sheet-card')).toBeVisible()
@@ -143,6 +154,9 @@ test('U35: строка списка → лист mid', async ({ page }, testInf
   pinLocale(page, testInfo)
   mockMap(page)
   await page.goto('/')
+  // PB-10 (пункт 2): шторка opt-in — включаем чекбоксом в поповере.
+  await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  await enableSheet(page)
   await page.waitForSelector('.sheet-handle', { timeout: 20_000 })
   await page.locator('.sheet-handle').click()
   await page.locator('.sheet-handle').click()
@@ -173,6 +187,8 @@ test('U37: поиск по адресу раскрывает лист', async ({
   mockMap(page)
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  // PB-10 (пункт 2): шторка opt-in — включаем до поиска.
+  await enableSheet(page)
   await page.locator('.map-search input').fill('Test')
   await page.locator('.map-search input').press('Enter')
   await expect(page.locator('.map-sheet')).toHaveClass(/expanded/)

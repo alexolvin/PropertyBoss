@@ -33,6 +33,14 @@ function pinLocale(page: Page, testInfo: TestInfo) {
   page.addInitScript((l) => localStorage.setItem('pb.locale', l), isRu(testInfo) ? 'ru' : 'en')
 }
 
+// PB-10 (пункт 2): нижняя панель opt-in — включаем чекбоксом «Panel
+// seznamu» в поповере «Vrstvy» перед сценариями с карточкой шторки.
+async function enableSheet(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Panel seznamu').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 // Цифры строки без разделителей: «8 500 000 Kč» → «8500000».
 // Совпадение с ожиданием доказывает и целость (галеры дали бы лишние
 // цифры: «8 500 000,41» → «850000041»).
@@ -357,6 +365,8 @@ test('C51.3/C51.1: карта — карточка шторки: цена+адр
   mockMap(page)
   await page.goto('/')
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
+  // PB-10 (пункт 2): шторка opt-in — включаем до клика по метке.
+  await enableSheet(page)
   await page.locator('.map-pin').first().click()
   const card = page.locator('.sheet-card')
   await expect(card).toBeVisible({ timeout: 15_000 })

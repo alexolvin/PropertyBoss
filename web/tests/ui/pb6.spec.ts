@@ -22,6 +22,14 @@ function pinRu(page: Page) {
   page.addInitScript(() => localStorage.setItem('pb.locale', 'ru'))
 }
 
+// PB-10 (пункт 2): нижняя панель opt-in — включаем чекбоксом «Panel
+// seznamu» в поповере «Vrstvy» перед сценариями со шторкой.
+async function enableSheet(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Panel seznamu').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -259,9 +267,9 @@ test('PB6-2: карта full-bleed, chrome — оверлей, вкладки п
   await page.goto('/')
   await page.waitForSelector('.map-canvas', { timeout: 20_000 })
   // PB-9 (пункт 2): на карте нижняя панель opt-in (Valuo вкладок не
-  // имеет) — включаем чекбоксом «Панель разделов» в поповере «Слои».
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Панель разделов').check()
+  // имеет) — включаем чекбоксом «Panely sekcí» в поповере «Vrstvy».
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Panely sekcí').check()
   const vp = page.viewportSize()!
   const root = await page.locator('.map-page').boundingBox()
   expect(root!.height).toBe(vp.height)
@@ -304,8 +312,8 @@ test.describe('узкие ширины', () => {
     await page.goto('/')
     await page.waitForSelector('.map-canvas', { timeout: 20_000 })
     // PB-9 (пункт 2): панель разделов на карте opt-in — включаем.
-    await page.getByRole('button', { name: 'Слои', exact: true }).click()
-    await page.getByLabel('Панель разделов').check()
+    await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+    await page.getByLabel('Panely sekcí').check()
     for (const href of ['#/list', '#/models', '#/settings']) {
       await page.locator(`.tabbar a[href="${href}"]`).click()
       await expect(page).toHaveURL(new RegExp(href.replace('/', '\\/')), { timeout: 10_000 })
@@ -313,6 +321,9 @@ test.describe('узкие ширины', () => {
     await page.locator('.tabbar a[href="#/"]').click()
     await page.waitForSelector('.map-canvas', { timeout: 20_000 })
     // Шторка доступна: тап по ручке меняет положение.
+    // PB-10 (пункт 2): шторка opt-in — включаем (после навигации: состояние
+    // sheetOn — локальное состояние MapPage, переживает только монтирование).
+    await enableSheet(page)
     const sheet = page.locator('.map-sheet')
     const before = (await sheet.getAttribute('class')) ?? ''
     await page.locator('.sheet-handle').click()
@@ -368,9 +379,9 @@ test('PB6-6: градиентная pill — главная легенда; KPI 
   // PB-9 (пункт 2): KPI-полоса — opt-in (Valuo статистики не имеет);
   // включаем чекбоксом и закрываем поповер (ниже он открывается
   // заново для легенды отклонений).
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Панель статистики').check()
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Panel statistik').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   await expect(pill).toBeVisible({ timeout: 10_000 })
   await expect(pill.locator('.map-grad')).toBeVisible()
   expect(await pill.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
@@ -378,16 +389,18 @@ test('PB6-6: градиентная pill — главная легенда; KPI 
   await expect(kpi).toBeVisible()
   expect(await kpi.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.8')
   const kpiTxt = (await kpi.textContent()) ?? ''
-  expect(kpiTxt).toContain('ср.')
-  expect(kpiTxt).toContain('медиана')
-  expect(kpiTxt).toContain('диапазон')
+  // PB-10 (пункт 1): подписи KPI — чешская лексика Valuo вне локали
+  // (prům./medián/rozpětí), как в остальном chrome карты.
+  expect(kpiTxt).toContain('prům.')
+  expect(kpiTxt).toContain('medián')
+  expect(kpiTxt).toContain('rozpětí')
   expect(kpiTxt).toContain('n=120')
   // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию (опциональный
   // слой) — включаем чекбоксом в поповере «Слои» и утверждаем приглушение.
   const legend = page.locator('.map-legend')
   await expect(legend).toHaveCount(0)
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Легенда отклонений').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Legenda odchylek').check()
   await expect(legend).toBeVisible()
   expect(await legend.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.8')
 })

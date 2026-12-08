@@ -39,7 +39,7 @@ const META = {
 }
 
 // ppsm_stats — квантили p02/p98 (pb4-фикстура): pill показывает
-// «1 050 … 2 400 Kč/м²» (голые числа + единица один раз).
+// «1 050 … 2 400 Kč/m²» (голые числа + единица один раз).
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -219,28 +219,32 @@ test.describe('широкий вьюпорт', () => {
 })
 
 // --- Пункт 2: единицы legend/KPI — Kč (символ), не код «CZK»;
-// в pill единица «Kč/м²» один раз во всём диапазоне, числа голое.
-test('PB8-3: legend/KPI — валюта в символе Kč, единица Kč/м² один раз', async ({ page }) => {
+// в pill единица «Kč/m²» один раз во всём диапазоне, числа голое
+// (PB-10: латинская m² фиксирована вне локали, как у Valuo).
+test('PB8-3: legend/KPI — валюта в символе Kč, единица Kč/m² один раз', async ({ page }) => {
   pinRu(page)
   mockPB8(page)
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
-  const pill = page.getByLabel('Диапазон цены за м²')
+  // PB-10 (пункт 1): aria pill — чешская лексика вне локали.
+  const pill = page.getByLabel('Rozsah ceny za m²')
   await expect(pill).toBeVisible()
-  // Единица как у Valuo: «Kč/м²» один раз; код «CZK» не встречается.
-  await expect(pill).toContainText('Kč/м²')
+  // Единица как у Valuo: «Kč/m²» один раз (PB-10: латинская m² вне
+  // локали); код «CZK» не встречается.
+  await expect(pill).toContainText('Kč/m²')
   await expect(pill).not.toContainText('CZK')
   // Числа голое — квантили p02–p98 (мок: 1 050 … 2 400).
   await expect(pill).toContainText(/1\s050/)
   await expect(pill).toContainText(/2\s400/)
   await expect(pill).not.toContainText(/9\s50/)
   // KPI — каждая величина с символом Kč, без кода «CZK».
-  // PB-9 (пункт 2): KPI-полоса opt-in — включаем чекбоксом «Слои».
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Панель статистики').check()
+  // PB-9 (пункт 2): KPI-полоса opt-in — включаем чекбоксом «Vrstvy»;
+  // PB-10 (пункт 1): подписи чекбоксов — чешская лексика вне локали.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Panel statistik').check()
   const kpi = page.locator('.map-kpi')
   await expect(kpi).toBeVisible()
-  await expect(kpi).toContainText('Kč/м²')
+  await expect(kpi).toContainText('Kč/m²')
   await expect(kpi).not.toContainText('CZK')
 })
 
@@ -254,19 +258,19 @@ test('PB8-4: легенда отклонений — скрыта по умол�
   const legend = page.locator('.map-legend')
   // По умолчанию легенды нет (Valuo: слева внизу пусто).
   await expect(legend).toHaveCount(0)
-  // Опциональный слой: 4-й чекбокс в поповере «Слои», по умолчанию выкл.
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  // Опциональный слой: 4-й чекбокс в поповере «Vrstvy», по умолчанию выкл.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
   // PB-9 (пункт 2): в поповере также чекбоксы KPI-полосы и панели
-  // разделов — всего 6.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(6)
-  const cb = panel.getByLabel('Легенда отклонений')
+  // разделов; PB-10 (пункт 2): + чекбокс нижней панели — всего 7.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  const cb = panel.getByLabel('Legenda odchylek')
   await expect(cb).not.toBeChecked()
   await cb.check()
   // Данные легенды сохранены: классы отклонений с процентами.
   await expect(legend).toBeVisible()
   await expect(legend).toContainText('−15…−5%')
-  await expect(legend).toContainText('нет публикуемой оценки')
+  await expect(legend).toContainText('bez publikovaného odhadu')
   // Выключение — легенда снова скрыта.
   await cb.uncheck()
   await expect(legend).toHaveCount(0)

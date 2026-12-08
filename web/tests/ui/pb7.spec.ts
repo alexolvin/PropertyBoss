@@ -18,6 +18,14 @@ function pinRu(page: Page) {
   page.addInitScript(() => localStorage.setItem('pb.locale', 'ru'))
 }
 
+// PB-10 (пункт 2): нижняя панель opt-in — включаем чекбоксом «Panel
+// seznamu» в поповере «Vrstvy» перед сценариями со шторкой.
+async function enableSheet(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Panel seznamu').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -214,6 +222,8 @@ test('PB7-3: номерные маркеры приглушены, но види
   // Меньший шрифт чем у базового пина (0.75rem = 12px) — мягче начертание.
   expect(geo.fontSize).toBeLessThanOrEqual(12)
   // Клик работает: поведение cells-маркера сохранено (шторка expanded).
+  // PB-10 (пункт 2): шторка opt-in — включаем перед проверкой классов.
+  await enableSheet(page)
   const sheet = page.locator('.map-sheet')
   await expect(sheet).toHaveClass(/map-sheet-collapsed/)
   await first.click()

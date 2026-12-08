@@ -232,7 +232,8 @@ test('PB4-3: круглые контролы — locate/info/zoom+/zoom−; zoom
   // на карте ~320px — на этой ширине контролы скрыты (max-[360px]:hidden),
   // zoom и info-поповер проверяются на 390/430.
   const small = (page.viewportSize()?.width ?? 0) < 360
-  const names = ['Геолокация', 'О карте', 'Увеличить масштаб', 'Уменьшить масштаб']
+  // PB-10 (пункт 1): aria-подписи контролов — чешская лексика вне локали.
+  const names = ['Geolokace', 'O mapě', 'Přiblížit', 'Oddálit']
   if (small) {
     for (const name of names) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
@@ -257,20 +258,21 @@ test('PB4-3: круглые контролы — locate/info/zoom+/zoom−; zoom
   // PB-5 (пункт 1): на ≥sm прямоугольный ряд приглушён в текстовые
   // ссылки (прозрачные фон/обводка) — круглый край визуальный основной.
   const rectStyle = await page
-    .getByRole('button', { name: 'Фильтры', exact: true })
+    .getByRole('button', { name: 'Filtry', exact: true })
     .evaluate((el) => {
       const cs = getComputedStyle(el)
       return { bg: cs.backgroundColor, border: cs.borderTopColor }
     })
   expect(rectStyle.bg).toBe('rgba(0, 0, 0, 0)')
   expect(rectStyle.border).toBe('rgba(0, 0, 0, 0)')
-  await page.getByRole('button', { name: 'Увеличить масштаб', exact: true }).click()
+  await page.getByRole('button', { name: 'Přiblížit', exact: true }).click()
   await expect(page).toHaveURL(/zoom=12/, { timeout: 10_000 })
-  const info = page.getByRole('button', { name: 'О карте', exact: true })
+  const info = page.getByRole('button', { name: 'O mapě', exact: true })
   await info.click()
-  await expect(page.getByText('PropertyBoss показывает объявления')).toBeVisible()
+  // PB-10 (пункт 1): тело about-поповера — чешская лексика.
+  await expect(page.getByText('PropertyBoss zobrazuje inzáty')).toBeVisible()
   await info.click()
-  await expect(page.getByText('PropertyBoss показывает объявления')).toBeHidden()
+  await expect(page.getByText('PropertyBoss zobrazuje inzáty')).toBeHidden()
 })
 
 // --- Пункт 3: градиентная pill + KPI + легенда отклонений соседствуют.
@@ -281,18 +283,19 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
   await expect(page.locator('.map-grad')).toBeVisible()
-  const pill = page.getByLabel('Диапазон цены за м²')
+  // PB-10 (пункт 1): aria pill и KPI — чешская лексика вне локали.
+  const pill = page.getByLabel('Rozsah ceny za m²')
   await expect(pill).toBeVisible()
   // PB-9 (пункт 2): KPI-полоса opt-in (Valuo статистики не имеет) —
-  // включаем чекбоксом «Панель статистики», данные целы.
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Панель статистики').check()
-  await expect(page.getByLabel('Показатели области')).toBeVisible()
+  // включаем чекбоксом «Panel statistik», данные целы.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Panel statistik').check()
+  await expect(page.getByLabel('Statistiky oblasti')).toBeVisible()
   // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию — включается
   // чекбоксом «Легенда отклонений» в поповере «Слои» (PB8-тесты).
   await expect(page.locator('.map-legend')).toHaveCount(0)
   // PB-5 (пункт 2): pill показывает реалистичный диапазон квантилей
-  // p02–p98 (мок: 1 050 … 2 400 Kč/м²), а не сырые min–max (950…2 600).
+  // p02–p98 (мок: 1 050 … 2 400 Kč/m²), а не сырые min–max (950…2 600).
   await expect(pill).toContainText(/1\s050/)
   await expect(pill).toContainText(/2\s400/)
   await expect(pill).not.toContainText(/9\s50/)

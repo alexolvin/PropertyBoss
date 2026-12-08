@@ -19,6 +19,15 @@ function pinRu(page: Page) {
   page.addInitScript(() => localStorage.setItem('pb.locale', 'ru'))
 }
 
+// PB-10 (пункт 2): нижняя панель со счётчиком — opt-in чекбоксом «Panel
+// seznamu» в поповере «Vrstvy» ( Valuo нижней панели не имеет): включаем
+// перед сценариями, где шторка нужна (сортировка, попап, характеристики).
+async function enableSheet(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Panel seznamu').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -259,13 +268,14 @@ test('PB1-1: автодополнение — listbox, клавиатура, п�
     .toBe(true)
 })
 
-test('PB1-1: автодополнение — пустая выдача показывает «Ничего не найдено»', async ({ page }) => {
+test('PB1-1: автодополнение — пустая выдача показывает «Nenalezeno»', async ({ page }) => {
   pinRu(page)
   mockPB1(page, { geoBody: { results: [] } })
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
   await page.locator('.map-search input').fill('xyzzy')
-  await expect(page.getByText('Ничего не найдено')).toBeVisible({ timeout: 10_000 })
+  // PB-10 (пункт 1): чешская лексика автодополнения фиксирована вне локали.
+  await expect(page.getByText('Nenalezeno')).toBeVisible({ timeout: 10_000 })
   await expect(page.locator('#pb-ac-list')).toHaveCount(0)
 })
 
@@ -279,7 +289,9 @@ test('PB1-2: фильтры — применение даёт параметры
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+  // сам диалог остаётся локализованным (i18n ru/en сохранены).
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   await expect(dlg).toHaveAttribute('aria-label', 'Фильтры')
@@ -332,7 +344,7 @@ test('PB1-2: фильтры — невалидный диапазон блоки
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByLabel('Цена, мин (CZK)', { exact: true }).fill('5000000')
   await dlg.getByLabel('Цена, макс (CZK)', { exact: true }).fill('1000000')
@@ -359,6 +371,8 @@ test('PB1-3: сортировка — 6 значений, URL и парамет�
   pinRu(page)
   const m = mockPB1(page)
   await page.goto('/')
+  // PB-10 (пункт 2): шторка opt-in — включаем, затем сортировка внутри.
+  await enableSheet(page)
   await page.waitForSelector('.sheet-handle', { timeout: 20_000 })
   // Сортировка живёт внутри sheet: mid → expanded (при expanded
   // подтягивается список objects, эффект listObjects).
@@ -387,13 +401,15 @@ test('PB1-4: deep-link — состояние восстанавливается
     .poll(() => m.mapCalls.some((c) => c.get('condition') === 'good'), { timeout: 10_000 })
     .toBe(true)
   // Сортировка внутри sheet: открыть шторку (collapsed → mid).
+  // PB-10 (пункт 2): шторка opt-in — включаем чекбоксом «Panel seznamu».
+  await enableSheet(page)
   await page.locator('.sheet-handle').click()
   await expect(page.getByLabel('Сортировка', { exact: true })).toHaveValue('price_desc')
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
   await expect(panel).toBeVisible()
-  await expect(panel.getByLabel('Тепловая карта цен')).toBeChecked()
-  await expect(panel.getByLabel('Кадастр (ČÚZK)')).not.toBeChecked()
+  await expect(panel.getByLabel('Teplá mapa cen')).toBeChecked()
+  await expect(panel.getByLabel('Katastr (ČÚZK)')).not.toBeChecked()
   // Вид карты записан в URL (replace при монтировании).
   await expect(page).toHaveURL(/lat=50\.10000/, { timeout: 10_000 })
 })
@@ -405,6 +421,8 @@ test('PB1-4: deep-link — мусор отбрасывается, «назад»
   await page.waitForSelector('.map-page', { timeout: 20_000 })
   // Санитизация: невалидные значения отброшены, дефолты подставлены.
   // Сортировка внутри sheet: открыть шторку (collapsed → mid).
+  // PB-10 (пункт 2): шторка opt-in — включаем чекбоксом «Panel seznamu».
+  await enableSheet(page)
   await page.locator('.sheet-handle').click()
   await expect(page.getByLabel('Сортировка', { exact: true })).toHaveValue('date_desc')
   await expect(page).toHaveURL(/lat=50\.05000/, { timeout: 10_000 })
@@ -413,7 +431,7 @@ test('PB1-4: deep-link — мусор отбрасывается, «назад»
     .poll(() => m.mapCalls.some((c) => c.get('condition') === 'good'), { timeout: 10_000 })
     .toBe(true)
   // Применение фильтра — push в историю навигации.
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByLabel('Состояние').selectOption('renovated')
   await dlg.getByRole('button', { name: 'Применить' }).click()
@@ -439,19 +457,20 @@ test('PB1-5: слои — включение, запрос кадастра и �
   const m = mockPB1(page)
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
   await expect(panel).toBeVisible()
   // PB-8 (пункт 2): 4-й чекбокс — легенда отклонений (opt-in слой).
-  // PB-9 (пункт 2): добавлены чекбоксы KPI-полосы и панели разделов — 6.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(6)
-  await panel.getByLabel('Кадастр (ČÚZK)').check()
+  // PB-9 (пункт 2): чекбоксы KPI-полосы и панели разделов; PB-10 (пункт 2):
+  // чекбокс нижней панели — всего 7.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  await panel.getByLabel('Katastr (ČÚZK)').check()
   await expect.poll(() => m.cadastralHits(), { timeout: 10_000 }).toBeGreaterThan(0)
   await expect.poll(() => decodedHash(page)).toContain('layers=base,cadastral')
-  await expect(panel.getByText('Кадастр: слой не загрузился')).toHaveCount(0)
-  await panel.getByLabel('Тепловая карта цен').check()
+  await expect(panel.getByText('Katastr: vrstva nenačetla')).toHaveCount(0)
+  await panel.getByLabel('Teplá mapa cen').check()
   await expect.poll(() => decodedHash(page)).toContain('layers=base,cadastral,heat')
-  await panel.getByLabel('Базовая карта').uncheck()
+  await panel.getByLabel('Základní mapa').uncheck()
   await expect.poll(() => decodedHash(page)).toContain('layers=cadastral,heat')
 })
 
@@ -460,18 +479,21 @@ test('PB1-5: слои — ошибка кадастра показывает с�
   mockPB1(page, { cadastralStatus: 500 })
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
-  await panel.getByLabel('Кадастр (ČÚZK)').check()
-  await expect(panel.getByText('Кадастр: слой не загрузился')).toBeVisible({ timeout: 10_000 })
+  await panel.getByLabel('Katastr (ČÚZK)').check()
+  await expect(panel.getByText('Katastr: vrstva nenačetla')).toBeVisible({ timeout: 10_000 })
 })
 
 // --- Пункт 6: попап пина — карточка ≥4 полей + «Подробнее».
 
-test('PB1-6: попап пина — карточка, aria-label пина и переход «Подробнее»', async ({ page }) => {
+test('PB1-6: попап пина — карточка, aria-label пина и переход «Více»', async ({ page }) => {
   pinRu(page)
   mockPB1(page)
   await page.goto('/')
+  // PB-10 (пункт 2): шторка opt-in — включаем (collapseSheet работает
+  // только с существующей ручкой).
+  await enableSheet(page)
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
   const pin = page.locator('.map-pin').first()
   // Осмысленный aria-label: класс отклонения + цена (символ валюты
@@ -487,11 +509,13 @@ test('PB1-6: попап пина — карточка, aria-label пина и п
   const txt = (await pop.locator('.map-pop').textContent()) ?? ''
   expect(txt).toMatch(/8\s*500\s*000/)
   expect(txt).toMatch(/157\s*407/)
-  expect(txt).toContain('Этаж')
+  // PB-10 (пункт 1): подписи попапа — чешская лексика; значения (хорошее)
+  // остаются i18n — зеркало локализованного списка.
+  expect(txt).toContain('Podlaží')
   expect(txt).toContain('хорошее')
   expect(txt).toContain('1998')
   const more = pop.locator('.map-pop-more')
-  await expect(more).toHaveText('Подробнее')
+  await expect(more).toHaveText('Více')
   await expect(more).toHaveAttribute('href', '#/objects/1')
   // Положение mid укорачивает контейнер карты, а .maplibregl-map имеет
   // overflow:hidden — низ попапа (вместе со ссылкой «Подробнее») срезается
@@ -540,15 +564,16 @@ test('PB1-7: KPI области — агрегаты и размер выбор�
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
   // PB-9 (пункт 2): KPI-полоса — opt-in (Valuo статистики не имеет);
-  // включаем чекбоксом «Панель статистики» в поповере «Слои».
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Панель статистики').check()
+  // включаем чекбоксом «Panel statistik» в поповере «Vrstvy».
+  // PB-10 (пункт 1): подписи KPI — чешская лексика вне локали.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Panel statistik').check()
   const kpi = page.locator('.map-kpi')
   await expect(kpi).toBeVisible({ timeout: 10_000 })
   const txt = (await kpi.textContent()) ?? ''
-  expect(txt).toContain('ср.')
-  expect(txt).toContain('медиана')
-  expect(txt).toContain('диапазон')
+  expect(txt).toContain('prům.')
+  expect(txt).toContain('medián')
+  expect(txt).toContain('rozpětí')
   expect(txt).toContain('n=120')
   expect(txt).toMatch(/1\s*520/)
   expect(txt).toMatch(/1\s*400/)
@@ -563,8 +588,8 @@ test('PB1-7: KPI — без агрегатов сервера строка ск�
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
   // PB-9 (пункт 2): KPI opt-in — включаем; без агрегатов сервера
   // строка по-прежнему скрыта.
-  await page.getByRole('button', { name: 'Слои', exact: true }).click()
-  await page.getByLabel('Панель статистики').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.getByLabel('Panel statistik').check()
   await expect(page.locator('.map-kpi')).toHaveCount(0)
 })
 
@@ -574,6 +599,8 @@ test('PB1-8: строка шторки — площадь/комнаты/эта�
   pinRu(page)
   mockPB1(page)
   await page.goto('/')
+  // PB-10 (пункт 2): шторка opt-in — включаем чекбоксом «Panel seznamu».
+  await enableSheet(page)
   await page.waitForSelector('.sheet-handle', { timeout: 20_000 })
   await page.locator('.sheet-handle').click()
   await page.locator('.sheet-handle').click()

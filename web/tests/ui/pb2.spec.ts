@@ -145,7 +145,9 @@ test('PB2-1: тип объекта — chaty/chalupy добавлена, фил�
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+  // диалог фильтров остаётся локализованным (i18n сохранены).
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   const sel = dlg.getByLabel('Тип объекта')
   // Additive-only: существующие опции и порядок сохранены, новая — в конце.
@@ -182,13 +184,17 @@ test('PB2-2: собственность — 4 опции, каждая выби�
     ['statni_obecni', 'гос./общинная (státní/obecní)'],
     ['jiny', 'иная (jiný)'],
   ]
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+  // диалог фильтров остаётся локализованным (i18n сохранены).
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   const sel = dlg.getByLabel('Форма собственности')
   await expect(sel.locator('option')).toHaveText(['Не важно', ...values.map(([, l]) => l)])
   for (const [value] of values) {
     if (await dlg.isHidden()) {
-      await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+      // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+      // диалог фильтров остаётся локализованным (i18n сохранены).
+      await page.getByRole('button', { name: 'Filtry', exact: true }).click()
     }
     await sel.selectOption(value)
     await dlg.getByRole('button', { name: 'Применить' }).click()
@@ -209,7 +215,9 @@ test('PB2-3: состояние — 5 прежних опций сохранен
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+  // диалог фильтров остаётся локализованным (i18n сохранены).
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   const sel = dlg.getByLabel('Состояние')
   await expect(sel.locator('option')).toHaveText([
@@ -226,7 +234,9 @@ test('PB2-3: состояние — 5 прежних опций сохранен
   ])
   for (const value of ['newBuild', 'luxusni']) {
     if (await dlg.isHidden()) {
-      await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+      // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+      // диалог фильтров остаётся локализованным (i18n сохранены).
+      await page.getByRole('button', { name: 'Filtry', exact: true }).click()
     }
     await sel.selectOption(value)
     await dlg.getByRole('button', { name: 'Применить' }).click()
@@ -258,7 +268,9 @@ test('PB2-4: deep-link — новые значения фильтров восс
       { timeout: 10_000 },
     )
     .toBe(true)
-  await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
+  // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+  // диалог фильтров остаётся локализованным (i18n сохранены).
+  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByLabel('Тип объекта')).toHaveValue('cottage')
   await expect(dlg.getByLabel('Состояние')).toHaveValue('newBuild')
