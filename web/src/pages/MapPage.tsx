@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-07
+// Last modified: 2026-12-08
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -440,15 +440,24 @@ function SheetCard({
   displayCurrency: string
 }) {
   const { t } = useTranslation()
+  // C51.1: цена аренды — за месяц; суффикс периода, чтобы цена не врала.
+  const sfx = o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
   const price =
     displayCurrency && o.price_display
-      ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale)
+      ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale) + sfx
       : o.price_minor != null && o.currency
-        ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale)
+        ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
         : t('objects.no_price')
   const v = o.valuation
+  const devPrefix = v?.null_reason ? v.null_reason.split(':')[0].trim() : ''
+  // Статус оценки: число отклонения или причина на месте числа
+  // (код до «:» → перевод; без оценки — «нет данных»).
   const dev =
-    v?.price_deviation != null ? formatPercent(v.price_deviation, locale) : t('objects.detail_reason_missing')
+    v && v.price_deviation != null
+      ? formatPercent(v.price_deviation, locale)
+      : v == null
+        ? t('objects.detail_reason_missing')
+        : t(`objects.reason_${devPrefix}`, { defaultValue: v.null_reason })
   const sqm =
     o.price_minor != null && o.currency && o.area_sqm
       ? formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm'))
@@ -461,26 +470,33 @@ function SheetCard({
         : ''
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="flex items-start justify-between gap-2">
-        <span
-          className={cn(
-            'text-2xl font-bold leading-[1.1] min-h-[1.3rem] tabular-nums text-muted-foreground',
-            sign,
-          )}
-        >
-          {dev}
-        </span>
+      {/* C51.3: заголовок карточки шторки — цена + адрес; статус
+          оценки уходит второй строкой: первая строка идентифицирует
+          объект, вторая — оценивает его. */}
+      <span className="flex items-baseline gap-2">
         <span className="price text-base font-semibold whitespace-nowrap tabular-nums">{price}</span>
+        <span className="addr min-w-0 flex-1 text-base font-medium leading-[1.3] line-clamp-2">
+          {o.address}
+        </span>
+      </span>
+      {/* Статус оценки — вторая строка (C51.3). */}
+      <span
+        className={cn('mt-1 text-[15px] leading-[1.2] tabular-nums', sign || 'text-muted-foreground')}
+      >
+        {dev}
       </span>
       <span className="price-sqm mt-1 text-[15px] text-muted-foreground whitespace-nowrap tabular-nums">
         {sqm}
       </span>
       <span className="row-facts mt-1.5 text-[13px] text-muted-foreground">
-        {[o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : null, o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : null]
+        {[
+          o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : null,
+          o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : null,
+          o.deal_type ? t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type }) : null,
+        ]
           .filter(Boolean)
           .join(' · ')}
       </span>
-      <span className="addr mt-0.5 text-base font-medium leading-[1.3] line-clamp-2">{o.address}</span>
     </span>
   )
 }

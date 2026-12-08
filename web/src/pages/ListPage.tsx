@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -28,8 +28,11 @@ export default function ListPage({ meta, displayCurrency }: Props) {
 
   // Применённые фильтры (список) и черновик в листе — отдельно:
   // список меняется только по «Применить» (макет Этапа 2).
-  const [country, setCountry] = useState('')
-  const [status, setStatus] = useState('')
+  // C51.8: дефолт списка — активные объекты Чехии (без фильтра список
+  // показывает всё, включая снятое с рынка; владелец хочет рабочее
+  // состояние по умолчанию).
+  const [country, setCountry] = useState('CZ')
+  const [status, setStatus] = useState('active')
   const [page, setPage] = useState(1)
   const [data, setData] = useState<ObjectsPage | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -41,10 +44,13 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   // меняется только после успешного ответа.
   const [dataAt, setDataAt] = useState<Date | null>(null)
   const [reload, setReload] = useState(0)
+  // C51.7: битая ссылка на обложку — fallback на единственный нейтральный
+  // плейсхолдер вместо «сломанного изображения» браузера.
+  const [brokenCovers, setBrokenCovers] = useState<Set<number>>(new Set())
 
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [draftCountry, setDraftCountry] = useState('')
-  const [draftStatus, setDraftStatus] = useState('')
+  const [draftCountry, setDraftCountry] = useState('CZ')
+  const [draftStatus, setDraftStatus] = useState('active')
   const [draftTotal, setDraftTotal] = useState<number | null>(null)
 
   const load = () =>
@@ -121,11 +127,13 @@ export default function ListPage({ meta, displayCurrency }: Props) {
     setPage(1)
     setSheetOpen(false)
   }
+  // C51.8: сброс возвращает к дефолту списка (активные объекты Чехии),
+  // а не к «показать всё» — дефолт и сброс ведут в одно состояние.
   const resetFilters = () => {
-    setDraftCountry('')
-    setDraftStatus('')
-    setCountry('')
-    setStatus('')
+    setDraftCountry('CZ')
+    setDraftStatus('active')
+    setCountry('CZ')
+    setStatus('active')
     setPage(1)
   }
   const retry = () => setReload((r) => r + 1)
@@ -146,18 +154,26 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   const expOf = (code: string | null | undefined) =>
     meta.currencies.find((c) => c.code === code)?.exponent ?? 2
 
+  // C51.1: цена аренды — за месяц; суффикс периода, чтобы цена не врала
+  // (21 000 Kč — это в месяц, а не разово). Продажа — без суффикса.
+  const periodSuffix = (o: ObjectItem): string =>
+    o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
+
   // Цена в валюте отображения (макет: валюта всегда указана, §7.5).
   const priceText = (o: ObjectItem): string | null => {
+    const sfx = periodSuffix(o)
     if (displayCurrency && o.price_display) {
-      return formatMoney(
-        o.price_display.minor,
-        o.price_display.currency,
-        expOf(o.price_display.currency),
-        locale,
+      return (
+        formatMoney(
+          o.price_display.minor,
+          o.price_display.currency,
+          expOf(o.price_display.currency),
+          locale,
+        ) + sfx
       )
     }
     if (o.price_minor == null || !o.currency) return null
-    return formatMoney(o.price_minor, o.currency, expOf(o.currency), locale)
+    return formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
   }
 
   // Отметка состояния — бейдж на обложке (TZ_UI v5 U16): только
@@ -194,6 +210,20 @@ export default function ListPage({ meta, displayCurrency }: Props) {
       o.area_sqm,
       sqm,
     )
+  }
+
+  // C51.5: площадь — взаимное исключение area_sqm/total_area/usable_area.
+  // «площадь не указана» говорим, только когда нет НИ ОДНОЙ из трёх
+  // (usable_area в данных нет, но проверка на будущее). Иначе строка
+  // с total_area противоречила бы сама себе.
+  const hasAnyArea = (o: ObjectItem): boolean => {
+    if (o.area_sqm != null && o.area_sqm > 0) return true
+    const ex = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
+    for (const k of ['total_area', 'usable_area']) {
+      const v = ex[k]
+      if (v != null && v !== '' && Number(v) > 0) return true
+    }
+    return false
   }
 
   // Тип продавца в строке (TZ_UI v5 U16) — только когда известен.
@@ -360,14 +390,20 @@ export default function ListPage({ meta, displayCurrency }: Props) {
               const coverSrc = cover
                 ? (cover.list_url ?? cover.card_url ?? cover.original_url)
                 : null
+              const coverBroken = brokenCovers.has(o.id)
               const badge = badgeText(o)
               const perSqm = pricePerSqmText(o)
               const seller = sellerText(o)
               // Площадь и комнаты — отдельной строкой (не в адресе):
               // ключевые параметры не теряются в обрезке адреса (E9).
+              // C51.1: тип сделки виден без раскрытия строки (аренда и
+              // продажа иначе неотличимы, кроме порядка цены).
               const facts = [
                 o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : null,
                 o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : null,
+                o.deal_type
+                  ? t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type })
+                  : null,
               ].filter(Boolean)
               return (
                 <li key={o.id}>
@@ -379,15 +415,29 @@ export default function ListPage({ meta, displayCurrency }: Props) {
                       className="row-cover relative grow-0 shrink-0 basis-[33%] max-w-[132px] self-center aspect-[4/3] rounded-md bg-border overflow-hidden"
                       aria-hidden="true"
                     >
-                      {coverSrc ? (
+                      {/* C51.7: нейтральный плейсхолдер — единственный и
+                          всегда под обложкой. При ошибке загрузки (404 /
+                          битая ссылка) скрыт только img: плейсхолдер
+                          остаётся, браузерная иконка «сломанного»
+                          изображения не появляется. img не размонтируем —
+                          U15 считает обложки в DOM. */}
+                      <span className="cover-ph absolute inset-0" />
+                      {coverSrc && (
                         <img
                           className="cover-img block h-full w-full object-cover"
                           src={coverSrc}
                           alt=""
                           loading={i < 4 ? 'eager' : 'lazy'}
+                          onError={() =>
+                            setBrokenCovers((prev) => {
+                              if (prev.has(o.id)) return prev
+                              const next = new Set(prev)
+                              next.add(o.id)
+                              return next
+                            })
+                          }
+                          style={coverBroken ? { display: 'none' } : undefined}
                         />
-                      ) : (
-                        <span className="cover-ph absolute inset-0" />
                       )}
                       {badge && (
                         <span className="cover-badge absolute bottom-1.5 left-1.5 max-w-[calc(100%-12px)] rounded-[4px] bg-foreground px-1.5 py-0.5 text-[11px] font-semibold leading-[1.2] text-background">
@@ -411,7 +461,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
                             <span className="price-sqm mt-1 text-[15px] text-muted-foreground whitespace-nowrap tabular-nums">
                               {perSqm}
                             </span>
-                          ) : priceText(o) && o.area_sqm == null ? (
+                          ) : priceText(o) && !hasAnyArea(o) ? (
                             <span className="price-sqm muted mt-1 text-sm text-muted-foreground whitespace-nowrap">
                               {t('objects.area_not_specified')}
                             </span>
@@ -423,8 +473,11 @@ export default function ListPage({ meta, displayCurrency }: Props) {
                           {facts.join(', ')}
                         </span>
                       )}
+                      {/* C51.6: заголовок строки — адрес, а не заголовок
+                          объявления с площадки (заголовки — маркетинговый
+                          шум; адрес — идентифицирующая величина). */}
                       <span className="addr mt-0.5 text-base font-medium leading-[1.3] line-clamp-2">
-                        {o.title || o.address || t('objects.untitled', { id: o.id })}
+                        {o.address || o.title || t('objects.untitled', { id: o.id })}
                       </span>
                       {seller && (
                         <span className="row-seller mt-1 text-[13px] text-muted-foreground">{seller}</span>

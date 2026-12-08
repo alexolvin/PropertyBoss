@@ -4,6 +4,12 @@
 // — по локали, не строковой конкатенацией).
 // Сумма приходит целым в минорных единицах (ТЗ §5).
 
+// C51.2: CZK — всегда целые кроны. Галери (копейки) в недвижимости — шум:
+// цена/м² = цена/площадь даёт нецелое число крон (850 000 000 / 54 =
+// 157 407,41 Kč), и без округления строка показывает «157 407,4 CZK».
+// Округляем до целых крон; для прочих валют — экспонента как раньше.
+const INTEGER_CURRENCIES = new Set(['CZK'])
+
 export function formatMoney(
   minor: number | null,
   currency: string | null,
@@ -14,7 +20,8 @@ export function formatMoney(
   const value = minor / 10 ** exponent
   // Минимальное число знаков, сохраняющее значение (макет Этапа 2:
   // «1 250 000 Kč» без копеек у целых цен; EUR с копейками — «850,50 €»).
-  const opts = { minimumFractionDigits: 0, maximumFractionDigits: exponent }
+  const frac = INTEGER_CURRENCIES.has(currency) ? 0 : exponent
+  const opts = { minimumFractionDigits: 0, maximumFractionDigits: frac }
   try {
     return new Intl.NumberFormat(locale, { style: 'currency', currency, ...opts }).format(value)
   } catch {

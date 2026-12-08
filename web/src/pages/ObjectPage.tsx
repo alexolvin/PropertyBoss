@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getObject, type Meta, type ObjectItem, type Photo } from '../api'
@@ -361,23 +361,66 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   // --- Блок «Характеристики» --------------------------------------------
   // D1 (журнал дефектов, ТЗ v4 §6.4.5, §8.3): отсутствующие атрибуты —
   // ОДНОЙ строкой «Не указано: …», а не «нет данных» на каждой строке.
+  // C51.4: показываются только пользовательские атрибуты — метки из
+  // label_ru (attr_* в i18n) и человекочитаемые значения; технические
+  // ключи (ID, внутренние коды площадки, служебные пометки) и
+  // «протёкшие» i18n-ключи отфильтрованы.
+  const extraAttrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
+
+  // C51.5: площадь — ОДНА на объект (взаимное исключение
+  // area_sqm/total_area/usable_area). Приоритет: area_sqm → total_area →
+  // usable_area; источник показан первой строкой — остальные не
+  // дублируются и не противоречат друг другу.
+  const areaNum = (v: unknown): number | null => {
+    if (v == null || v === '') return null
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? n : null
+  }
+  const areaVal =
+    areaNum(o.area_sqm) ??
+    areaNum(extraAttrs.area_sqm) ??
+    areaNum(extraAttrs.total_area) ??
+    areaNum(extraAttrs.usable_area)
+  // Остальные площади не показываются при любой показанной площади;
+  // если площади нет ни одной — и скрывать нечего.
+  const areaSource = new Set(['total_area', 'usable_area'])
+
   const attrPresent: Array<[string, string]> = []
-  if (o.area_sqm != null)
-    attrPresent.push([t('objects.attr_area'), `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}`])
+  if (areaVal != null)
+    attrPresent.push([t('objects.attr_area'), `${areaVal.toLocaleString(locale)} ${t('search.sqm')}`])
   if (o.rooms != null) attrPresent.push([t('objects.attr_rooms'), t('objects.rooms_n', { count: o.rooms })])
   if (o.property_type)
     attrPresent.push([
       t('objects.attr_type'),
       t(`objects.type_${o.property_type}`, { defaultValue: o.property_type }),
     ])
-  const extraAttrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
-  const skipExtra = new Set(['area_sqm', 'rooms', 'seller_type', 'offer_type'])
+  const skipExtra = new Set([
+    'area_sqm',
+    'rooms',
+    'seller_type',
+    'offer_type',
+    // Технические ключи (C51.4): идентификаторы, внутренние коды
+    // площадки и служебные пометки — не характеристики объекта.
+    'realingo_category',
+    'subcategory_id',
+    'ruian_id',
+    'deal_type',
+    'charges',
+    'geo_confidence',
+    'source_platform_url',
+    'price_placeholder',
+    'unsupported_currency',
+    'plot_area_sqm',
+  ])
+  // У protection в _label «протёк» i18n-ключ площадки — значение берём
+  // из сырого кода и переводим через val_* (C51.4).
+  const noLabel = new Set(['protection'])
   const pushExtra = (k: string, asSqm = false) => {
     const v = extraAttrs[k]
-    if (v == null || v === '' || skipExtra.has(k)) return
+    if (v == null || v === '' || skipExtra.has(k) || areaSource.has(k)) return
     if (k === 'floor' && Number(v) === 0) return
-    if (k === 'total_area' && o.area_sqm != null && Number(v) === Number(o.area_sqm)) return
-    const shown = extraAttrs[k + '_label'] ?? v
+    const lbl = extraAttrs[k + '_label']
+    const shown = !noLabel.has(k) && lbl != null && lbl !== '' ? lbl : v
     const snake = k.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
     const label = t(`objects.attr_${k}`, {
       defaultValue: t(`objects.attr_${snake}`, { defaultValue: k }),
@@ -388,6 +431,7 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
     } else {
       text = fmtExtra(shown)
     }
+    if (!text) return
     attrPresent.push([label, text])
     skipExtra.add(k)
   }
@@ -396,17 +440,37 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
     if (Array.isArray(v)) return v.map((x) => fmtExtra(x)).join(', ')
     if (typeof v === 'string') {
       const low = v.trim().toLowerCase()
-      if (low === 'ne' || low === 'no') return t('objects.no')
-      if (low === 'ano' || low === 'yes') return t('objects.yes')
+      // «Протёкший» i18n-ключ площадки («offer.parameter.…») — не значение.
+      if (/^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_]+)+$/.test(v)) return ''
+      if (low === 'ne' || low === 'no' || low === 'false') return t('objects.no')
+      if (low === 'ano' || low === 'yes' || low === 'true') return t('objects.yes')
       const mapped = t(`objects.val_${v}`, { defaultValue: '' })
       if (mapped) return mapped
     }
     return String(v)
   }
+  // C51.4: disposition — коды планировки площадки (twoPlusKk, DISP_2_KK)
+  // переводятся в читаемый вид (2+kk); UNDEFINED — не показывается.
+  const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }
+  const dispositionText = (raw: string): string => {
+    const v = raw.trim()
+    if (!v || v === 'UNDEFINED') return ''
+    const disp = /^DISP_(\d+)_([A-Z0-9]+)$/.exec(v)
+    if (disp) return disp[2] === 'KK' ? `${disp[1]}+kk` : `${disp[1]}+1`
+    const words = /^(\w+)Plus(Kk|One)$/.exec(v)
+    if (words) {
+      const n = WORD_NUM[words[1].toLowerCase()]
+      if (n) return words[2] === 'Kk' ? `${n}+kk` : `${n}+1`
+    }
+    if (/^sixAndMore$/i.test(v)) return t('objects.val_sixAndMore')
+    if (/^garsoniera$/i.test(v)) return t('objects.val_garsoniera')
+    if (/^ostatni$/i.test(v)) return t('objects.val_ostatni')
+    if (/^atypical$/i.test(v)) return t('objects.val_atypical')
+    return v
+  }
   // Участок, вода, отопление — сразу после площади/комнат: иначе тонут
   // в хвосте unmapped и визуально «не указаны».
   pushExtra('plot_area', true)
-  pushExtra('total_area', true)
   pushExtra('water')
   pushExtra('heating')
   pushExtra('gully')
@@ -415,18 +479,21 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   pushExtra('building_material')
   pushExtra('floors')
   for (const [k, v] of Object.entries(extraAttrs)) {
-    if (skipExtra.has(k) || v == null || v === '' || k.endsWith('_label')) continue
+    if (skipExtra.has(k) || v == null || v === '' || k.endsWith('_label') || areaSource.has(k)) continue
     if (k === 'floor' && Number(v) === 0) continue
-    const labelKey = k.endsWith('_label') ? k.slice(0, -6) : k
-    const shown = extraAttrs[k + '_label'] ?? v
-    const snake = labelKey.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
-    const label = t(`objects.attr_${labelKey}`, {
-      defaultValue: t(`objects.attr_${snake}`, { defaultValue: labelKey }),
+    const lbl = extraAttrs[k + '_label']
+    const shown = !noLabel.has(k) && lbl != null && lbl !== '' ? lbl : v
+    const snake = k.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`)
+    const label = t(`objects.attr_${k}`, {
+      defaultValue: t(`objects.attr_${snake}`, { defaultValue: k }),
     })
-    attrPresent.push([label, fmtExtra(shown)])
+    const text = k === 'disposition' ? dispositionText(String(shown)) : fmtExtra(shown)
+    if (!text) continue
+    attrPresent.push([label, text])
   }
+  // C51.5: «площадь не указана» — только если нет НИ ОДНОЙ из трёх.
   const attrMissing = [
-    o.area_sqm == null && t('objects.attr_area'),
+    areaVal == null && t('objects.attr_area'),
     o.rooms == null && t('objects.attr_rooms'),
     !o.property_type && t('objects.attr_type'),
   ].filter((x): x is string => typeof x === 'string')

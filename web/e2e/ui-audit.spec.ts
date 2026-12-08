@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-07
+// Last modified: 2026-12-08
 // TZ-R1 C46 — съёмка интерфейса (только съёмка, ничего не исправлять).
 //
 // Запуск из web/:
@@ -17,14 +17,14 @@
 // FCP/LCP, время до интерактивности (прокси — момент появления
 // основного элемента маршрута от начала навигации).
 //
-// Выход: .a/reports/ui-audit-2026-12-07/ — index.md, metrics.json,
+// Выход: .a/reports/ui-audit-2026-12-08/ — index.md, metrics.json,
 // каталоги вьюпортов с PNG. Архив .zip создаётся отдельной командой.
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 import type { ConsoleMessage, Request, Response } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const OUT_ROOT = path.resolve(process.cwd(), '..', '.a', 'reports', 'ui-audit-2026-12-07')
+const OUT_ROOT = path.resolve(process.cwd(), '..', '.a', 'reports', 'ui-audit-2026-12-08')
 const AXE_PATH = path.resolve(process.cwd(), 'node_modules', 'axe-core', 'axe.min.js')
 const BASE = process.env.PB_UI_BASE_URL ?? 'http://100.95.195.40:8091'
 
@@ -681,7 +681,7 @@ function renderIndex(payload: {
   viewports: ViewportResult[]
 }): string {
   const L: string[] = []
-  L.push('# UI audit — 2026-12-07 (TZ-R1 C46)')
+  L.push('# UI audit — 2026-12-08 (TZ-R1 C46)')
   L.push('')
   L.push(`- База: ${payload.base_url}`)
   L.push(
