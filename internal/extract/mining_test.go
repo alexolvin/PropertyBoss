@@ -145,7 +145,7 @@ func TestLiveMining(t *testing.T) {
 		MinedAutoPromote:    true,
 	}
 
-	rep, err := Run(ctx, pool, cfg, 0, "VX")
+	rep, err := Run(ctx, pool, cfg, 0, "VX", false)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestLiveMiningHeld(t *testing.T) {
 		MinedAutoPromote:    false,
 	}
 
-	rep, err := Run(ctx, pool, cfg, 0, "VX")
+	rep, err := Run(ctx, pool, cfg, 0, "VX", false)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

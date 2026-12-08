@@ -478,7 +478,7 @@ func TestLiveRun(t *testing.T) {
 	}
 
 	// Фаза 1: A — значения записаны; B — ответ не JSON; C — слишком длинное.
-	rep, err := Run(ctx, pool, cfg, 0, "VX")
+	rep, err := Run(ctx, pool, cfg, 0, "VX", false)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -570,7 +570,7 @@ func TestLiveRun(t *testing.T) {
 
 	// Фаза 2: A перестал кандидатом (атрибуты полны), B — идемпотентно
 	// пропущен, C — снова слишком длинное (остаётся в очереди).
-	rep2, err := Run(ctx, pool, cfg, 0, "VX")
+	rep2, err := Run(ctx, pool, cfg, 0, "VX", false)
 	if err != nil {
 		t.Fatalf("run 2: %v", err)
 	}
@@ -586,7 +586,7 @@ func TestLiveRun(t *testing.T) {
 
 	// Фаза 3: бюджет: расход 200 ≥ 50 — прогон остановлен до кандидатов.
 	cfg.BudgetTokens = 50
-	rep3, err := Run(ctx, pool, cfg, 0, "VX")
+	rep3, err := Run(ctx, pool, cfg, 0, "VX", false)
 	if err != nil {
 		t.Fatalf("run 3: %v", err)
 	}

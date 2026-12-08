@@ -6,9 +6,12 @@
 //
 //	subcommands:
 //
-//	run [--limit N] [--country XX]   cron-точка: извлечь только атрибуты,
-//		не полученные на шагах 1–2 (source_field/rule); ответ модели
-//		программно проверяется по реестру, провалившее отбрасывается
+//	run [--limit N] [--country XX] [--sample]   cron-точка: извлечь только
+//		атрибуты, не полученные на шагах 1–2 (source_field/rule); ответ
+//		модели программно проверяется по реестру, провалившее
+//		отбрасывается. --sample (C48.1): кандидаты выбираются
+//		пропорционально случайной выборке по источникам (калибровка),
+//		требует --limit
 //	status [--country XX]           состояние: вызовы, расход токенов,
 //		бюджет, кандидаты в очереди
 //
@@ -74,8 +77,15 @@ func runExtractRun(ctx context.Context, cfg *config.Config, args []string) error
 	limit := fs.Int("limit", 0, "сколько объектов за прогон (дефолт: без лимита)")
 	country := fs.String("country", "", "один рынок (CZ|IT|NL); пусто — все")
 	objID := fs.Int64("id", 0, "один объект (id в objects)")
+	sample := fs.Bool("sample", false, "пропорциональная случайная выборка по источникам (калибровка; требует --limit)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *sample && *objID > 0 {
+		return fmt.Errorf("pb extract run: --sample несовместим с --id")
+	}
+	if *sample && *limit <= 0 {
+		return fmt.Errorf("pb extract run: --sample требует --limit N (N > 0): выборка без лимита бессмысленна")
 	}
 	ec, err := extractConfig(cfg)
 	if err != nil {
@@ -95,7 +105,7 @@ func runExtractRun(ctx context.Context, cfg *config.Config, args []string) error
 	if *objID > 0 {
 		rep, err = extract.ProcessObject(ctx, pool, ec, *objID)
 	} else {
-		rep, err = extract.Run(ctx, pool, ec, *limit, *country)
+		rep, err = extract.Run(ctx, pool, ec, *limit, *country, *sample)
 	}
 	if err != nil {
 		return err

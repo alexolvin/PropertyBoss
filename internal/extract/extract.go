@@ -126,9 +126,11 @@ Area keys are different quantities. Never copy one number into another key just 
 If the same phrase would fill two area keys with the same number, keep only the key whose definition matches that phrase.`
 
 // Run — прогон извлечения по кандидатам (limit <= 0 — все;
-// country — пусто или ISO-код). Останавливается с ошибкой на
+// country — пусто или ISO-код). sample=true — пропорциональная случайная
+// выборка по источникам (C48.1, калибровка: требует limit > 0); иначе
+// кандидаты в порядке id (LIMIT limit). Останавливается с ошибкой на
 // ErrPermanent (неверный ключ и прочие 4xx: прогон дальше бессмыслен).
-func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country string) (*Report, error) {
+func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country string, sample bool) (*Report, error) {
 	country = strings.ToUpper(strings.TrimSpace(country))
 	if country != "" && len(country) != 2 {
 		return nil, fmt.Errorf("extract: country: код из двух букв, получено %q", country)
@@ -147,7 +149,13 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 
 	client := newClient(c)
 
-	cands, err := candidates(ctx, pool, limit, country)
+	var cands []candObj
+	var err error
+	if sample {
+		cands, err = candidatesSample(ctx, pool, limit, country)
+	} else {
+		cands, err = candidates(ctx, pool, limit, country)
+	}
 	if err != nil {
 		return nil, err
 	}
