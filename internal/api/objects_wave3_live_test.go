@@ -3,7 +3,10 @@
 
 package api_test
 
-// U25–U30 (TZ UI v5, Волна 3) — live-тесты на scratch-БД pb_ui_v5_w3.
+// U25–U30 (TZ UI v5, Волна 3) + C52 — live-тесты на scratch-БД
+// pb_ui_v5_w3. C52: пагинация двухшаговой сортировки по отклонению и
+// фильтры deal_type/property_type (фикстуры добавляются внутри теста,
+// id ≥ 20001 — вне диапазона последовательности 10001..15000).
 // PB_TEST_DSN — DSN основной БД (нужен для CREATE DATABASE scratch);
 // без переменной тесты пропускаются (паттерн doctor_live_test.go).
 //
@@ -397,6 +400,35 @@ func TestWave3Live(t *testing.T) {
 		}
 	})
 
+	t.Run("C52_deviation_pagination", func(t *testing.T) {
+		// C52: сортировка по отклонению в два шага — шаг 2 обязан
+		// сохранить порядок шага 1 на всех страницах.
+		// deviation_asc: 1,2,11,3,4,5,…; deviation_desc: 5,4,3,11,2,1,…
+		want := map[string][][]int64{
+			"deviation_asc":  {{1, 2}, {11, 3}, {4, 5}},
+			"deviation_desc": {{5, 4}, {3, 11}, {2, 1}},
+		}
+		for sort, pages := range want {
+			for p, wantIDs := range pages {
+				_, items := getList(t, fmt.Sprintf("q=Special&per_page=2&sort=%s&page=%d", sort, p+1))
+				if len(items) != len(wantIDs) {
+					t.Errorf("sort=%s page=%d: %d строк, ждём %d", sort, p+1, len(items), len(wantIDs))
+					continue
+				}
+				for i, w := range wantIDs {
+					if items[i].ID != w {
+						t.Errorf("sort=%s page=%d позиция %d — ждём id %d, получено %d", sort, p+1, i, w, items[i].ID)
+					}
+				}
+			}
+		}
+		// Страница за концом: 200 и пустой массив; total не обнуляется.
+		total, items := getList(t, "q=Special&per_page=2&sort=deviation_asc&page=9")
+		if total != 12 || len(items) != 0 {
+			t.Errorf("page=9: total=%d len=%d, ждём 12/0", total, len(items))
+		}
+	})
+
 	t.Run("U27_filters", func(t *testing.T) {
 		base := "q=Special&per_page=50"
 		checkList(t, base, 12)
@@ -458,6 +490,38 @@ func TestWave3Live(t *testing.T) {
 		if total2 != 4 {
 			t.Errorf("total c price_max=25000: %d, ждём 4", total2)
 		}
+	})
+
+	t.Run("C52_deal_property_filters", func(t *testing.T) {
+		// Фикстуры: все special и bulk — deal_type='sale', property_type
+		// NULL. Значения новых фильтров добавляются отдельными строками
+		// (id ≥ 20001 — вне диапазона последовательности 10001..15000;
+		// адреса не пересекаются с 'Special'/'Bulk', geom нет — U30 не
+		// задевается).
+		if _, err := pool.Exec(context.Background(),
+			`INSERT INTO objects (id, country, deal_type, property_type, address, first_seen_at, last_seen_at) VALUES
+			 (20001, 'CZ', 'rent', 'flat',  'C52 Rent Flat',  now(), now()),
+			 (20002, 'CZ', 'rent', 'house', 'C52 Rent House', now(), now()),
+			 (20003, 'CZ', 'sale', 'house', 'C52 Sale House', now(), now()),
+			 (20004, 'CZ', 'sale', 'flat',  'C52 Sale Flat',  now(), now())`); err != nil {
+			t.Fatalf("seed C52: %v", err)
+		}
+		// Корпус на момент теста: 5012 фикстур (12 special + 5000 bulk)
+		// + 4 новых; sale = 5012 + 20003 + 20004.
+		total, items := getList(t, "deal_type=sale&per_page=50")
+		if total != 5014 || len(items) != 50 {
+			t.Errorf("deal_type=sale: total=%d len=%d, ждём 5014/50", total, len(items))
+		}
+		checkList(t, "deal_type=rent", 2)
+		checkList(t, "property_type=flat", 2)
+		checkList(t, "property_type=house", 2)
+		checkList(t, "deal_type=rent&property_type=flat", 1)
+		checkList(t, "deal_type=rent&property_type=house", 1)
+		checkList(t, "deal_type=sale&property_type=house", 1)
+		// Фильтр в сочетании с сортировкой.
+		checkList(t, "deal_type=rent&sort=date_desc", 2)
+		check400(t, "deal_type=bogus", "deal_type")
+		check400(t, "property_type=condo", "property_type")
 	})
 
 	t.Run("U30_map", func(t *testing.T) {

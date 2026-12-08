@@ -1,14 +1,17 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
 // Last modified: 2026-12-08
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ApiError,
+  getZone,
   lastServerTime,
   listObjects,
+  listZones,
   type Meta,
   type ObjectItem,
   type ObjectsPage,
+  type ZonesPage,
 } from '../api'
 import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
 import Dialog from '../blocks/Dialog'
@@ -22,17 +25,139 @@ interface Props {
 
 const PER_PAGE = 20
 
+// C52: фильтры и сортировка живут в URL (#/list?country=CZ&sort=price_asc…):
+// список делится ссылкой, кнопка «назад» браузера возвращает к прежнему
+// набору фильтров. Номер страницы в URL не входит — при смене фильтров
+// страница сбрасывается на 1.
+interface ListQuery {
+  country: string
+  status: string
+  deal_type: string
+  property_type: string
+  // Цена вводится в основных единицах валюты — buildParams переводит её
+  // в минорные (API принимает минорные); площадь — в м².
+  price_min: string
+  price_max: string
+  area_min: string
+  area_max: string
+  rooms: string
+  zone_id: string
+  seller_type: string
+  dev_class: string
+  has_photo: string
+  sort: string
+}
+
+const DEFAULT_QUERY: ListQuery = {
+  country: 'CZ',
+  status: 'active',
+  deal_type: '',
+  property_type: '',
+  price_min: '',
+  price_max: '',
+  area_min: '',
+  area_max: '',
+  rooms: '',
+  zone_id: '',
+  seller_type: '',
+  dev_class: '',
+  has_photo: '',
+  sort: 'date_desc',
+}
+
+const QUERY_KEYS = Object.keys(DEFAULT_QUERY) as (keyof ListQuery)[]
+
+const SORT_OPTIONS = [
+  'date_desc',
+  'date_asc',
+  'price_asc',
+  'price_desc',
+  'ppsm_asc',
+  'ppsm_desc',
+  'deviation_asc',
+  'deviation_desc',
+] as const
+
+// Значения — как listFilters/listOrderings internal/api/objects.go.
+const DEAL_TYPES = ['sale', 'rent', 'auction']
+const PROPERTY_TYPES = ['flat', 'house']
+const SELLER_TYPES = ['private', 'agency', 'developer', 'auction_organizer']
+const DEV_CLASSES = ['far_below', 'below', 'near', 'above', 'far_above', 'none']
+const PHOTO_VALUES = ['true', 'false']
+
+// URL публичный: значения, которые API отклонило бы (400), заменяются
+// дефолтами при чтении — битая расшаренная ссылка показывает список,
+// а не ошибку сервера.
+function sanitizeQuery(q: ListQuery): ListQuery {
+  if (!DEAL_TYPES.includes(q.deal_type)) q.deal_type = ''
+  if (!PROPERTY_TYPES.includes(q.property_type)) q.property_type = ''
+  if (!SELLER_TYPES.includes(q.seller_type)) q.seller_type = ''
+  if (!DEV_CLASSES.includes(q.dev_class)) q.dev_class = ''
+  if (!PHOTO_VALUES.includes(q.has_photo)) q.has_photo = ''
+  if (!SORT_OPTIONS.includes(q.sort as (typeof SORT_OPTIONS)[number])) q.sort = DEFAULT_QUERY.sort
+  for (const k of ['price_min', 'price_max', 'area_min', 'area_max'] as const) {
+    const v = parseFloat(q[k])
+    if (q[k] !== '' && !(Number.isFinite(v) && v >= 0)) q[k] = ''
+  }
+  if (!/^\d{1,2}$/.test(q.rooms) || Number(q.rooms) < 1) q.rooms = ''
+  if (!/^\d+$/.test(q.zone_id) || Number(q.zone_id) < 1) q.zone_id = ''
+  return q
+}
+
+function parseQueryFromHash(): ListQuery {
+  const q: ListQuery = { ...DEFAULT_QUERY }
+  const raw = window.location.hash.replace(/^#/, '')
+  const qi = raw.indexOf('?')
+  if (qi >= 0) {
+    const sp = new URLSearchParams(raw.slice(qi + 1))
+    for (const k of QUERY_KEYS) {
+      const v = sp.get(k)
+      // Пустое значение в URL — явная запись queryToHash (фильтр
+      // «все», отличный от дефолта): сохранять. Иначе hashchange
+      // «корректирует» состояние обратно к дефолту (C51.8).
+      if (v !== null) q[k] = v
+    }
+  }
+  return sanitizeQuery(q)
+}
+
+// В URL попадают только ненулевые значения — чистая ссылка остаётся чистой.
+function queryToHash(q: ListQuery): string {
+  const sp = new URLSearchParams()
+  for (const k of QUERY_KEYS) {
+    if (q[k] !== DEFAULT_QUERY[k]) sp.set(k, q[k])
+  }
+  const s = sp.toString()
+  return `#/list${s ? `?${s}` : ''}`
+}
+
+// Границы диапазона: обе пустые — ок; отрицательные/не числа/мин > макс —
+// ошибка (API вернул бы 400; показываем причину до отправки).
+function rangeBad(min: string, max: string): boolean {
+  const a = min === '' ? null : parseFloat(min)
+  const b = max === '' ? null : parseFloat(max)
+  if (a !== null && (!Number.isFinite(a) || a < 0)) return true
+  if (b !== null && (!Number.isFinite(b) || b < 0)) return true
+  return a !== null && b !== null && a > b
+}
+
+const rangesInvalid = (q: ListQuery): boolean =>
+  rangeBad(q.price_min, q.price_max) || rangeBad(q.area_min, q.area_max)
+
+// Поиск по зонам в листе фильтров — тот же паттерн, что в «Настройках»
+// (TZ_UI v3 §6.6): пауза ввода, без страниц.
+const MIN_ZONE_QUERY = 2
+const ZONE_DEBOUNCE_MS = 300
+
 export default function ListPage({ meta, displayCurrency }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
 
-  // Применённые фильтры (список) и черновик в листе — отдельно:
-  // список меняется только по «Применить» (макет Этапа 2).
-  // C51.8: дефолт списка — активные объекты Чехии (без фильтра список
-  // показывает всё, включая снятое с рынка; владелец хочет рабочее
-  // состояние по умолчанию).
-  const [country, setCountry] = useState('CZ')
-  const [status, setStatus] = useState('active')
+  // C52: источник истины — URL; state зеркалит его. Применённый query
+  // меняется только через navigate() (кнопка «Применить»/«Сбросить»)
+  // или hashchange (кнопки браузера, внешняя ссылка).
+  const [query, setQuery] = useState<ListQuery>(parseQueryFromHash)
+  const queryRef = useRef(queryToHash(query))
   const [page, setPage] = useState(1)
   const [data, setData] = useState<ObjectsPage | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
@@ -49,18 +174,67 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   const [brokenCovers, setBrokenCovers] = useState<Set<number>>(new Set())
 
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [draftCountry, setDraftCountry] = useState('CZ')
-  const [draftStatus, setDraftStatus] = useState('active')
+  // Черновик листа — отдельно от применённого query: список меняется
+  // только по «Применить» (макет Этапа 2).
+  const [draft, setDraft] = useState<ListQuery>(query)
   const [draftTotal, setDraftTotal] = useState<number | null>(null)
+  const [rangeInvalid, setRangeInvalid] = useState(false)
+  // Зона (город) — выбранная запись и поиск по названию.
+  const [zone, setZone] = useState<{ id: number; name: string } | null>(null)
+  const [zoneQuery, setZoneQuery] = useState('')
+  const [zoneResults, setZoneResults] = useState<ZonesPage | null>(null)
+  const [zoneSearching, setZoneSearching] = useState(false)
 
-  const load = () =>
-    listObjects({
-      country: country || undefined,
-      status: status || undefined,
-      page,
-      per_page: PER_PAGE,
+  // Цена в основных единицах → минорные (валюта — рыночная валюта выбранной
+  // страны; без фильтра страны — экспонента 2, самый частый рынок).
+  const buildParams = (q: ListQuery, p: number, perPage = PER_PAGE) => {
+    const code = q.country ? meta.market_currencies[q.country] : undefined
+    const exponent = meta.currencies.find((c) => c.code === code)?.exponent ?? 2
+    const factor = 10 ** exponent
+    const num = (s: string): number | undefined => {
+      if (s === '') return undefined
+      const v = parseFloat(s)
+      return Number.isFinite(v) ? v : undefined
+    }
+    const toMinor = (s: string): number | undefined => {
+      const v = num(s)
+      return v === undefined ? undefined : Math.round(v * factor)
+    }
+    return {
+      country: q.country || undefined,
+      status: q.status || undefined,
+      page: p,
+      per_page: perPage,
       display_currency: displayCurrency || undefined,
-    })
+      deal_type: q.deal_type || undefined,
+      property_type: q.property_type || undefined,
+      price_min: toMinor(q.price_min),
+      price_max: toMinor(q.price_max),
+      area_min: num(q.area_min),
+      area_max: num(q.area_max),
+      rooms: q.rooms === '' ? undefined : Number(q.rooms),
+      zone_id: q.zone_id === '' ? undefined : Number(q.zone_id),
+      seller_type: q.seller_type || undefined,
+      dev_class: q.dev_class || undefined,
+      has_photo: q.has_photo === '' ? undefined : q.has_photo === 'true',
+      sort: q.sort,
+    }
+  }
+
+  // C52: запись нового query в URL + состояние; история навигации —
+  // push (кнопка «назад» возвращает к прежнему набору фильтров).
+  const navigate = (next: ListQuery) => {
+    const h = queryToHash(next)
+    queryRef.current = h
+    setQuery(next)
+    setPage(1)
+    // Смена фильтров — чтение сверху списка (та же семантика, что смена
+    // экрана, TZ_UI v3 §6).
+    window.scrollTo(0, 0)
+    if (window.location.hash !== h) window.location.hash = h
+  }
+
+  const queryHash = queryToHash(query)
 
   useEffect(() => {
     let cancelled = false
@@ -69,7 +243,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
     const timer = setTimeout(() => {
       if (!cancelled) setSlow(true)
     }, 300)
-    load()
+    listObjects(buildParams(query, page))
       .then((d) => {
         if (cancelled) return
         setData(d)
@@ -90,7 +264,26 @@ export default function ListPage({ meta, displayCurrency }: Props) {
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [country, status, page, displayCurrency, reload])
+  }, [queryHash, page, displayCurrency, reload])
+
+  // C52: hashchange — кнопки браузера и внешние ссылки на #/list?….
+  // Свой navigate() тоже порождает hashchange, но queryToHash совпадает —
+  // повторный парс ничего не меняет.
+  useEffect(() => {
+    const onHash = () => {
+      const raw = window.location.hash.replace(/^#/, '')
+      const path = raw.split('?')[0]
+      if (path !== '/list' && path !== '/objects') return
+      const next = parseQueryFromHash()
+      const h = queryToHash(next)
+      if (h === queryRef.current) return
+      queryRef.current = h
+      setQuery(next)
+      setPage(1)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
 
   // Живой счётчик в листе фильтров: по черновику, один запрос на изменение;
   // total берётся из ответа (U29: подход per_page=1 упразднён — поле есть в
@@ -98,13 +291,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   useEffect(() => {
     if (!sheetOpen) return
     let cancelled = false
-    listObjects({
-      country: draftCountry || undefined,
-      status: draftStatus || undefined,
-      page: 1,
-      per_page: 50,
-      display_currency: displayCurrency || undefined,
-    })
+    listObjects(buildParams(draft, 1, 50))
       .then((d) => {
         if (!cancelled) setDraftTotal(d.total)
       })
@@ -114,29 +301,112 @@ export default function ListPage({ meta, displayCurrency }: Props) {
     return () => {
       cancelled = true
     }
-  }, [sheetOpen, draftCountry, draftStatus, displayCurrency])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetOpen, draft, displayCurrency])
+
+  // Поиск зон по названию (в открытой шторке).
+  const zoneTrimmed = zoneQuery.trim()
+  const zoneSearchActive = sheetOpen && zoneTrimmed.length >= MIN_ZONE_QUERY
+  useEffect(() => {
+    if (!zoneSearchActive) {
+      setZoneResults(null)
+      return
+    }
+    let cancelled = false
+    setZoneSearching(true)
+    const timer = setTimeout(() => {
+      listZones({ q: zoneTrimmed })
+        .then((d) => {
+          if (!cancelled) {
+            setZoneResults(d)
+            setZoneSearching(false)
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setZoneResults(null)
+            setZoneSearching(false)
+          }
+        })
+    }, ZONE_DEBOUNCE_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [zoneSearchActive, zoneTrimmed])
+
+  // Название зоны для применённого query (расшаренная ссылка с zone_id):
+  // имя подтягивается один раз; при сбое — «Зона №id».
+  useEffect(() => {
+    const id = Number(query.zone_id)
+    if (!id) {
+      setZone(null)
+      return
+    }
+    if (zone && zone.id === id) return
+    let cancelled = false
+    getZone(id)
+      .then((card) => {
+        if (!cancelled) setZone({ id, name: card.zone.name })
+      })
+      .catch(() => {
+        if (!cancelled) setZone({ id, name: '' })
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query.zone_id])
 
   const openSheet = () => {
-    setDraftCountry(country)
-    setDraftStatus(status)
+    setDraft(query)
+    setRangeInvalid(false)
+    setZoneQuery('')
+    setZoneResults(null)
+    if (!query.zone_id) setZone(null)
     setSheetOpen(true)
   }
+
   const applyFilters = () => {
-    setCountry(draftCountry)
-    setStatus(draftStatus)
-    setPage(1)
+    if (rangesInvalid(draft)) {
+      setRangeInvalid(true)
+      return
+    }
+    setRangeInvalid(false)
     setSheetOpen(false)
+    navigate(draft)
   }
+
   // C51.8: сброс возвращает к дефолту списка (активные объекты Чехии),
   // а не к «показать всё» — дефолт и сброс ведут в одно состояние.
+  // C52: сброс снимает и новые фильтры с сортировкой, обновляя URL.
   const resetFilters = () => {
-    setDraftCountry('CZ')
-    setDraftStatus('active')
-    setCountry('CZ')
-    setStatus('active')
-    setPage(1)
+    const next = { ...DEFAULT_QUERY }
+    setDraft(next)
+    setZone(null)
+    setZoneQuery('')
+    setRangeInvalid(false)
+    navigate(next)
   }
   const retry = () => setReload((r) => r + 1)
+
+  const setDraftField = (k: keyof ListQuery, v: string) => {
+    setDraft((d) => ({ ...d, [k]: v }))
+    if (k === 'price_min' || k === 'price_max' || k === 'area_min' || k === 'area_max') {
+      setRangeInvalid(false)
+    }
+  }
+
+  const pickZone = (id: number, name: string) => {
+    setDraft((d) => ({ ...d, zone_id: String(id) }))
+    setZone({ id, name })
+    setZoneQuery('')
+    setZoneResults(null)
+  }
+  const clearZone = () => {
+    setDraft((d) => ({ ...d, zone_id: '' }))
+    setZone(null)
+  }
 
   // D24: рабочее состояние при повторном запросе — единственной
   // обратной связью была метка HH:MM, не меняющаяся внутри минуты
@@ -279,8 +549,12 @@ export default function ListPage({ meta, displayCurrency }: Props) {
   // Пустой результат — с указанием действующего фильтра (критика Этапа 5):
   // «По условиям «Италия» не найдено…», а не абстрактно «по заданным условиям».
   const emptyFilter = [
-    country ? t(`countries.${country}`, { defaultValue: country }) : '',
-    status ? t(`objects.status_${status}`) : '',
+    query.country ? t(`countries.${query.country}`, { defaultValue: query.country }) : '',
+    query.status ? t(`objects.status_${query.status}`) : '',
+    query.deal_type ? t(`search.deal_${query.deal_type}`, { defaultValue: query.deal_type }) : '',
+    query.property_type
+      ? t(`objects.type_${query.property_type}`, { defaultValue: query.property_type })
+      : '',
   ]
     .filter(Boolean)
     .join(', ')
@@ -295,6 +569,24 @@ export default function ListPage({ meta, displayCurrency }: Props) {
         time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(dataAt),
       })
     : null
+
+  // Подписи цен в листе: валюта — рыночная валюта страны черновика.
+  const draftCurrency = draft.country ? meta.market_currencies[draft.country] : undefined
+  const priceMinLabel = draftCurrency
+    ? t('search.price_min', { currency: draftCurrency })
+    : t('objects.price_min_plain')
+  const priceMaxLabel = draftCurrency
+    ? t('search.price_max', { currency: draftCurrency })
+    : t('objects.price_max_plain')
+
+  // Выбранная зона в черновике: имя — из поиска или подтянуто по id.
+  const draftZoneId = Number(draft.zone_id)
+  const zoneLabel =
+    zone && zone.id === draftZoneId
+      ? zone.name || t('objects.zone_id_label', { id: draftZoneId })
+      : draftZoneId > 0
+        ? t('common.loading')
+        : ''
 
   return (
     <>
@@ -501,14 +793,16 @@ export default function ListPage({ meta, displayCurrency }: Props) {
         open={sheetOpen}
         label={t('objects.filter_title')}
         onClose={() => setSheetOpen(false)}
-        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
+        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] max-h-[85vh] overflow-y-auto border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
       >
+        {/* Порядок полей закреплён инвариантами тестов (U07/C51.8/U29):
+            nth(0) — страна, nth(1) — статус; новые поля — после них. */}
         <div className="field mb-3">
           <label className="block text-sm text-muted-foreground mb-1">
             {t('objects.filter_country')}
             <select
-              value={draftCountry}
-              onChange={(e) => setDraftCountry(e.target.value)}
+              value={draft.country}
+              onChange={(e) => setDraftField('country', e.target.value)}
             >
               <option value="">{t('objects.all_countries')}</option>
               {meta.countries.map((c) => (
@@ -522,13 +816,229 @@ export default function ListPage({ meta, displayCurrency }: Props) {
         <div className="field mb-3">
           <label className="block text-sm text-muted-foreground mb-1">
             {t('objects.filter_status')}
-            <select value={draftStatus} onChange={(e) => setDraftStatus(e.target.value)}>
+            <select value={draft.status} onChange={(e) => setDraftField('status', e.target.value)}>
               <option value="">{t('objects.all_status')}</option>
               <option value="active">{t('objects.status_active')}</option>
               <option value="delisted">{t('objects.status_delisted')}</option>
             </select>
           </label>
         </div>
+        {/* C52: сортировка (объекты без оценки API ставит в хвост при
+            сортировке по отклонению — NULLS LAST). */}
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('objects.filter_sort')}
+            <select value={draft.sort} onChange={(e) => setDraftField('sort', e.target.value)}>
+              {SORT_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {t(`objects.sort_${s}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('search.deal_type')}
+            <select
+              value={draft.deal_type}
+              onChange={(e) => setDraftField('deal_type', e.target.value)}
+            >
+              <option value="">{t('objects.all_deal_types')}</option>
+              {DEAL_TYPES.map((v) => (
+                <option key={v} value={v}>
+                  {t(`search.deal_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('search.property_type')}
+            <select
+              value={draft.property_type}
+              onChange={(e) => setDraftField('property_type', e.target.value)}
+            >
+              <option value="">{t('objects.all_property_types')}</option>
+              {PROPERTY_TYPES.map((v) => (
+                <option key={v} value={v}>
+                  {t(`objects.type_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {/* C52: ценовой диапазон — в основных единицах валюты страны
+            (перевод в минорные — при построении запроса). */}
+        <div className="field mb-3">
+          <div className="flex gap-2">
+            <label className="block flex-1 text-sm text-muted-foreground">
+              {priceMinLabel}
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                className="w-full"
+                value={draft.price_min}
+                onChange={(e) => setDraftField('price_min', e.target.value)}
+              />
+            </label>
+            <label className="block flex-1 text-sm text-muted-foreground">
+              {priceMaxLabel}
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                className="w-full"
+                value={draft.price_max}
+                onChange={(e) => setDraftField('price_max', e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+        <div className="field mb-3">
+          <div className="flex gap-2">
+            <label className="block flex-1 text-sm text-muted-foreground">
+              {t('search.area_min')}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                inputMode="decimal"
+                className="w-full"
+                value={draft.area_min}
+                onChange={(e) => setDraftField('area_min', e.target.value)}
+              />
+            </label>
+            <label className="block flex-1 text-sm text-muted-foreground">
+              {t('search.area_max')}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                inputMode="decimal"
+                className="w-full"
+                value={draft.area_max}
+                onChange={(e) => setDraftField('area_max', e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('objects.filter_rooms')}
+            <select value={draft.rooms} onChange={(e) => setDraftField('rooms', e.target.value)}>
+              <option value="">{t('objects.all_rooms')}</option>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={String(n)}>
+                  {t('objects.rooms_n', { count: n })}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {/* C52: город/зона — поиск по названию (паттерн «Настроек»),
+            выбранная зона видна с возможностью убрать. */}
+        <div className="field mb-3">
+          <span className="block text-sm text-muted-foreground mb-1">{t('objects.filter_zone')}</span>
+          {draftZoneId > 0 ? (
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border border-border bg-background px-3 py-2">
+              <span className="text-[15px] min-w-0 truncate">{zoneLabel}</span>
+              <button
+                type="button"
+                className="text-sm text-muted-foreground cursor-pointer shrink-0"
+                onClick={clearZone}
+              >
+                {t('objects.filter_zone_clear')}
+              </button>
+            </div>
+          ) : (
+            <>
+              <input
+                type="search"
+                className="w-full"
+                value={zoneQuery}
+                placeholder={t('settings.zone_search_ph')}
+                aria-label={t('objects.filter_zone')}
+                aria-busy={zoneSearchActive && zoneSearching || undefined}
+                onChange={(e) => setZoneQuery(e.target.value)}
+              />
+              {zoneSearchActive && zoneSearching && (
+                <p className="text-sm text-muted-foreground mt-1">{t('common.loading')}</p>
+              )}
+              {zoneSearchActive && !zoneSearching && zoneResults && (
+                <div className="mt-1 rounded-[10px] border border-border">
+                  {zoneResults.zones.length === 0 && (
+                    <p className="text-sm text-muted-foreground px-3 py-2">
+                      {t('settings.zone_search_none')}
+                    </p>
+                  )}
+                  {zoneResults.zones.slice(0, 5).map((z) => (
+                    <button
+                      key={z.id}
+                      type="button"
+                      className="block w-full text-left px-3 py-2 text-[15px] cursor-pointer border-b border-border last:border-b-0"
+                      onClick={() => pickZone(z.id, z.name)}
+                    >
+                      {z.name}
+                      {z.parent_name && (
+                        <span className="text-sm text-muted-foreground"> · {z.parent_name}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('objects.filter_seller')}
+            <select
+              value={draft.seller_type}
+              onChange={(e) => setDraftField('seller_type', e.target.value)}
+            >
+              <option value="">{t('objects.all_sellers')}</option>
+              {SELLER_TYPES.map((v) => (
+                <option key={v} value={v}>
+                  {t(`objects.seller_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('objects.filter_dev_class')}
+            <select
+              value={draft.dev_class}
+              onChange={(e) => setDraftField('dev_class', e.target.value)}
+            >
+              <option value="">{t('objects.all_dev_classes')}</option>
+              {DEV_CLASSES.map((v) => (
+                <option key={v} value={v}>
+                  {t(`objects.dev_${v}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="field mb-3">
+          <label className="block text-sm text-muted-foreground mb-1">
+            {t('objects.filter_has_photo')}
+            <select value={draft.has_photo} onChange={(e) => setDraftField('has_photo', e.target.value)}>
+              <option value="">{t('objects.all_photos')}</option>
+              <option value="true">{t('objects.photo_with')}</option>
+              <option value="false">{t('objects.photo_without')}</option>
+            </select>
+          </label>
+        </div>
+        {rangeInvalid && (
+          <p className="error text-destructive text-sm mb-3">{t('objects.filter_range_invalid')}</p>
+        )}
         {/* Превью результата до применения (ТЗ §6.4) — с подписью: голое
             число дублировало счётчик шапки (критика Этапа 5) */}
         <p className="live-count mb-3 text-sm text-muted-foreground tabular-nums">

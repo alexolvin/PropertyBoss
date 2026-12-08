@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 
 package api
 
@@ -167,6 +167,10 @@ type objectOut struct {
 // Перевод показывается только свежий (source_hash = хеш ТЕКУЩЕГО
 // описания): устаревший перевод показывать как текущий — подстановка.
 // Квалификация objects.* обязательна: в zones те же имена колонок.
+// C52: FROM собран из частей — LATERAL оценки вынесен отдельно
+// (objectsValuationsLateral): slim-COUNT и stage-1 сортировки по
+// отклонению подключают только его, остальные LATERAL — отображение
+// (список отдаёт ≤ per_page строк, полный набор джойнов им не нужен).
 const objectsSelect = `objects.id, objects.country, objects.deal_type, objects.zone_id, objects.title, objects.address, objects.area_sqm, objects.rooms, objects.property_type,
 	objects.seller_type, objects.seller_name,
 	objects.current_price_minor, objects.currency, objects.status, objects.delisted_reason, objects.first_seen_at, objects.last_seen_at, objects.delisted_at,
@@ -185,6 +189,13 @@ const objectsSelect = `objects.id, objects.country, objects.deal_type, objects.z
 	ST_Y(objects.geom::geometry) AS geo_y,
 	ST_X(objects.geom::geometry) AS geo_x`
 
+const objectsValuationsLateral = `
+		LEFT JOIN LATERAL (
+			SELECT v2.* FROM valuations v2 WHERE v2.object_id = objects.id
+			ORDER BY v2.computed_at DESC, v2.id DESC
+			LIMIT 1
+		) v ON true`
+
 const objectsFrom = ` FROM objects
 		LEFT JOIN zones z ON z.id = objects.zone_id
 		LEFT JOIN LATERAL (
@@ -199,12 +210,7 @@ const objectsFrom = ` FROM objects
 				WHERE object_id = objects.id
 				WINDOW w AS (ORDER BY change_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
 			) ph2 LIMIT 1
-		) ph ON true
-		LEFT JOIN LATERAL (
-			SELECT v2.* FROM valuations v2 WHERE v2.object_id = objects.id
-			ORDER BY v2.computed_at DESC, v2.id DESC
-			LIMIT 1
-		) v ON true
+		) ph ON true` + objectsValuationsLateral + `
 		LEFT JOIN LATERAL (
 			SELECT h2.* FROM liquidity_estimates h2 WHERE h2.object_id = objects.id
 			ORDER BY h2.computed_at DESC, h2.horizon_days DESC
@@ -333,6 +339,61 @@ func attachGeo(o *objectOut, conf *string, y, x *float64) {
 	}
 }
 
+// rowScanner — контракт Scan: выполняется и *pgx.Rows, и pgx.Row.
+type rowScanner interface{ Scan(dest ...any) error }
+
+// scanObjectRow — скан одной строки objectsSelect в objectOut со всеми
+// привязками (гео, тренд цены, оценка, ликвидность, переводы, обложка).
+// Набор колонок фиксирован objectsSelect; используется списком, экраном
+// объекта и stage-2 сортировки по отклонению (C52) — одно место скана
+// на все три, привязки не расходятся.
+func scanObjectRow(sc rowScanner) (*objectOut, error) {
+	var o objectOut
+	var val valuationOut
+	var valSize *int
+	var valFB *bool
+	var hz hazardOut
+	var hzSize *int
+	var (
+		phFirst, phLast, phN     *int64
+		trRuText, trRuModel      *string
+		trRuTokens               *int
+		trRuAt                   *time.Time
+		trEnText, trEnModel      *string
+		trEnTokens               *int
+		trEnAt                   *time.Time
+		covOrd                   *int16
+		covURL, covCard, covList *string
+		geoY, geoX               *float64
+	)
+	if err := sc.Scan(&o.ID, &o.Country, &o.DealType, &o.ZoneID, &o.Title, &o.Address,
+		&o.AreaSqM, &o.Rooms, &o.PropertyType, &o.SellerType, &o.SellerName,
+		&o.PriceMinor, &o.Currency,
+		&o.Status, &o.DelistedReason, &o.FirstSeenAt, &o.LastSeenAt, &o.DelistedAt,
+		&phFirst, &phLast, &phN,
+		&o.ZoneName, &o.ZoneLevel, &o.ZoneSource,
+		&val.ModelVersion, &val.PriceDeviation, &val.NullReason, &val.PredictedMinor,
+		&val.IntervalLowMinor, &val.IntervalHighMinor, &valSize, &val.RSquared, &valFB, &val.ComputedAt,
+		&hz.HorizonDays, &hz.Probability, &hz.NullReason, &hz.ModelVersion, &hzSize, &hz.ComputedAt,
+		&o.DescriptionOriginal, &o.LanguageOriginal,
+		&trRuText, &trRuModel, &trRuTokens, &trRuAt,
+		&trEnText, &trEnModel, &trEnTokens, &trEnAt,
+		&covOrd, &covURL, &covCard, &covList, &o.NotModeled, &o.GeoConfidence, &geoY, &geoX); err != nil {
+		return nil, err
+	}
+	attachGeo(&o, o.GeoConfidence, geoY, geoX)
+	attachPriceTrend(&o, phFirst, phLast, phN)
+	attachValuation(&o, &val, valSize, valFB)
+	if o.NotModeled {
+		o.Valuation = nil // C25: not_modeled — публикуемых оценок не несёт
+	}
+	attachHazard(&o, &hz, hzSize)
+	attachTranslation(&o, "ru", trRuText, trRuModel, trRuTokens, trRuAt)
+	attachTranslation(&o, "en", trEnText, trEnModel, trEnTokens, trEnAt)
+	attachCover(&o, covOrd, covURL, covCard, covList)
+	return &o, nil
+}
+
 // applyDisplay заполняет PriceDisplay суммой в displayTo по курсу на дату
 // наблюдения (last_seen_at). Отсутствие курса — цена рынка остаётся,
 // производного значения нет (ТЗ §5: не молчаливая подстановка).
@@ -400,13 +461,17 @@ var listParams = map[string]bool{
 	"price_min": true, "price_max": true, "area_min": true, "area_max": true,
 	"rooms": true, "zone_id": true, "seller_type": true,
 	"dev_class": true, "has_photo": true, "q": true, "bbox": true,
+	// C52: тип сделки и тип недвижимости — значения из CHECK-ограничения
+	// схемы (objects_deal_type_chk) и нормализации экстракции (flat/house).
+	"deal_type": true, "property_type": true,
 }
 
 // listFilters — U27 (TZ UI v5) + U28: фильтры цены/площади/комнат/зоны/
-// продавца/класса отклонения/фото и поиск по адресу. Каждый параметр
-// валидируется с конкретным сообщением; min > max — 400 с обеими границами.
-// dev_class ссылается на v.* — вызывающий обязан джойнить objectsFrom
-// (LATERAL-оценка): это так и для списка, и для карты (U30).
+// продавца/класса отклонения/фото и поиск по адресу; C52: deal_type и
+// property_type. Каждый параметр валидируется с конкретным сообщением;
+// min > max — 400 с обеими границами.
+// dev_class ссылается на v.* — вызывающий обязан джойнить LATERAL-оценку
+// (objectsValuationsLateral): это так и для списка, и для карты (U30).
 func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 	add := func(cond string, a ...any) {
 		*conds = append(*conds, fmt.Sprintf(cond, len(*args)+1))
@@ -484,6 +549,24 @@ func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 			return httpError(http.StatusBadRequest, "seller_type: private | agency | developer | auction_organizer")
 		}
 	}
+	// C52: тип сделки — значения CHECK objects_deal_type_chk (sale/rent/auction).
+	if v := r.URL.Query().Get("deal_type"); v != "" {
+		switch v {
+		case "sale", "rent", "auction":
+			add("objects.deal_type = $%d", v)
+		default:
+			return httpError(http.StatusBadRequest, "deal_type: sale | rent | auction")
+		}
+	}
+	// C52: тип недвижимости — значения нормализации экстракции (flat/house).
+	if v := r.URL.Query().Get("property_type"); v != "" {
+		switch v {
+		case "flat", "house":
+			add("objects.property_type = $%d", v)
+		default:
+			return httpError(http.StatusBadRequest, "property_type: flat | house")
+		}
+	}
 	if v := r.URL.Query().Get("dev_class"); v != "" {
 		cond, ok := devClassFilter[v]
 		if !ok {
@@ -526,7 +609,8 @@ func listFilters(r *http.Request, conds *[]string, args *[]any) error {
 }
 
 // GET /api/objects — список: U26 сортировка, U27 фильтры, U28 поиск,
-// U29 total в каждом ответе.
+// U29 total в каждом ответе; C52: фильтры deal_type/property_type,
+// slim-COUNT и двухшаговая сортировка по отклонению.
 func (s *Server) handleListObjects(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -593,76 +677,91 @@ func (s *Server) handleListObjects(w http.ResponseWriter, r *http.Request) {
 		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 
-	// U27: count с теми же джойнами, что и список (dev_class/has_photo
-	// ссылаются на джойнированные таблицы); LATERAL не множит строки.
+	// C52: slim-COUNT — LATERAL-отображения (история цен, ликвидность,
+	// переводы, обложка) на количество строк не влияют: COUNT нужен как
+	// число, а список отдаёт ≤ per_page строк. Из WHERE на LATERAL
+	// ссылается только dev_class (v.price_deviation). На корпусе полный
+	// COUNT 3.2 с → slim 20 мс (отчёт c52, EXPLAIN ANALYZE).
+	countFrom := " FROM objects"
+	if r.URL.Query().Get("dev_class") != "" {
+		countFrom += objectsValuationsLateral
+	}
 	var total int
-	if err := s.Pool.QueryRow(ctx, "SELECT count(*)"+objectsFrom+where, args...).Scan(&total); err != nil {
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*)"+countFrom+where, args...).Scan(&total); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	q := "SELECT " + objectsSelect + objectsFrom + where +
-		" ORDER BY " + order + " LIMIT $" + strconv.Itoa(len(args)+1) + " OFFSET $" + strconv.Itoa(len(args)+2)
-	args = append(args, perPage, (page-1)*perPage)
+	// C52: сортировка по отклонению — в два шага. Полный objectsFrom
+	// прогоняет все LATERAL-отображения по всему отфильтрованному
+	// множеству до ORDER BY (на корпусе 1.5–3.8 с при приёмке < 300 мс).
+	// Шаг 1 — id и ключ сортировки с единственным LATERAL оценки
+	// (157–193 мс), шаг 2 — полные строки по ≤ per_page id в порядке
+	// шага 1. Остальные сортировки идут по индексам — одним запросом.
+	out := []objectOut{}
+	isDeviation := sortKey == "deviation_asc" || sortKey == "deviation_desc"
+	var ids []int64
+	if isDeviation {
+		q1 := "SELECT objects.id FROM objects" + objectsValuationsLateral + where +
+			" ORDER BY " + order + " LIMIT $" + strconv.Itoa(len(args)+1) + " OFFSET $" + strconv.Itoa(len(args)+2)
+		args = append(args, perPage, (page-1)*perPage)
+		rows1, err := s.Pool.Query(ctx, q1, args...)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		for rows1.Next() {
+			var id int64
+			if err := rows1.Scan(&id); err != nil {
+				rows1.Close()
+				writeErr(w, err)
+				return
+			}
+			ids = append(ids, id)
+		}
+		scanErr := rows1.Err()
+		rows1.Close()
+		if scanErr != nil {
+			writeErr(w, scanErr)
+			return
+		}
+		if len(ids) == 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"total": total, "page": page, "per_page": perPage, "objects": out})
+			return
+		}
+	}
 
-	rows, err := s.Pool.Query(ctx, q, args...)
+	var q string
+	var mainArgs []any
+	if isDeviation {
+		q = "SELECT " + objectsSelect + objectsFrom +
+			" WHERE objects.id = ANY($1::bigint[]) ORDER BY array_position($1::bigint[], objects.id)"
+		mainArgs = []any{ids}
+	} else {
+		q = "SELECT " + objectsSelect + objectsFrom + where +
+			" ORDER BY " + order + " LIMIT $" + strconv.Itoa(len(args)+1) + " OFFSET $" + strconv.Itoa(len(args)+2)
+		args = append(args, perPage, (page-1)*perPage)
+		mainArgs = args
+	}
+
+	rows, err := s.Pool.Query(ctx, q, mainArgs...)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	defer rows.Close()
 
-	out := []objectOut{}
 	for rows.Next() {
-		var o objectOut
-		var val valuationOut
-		var valSize *int
-		var valFB *bool
-		var hz hazardOut
-		var hzSize *int
-		var (
-			phFirst, phLast, phN     *int64
-			trRuText, trRuModel      *string
-			trRuTokens               *int
-			trRuAt                   *time.Time
-			trEnText, trEnModel      *string
-			trEnTokens               *int
-			trEnAt                   *time.Time
-			covOrd                   *int16
-			covURL, covCard, covList *string
-			geoY, geoX               *float64
-		)
-		if err := rows.Scan(&o.ID, &o.Country, &o.DealType, &o.ZoneID, &o.Title, &o.Address,
-			&o.AreaSqM, &o.Rooms, &o.PropertyType, &o.SellerType, &o.SellerName,
-			&o.PriceMinor, &o.Currency,
-			&o.Status, &o.DelistedReason, &o.FirstSeenAt, &o.LastSeenAt, &o.DelistedAt,
-			&phFirst, &phLast, &phN,
-			&o.ZoneName, &o.ZoneLevel, &o.ZoneSource,
-			&val.ModelVersion, &val.PriceDeviation, &val.NullReason, &val.PredictedMinor,
-			&val.IntervalLowMinor, &val.IntervalHighMinor, &valSize, &val.RSquared, &valFB, &val.ComputedAt,
-			&hz.HorizonDays, &hz.Probability, &hz.NullReason, &hz.ModelVersion, &hzSize, &hz.ComputedAt,
-			&o.DescriptionOriginal, &o.LanguageOriginal,
-			&trRuText, &trRuModel, &trRuTokens, &trRuAt,
-			&trEnText, &trEnModel, &trEnTokens, &trEnAt,
-			&covOrd, &covURL, &covCard, &covList, &o.NotModeled, &o.GeoConfidence, &geoY, &geoX); err != nil {
+		o, err := scanObjectRow(rows)
+		if err != nil {
 			writeErr(w, err)
 			return
 		}
-		attachGeo(&o, o.GeoConfidence, geoY, geoX)
-		attachPriceTrend(&o, phFirst, phLast, phN)
-		attachValuation(&o, &val, valSize, valFB)
-		if o.NotModeled {
-			o.Valuation = nil // C25: not_modeled — публикуемых оценок не несёт
-		}
-		attachHazard(&o, &hz, hzSize)
-		attachTranslation(&o, "ru", trRuText, trRuModel, trRuTokens, trRuAt)
-		attachTranslation(&o, "en", trEnText, trEnModel, trEnTokens, trEnAt)
-		attachCover(&o, covOrd, covURL, covCard, covList)
-		if err := s.applyDisplay(ctx, &o, displayTo, conv); err != nil {
+		if err := s.applyDisplay(ctx, o, displayTo, conv); err != nil {
 			writeErr(w, err)
 			return
 		}
-		out = append(out, o)
+		out = append(out, *o)
 	}
 	if err := rows.Err(); err != nil {
 		writeErr(w, err)
@@ -679,54 +778,14 @@ func (s *Server) handleGetObject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, httpError(http.StatusBadRequest, "id: не целое"))
 		return
 	}
-	var o objectOut
-	var val valuationOut
-	var valSize *int
-	var valFB *bool
-	var hz hazardOut
-	var hzSize *int
-	var (
-		phFirst, phLast, phN     *int64
-		trRuText, trRuModel      *string
-		trRuTokens               *int
-		trRuAt                   *time.Time
-		trEnText, trEnModel      *string
-		trEnTokens               *int
-		trEnAt                   *time.Time
-		covOrd                   *int16
-		covURL, covCard, covList *string
-		geoY, geoX               *float64
-	)
-	err = s.Pool.QueryRow(ctx, "SELECT "+objectsSelect+objectsFrom+" WHERE objects.id = $1", id).
-		Scan(&o.ID, &o.Country, &o.DealType, &o.ZoneID, &o.Title, &o.Address, &o.AreaSqM, &o.Rooms,
-			&o.PropertyType, &o.SellerType, &o.SellerName, &o.PriceMinor, &o.Currency, &o.Status, &o.DelistedReason,
-			&o.FirstSeenAt, &o.LastSeenAt, &o.DelistedAt,
-			&phFirst, &phLast, &phN,
-			&o.ZoneName, &o.ZoneLevel, &o.ZoneSource,
-			&val.ModelVersion, &val.PriceDeviation, &val.NullReason, &val.PredictedMinor,
-			&val.IntervalLowMinor, &val.IntervalHighMinor, &valSize, &val.RSquared, &valFB, &val.ComputedAt,
-			&hz.HorizonDays, &hz.Probability, &hz.NullReason, &hz.ModelVersion, &hzSize, &hz.ComputedAt,
-			&o.DescriptionOriginal, &o.LanguageOriginal,
-			&trRuText, &trRuModel, &trRuTokens, &trRuAt,
-			&trEnText, &trEnModel, &trEnTokens, &trEnAt,
-			&covOrd, &covURL, &covCard, &covList, &o.NotModeled, &o.GeoConfidence, &geoY, &geoX)
+	o, err := scanObjectRow(s.Pool.QueryRow(ctx, "SELECT "+objectsSelect+objectsFrom+" WHERE objects.id = $1", id))
 	if err != nil {
 		writeErr(w, httpError(http.StatusNotFound, "объект %d не найден", id))
 		return
 	}
-	attachGeo(&o, o.GeoConfidence, geoY, geoX)
-	attachPriceTrend(&o, phFirst, phLast, phN)
-	attachValuation(&o, &val, valSize, valFB)
-	if o.NotModeled {
-		o.Valuation = nil // C25: not_modeled — публикуемых оценок не несёт
-	}
-	attachHazard(&o, &hz, hzSize)
-	attachTranslation(&o, "ru", trRuText, trRuModel, trRuTokens, trRuAt)
-	attachTranslation(&o, "en", trEnText, trEnModel, trEnTokens, trEnAt)
-	attachCover(&o, covOrd, covURL, covCard, covList)
 	// История цены и объявления на площадках — только экран объекта
 	// (TZ_UI v3 §6.3.2, §6.3.6); в списке не запрашиваются.
-	if err := s.loadObjectExtras(ctx, &o, id); err != nil {
+	if err := s.loadObjectExtras(ctx, o, id); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -741,7 +800,7 @@ func (s *Server) handleGetObject(w http.ResponseWriter, r *http.Request) {
 		displayTo = &to
 		conv = s.displayConverter(ctx, to)
 	}
-	if err := s.applyDisplay(ctx, &o, displayTo, conv); err != nil {
+	if err := s.applyDisplay(ctx, o, displayTo, conv); err != nil {
 		writeErr(w, err)
 		return
 	}

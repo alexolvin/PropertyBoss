@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getMeta, type Meta } from './api'
@@ -28,7 +28,10 @@ type Route =
   | { name: 'zone'; id: number }
 
 function parseRoute(): Route {
-  const h = window.location.hash.replace(/^#/, '')
+  // C52: маршрут списка может нести query фильтров/сортировки
+  // (#/list?country=CZ&…); роутеру видна только path-часть — query
+  // читает сам ListPage.
+  const h = window.location.hash.replace(/^#/, '').split('?')[0]
   const m = h.match(/^\/objects\/(\d+)$/)
   if (m) return { name: 'object', id: Number(m[1]) }
   const zm = h.match(/^\/zones\/(\d+)$/)
@@ -47,9 +50,13 @@ function useRoute(): Route {
   const [route, setRoute] = useState<Route>(parseRoute)
   useEffect(() => {
     const onHash = () => {
-      setRoute(parseRoute())
-      // Смена экрана — чтение сверху, как в макетах (TZ_UI v3 §6).
-      window.scrollTo(0, 0)
+      setRoute((prev) => {
+        const next = parseRoute()
+        // Смена экрана — чтение сверху, как в макетах (TZ_UI v3 §6);
+        // C52: смена только query того же экрана (фильтры) — без скролла.
+        if (next.name !== prev.name) window.scrollTo(0, 0)
+        return next
+      })
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)

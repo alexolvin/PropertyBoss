@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 // API-клиент. Деньги — целые минорные единицы + валюта (ТЗ §5):
 // в JS суммы передаются целым числом, не дробным number.
 
@@ -355,6 +355,8 @@ export async function deleteSearchConfig(id: number): Promise<void> {
   if (!res.ok && res.status !== 204) throw new Error(await errText(res))
 }
 
+// C52: параметры фильтрации/сортировки списка (internal/api/objects.go,
+// listParams). Деньги — минорные единицы (целое), площадь — м² (дробное).
 export interface ObjectsParams {
   country?: string
   status?: string
@@ -364,6 +366,17 @@ export interface ObjectsParams {
   q?: string
   sort?: string
   bbox?: string
+  deal_type?: string
+  property_type?: string
+  price_min?: number
+  price_max?: number
+  area_min?: number
+  area_max?: number
+  rooms?: number
+  zone_id?: number
+  seller_type?: string
+  dev_class?: string
+  has_photo?: boolean
 }
 
 export function listObjects(params: ObjectsParams): Promise<ObjectsPage> {
@@ -376,6 +389,17 @@ export function listObjects(params: ObjectsParams): Promise<ObjectsPage> {
   if (params.q) qs.set('q', params.q)
   if (params.sort) qs.set('sort', params.sort)
   if (params.bbox) qs.set('bbox', params.bbox)
+  if (params.deal_type) qs.set('deal_type', params.deal_type)
+  if (params.property_type) qs.set('property_type', params.property_type)
+  if (params.price_min !== undefined) qs.set('price_min', String(params.price_min))
+  if (params.price_max !== undefined) qs.set('price_max', String(params.price_max))
+  if (params.area_min !== undefined) qs.set('area_min', String(params.area_min))
+  if (params.area_max !== undefined) qs.set('area_max', String(params.area_max))
+  if (params.rooms !== undefined) qs.set('rooms', String(params.rooms))
+  if (params.zone_id !== undefined) qs.set('zone_id', String(params.zone_id))
+  if (params.seller_type) qs.set('seller_type', params.seller_type)
+  if (params.dev_class) qs.set('dev_class', params.dev_class)
+  if (params.has_photo !== undefined) qs.set('has_photo', params.has_photo ? 'true' : 'false')
   return get<ObjectsPage>(`/api/objects?${qs.toString()}`)
 }
 

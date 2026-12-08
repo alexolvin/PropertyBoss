@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-08
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../lib/utils'
@@ -38,6 +38,11 @@ export default function AppShell({ section, mapMode, children }: Props) {
           <a
             key={tab.key}
             href={tab.href}
+            // C52: клик по активной вкладке не переход — ссылка вела бы
+            // на «чистый» маршрут и стирала фильтры/сортировку из URL.
+            onClick={(e) => {
+              if (section === tab.key) e.preventDefault()
+            }}
             className={cn(
               'flex-1 flex items-center justify-center min-h-touch py-2 text-[13px] text-muted-foreground no-underline border-t-2 border-transparent -mt-px touch-manipulation',
               section === tab.key &&
