@@ -55,7 +55,14 @@
     "fact_year": "Year",
     "pop_price": "Price",
     "pop_ppsm": "Price per m²",
-    "pop_valuation": "Valuation"
+    "pop_valuation": "Valuation",
+    "header_subtitle": "property map",
+    "ctrl_geolocate": "Geolocate",
+    "ctrl_about": "About the map",
+    "ctrl_zoom_in": "Zoom in",
+    "ctrl_zoom_out": "Zoom out",
+    "about_body": "PropertyBoss shows listings and price deviations from the market. Filters: country, deal type, price, area, rooms, condition.",
+    "ppsm_range": "Price per m² range"
   },
   "countries": {
     "CZ": "Czechia",

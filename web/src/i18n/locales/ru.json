@@ -55,7 +55,14 @@
     "fact_year": "Год",
     "pop_price": "Цена",
     "pop_ppsm": "Цена за м²",
-    "pop_valuation": "Оценка"
+    "pop_valuation": "Оценка",
+    "header_subtitle": "карта недвижимости",
+    "ctrl_geolocate": "Геолокация",
+    "ctrl_about": "О карте",
+    "ctrl_zoom_in": "Увеличить масштаб",
+    "ctrl_zoom_out": "Уменьшить масштаб",
+    "about_body": "PropertyBoss показывает объявления и отклонения цен от рынка. Фильтры — по стране, сделке, цене, площади, комнатам и состоянию.",
+    "ppsm_range": "Диапазон цены за м²"
   },
   "countries": {
     "CZ": "Чехия",

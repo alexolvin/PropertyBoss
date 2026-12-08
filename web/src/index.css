@@ -283,6 +283,13 @@
     border: 1.5px solid var(--muted-foreground);
   }
 
+  /* --- PB-4 (пункт 3): градиент-шкала цены green→yellow→orange→red.
+     Шкала — визуализация данных, не семантический токен UI (прецедент:
+     палитра heatmap-color); градиент утилитами не выражается */
+  .map-grad {
+    background: linear-gradient(90deg, #177245, #eab308, #ea580c, #b42318);
+  }
+
   /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),
      утилитами не генерируются — остаются классами */
   .map-pin {
@@ -382,6 +389,16 @@
   details.service[open] summary {
     margin-bottom: 8px;
   }
+}
+
+/* PB-4 (пункт 4): maplibre-gl.css задаёт .maplibregl-map собственный шрифт
+   (font: 12px/20px Helvetica Neue, Arial, …) — из-за него в chrome смешивались
+   гарнитуры. Переопределение ВНЕ слоёв и с specificity выше (html .maplibregl-map):
+   CSS вне слоёв побеждает @layer-правила, а maplibre-правило вне слоёв — перебивается
+   только более специфичным правилом вне слоёв. Семейство — единый стек
+   (--font-sans); размеры и интерлиньяг maplibre остаются его собственными */
+html .maplibregl-map {
+  font-family: var(--font-sans);
 }
 
 @keyframes spin {
