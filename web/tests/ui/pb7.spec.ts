@@ -78,6 +78,8 @@ const MAP = {
   areas: AREAS,
   // PB-11 (пункт 1): choropleth читает districts — та же фикстура зон.
   districts: AREAS,
+  // PB-12 (пункт 1): choropleth-источник — regions; та же фикстура зон.
+  regions: AREAS,
   ppsm_stats: {
     n: 120,
     avg_minor: 152000,

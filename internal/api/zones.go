@@ -171,6 +171,11 @@ WHERE z.id = $1`, id).Scan(&z.ID, &z.Country, &z.Level, &z.Name, &z.ExternalCode
 		return
 	}
 
+	// PB-12 (пункт 1): choropleth-полигоны теперь region-уровня; клик по
+	// региону открывает карточку зоны — агрегат включает и дочерние
+	// municipality-зоны (иначе region-карточка пуста: объекты привязаны
+	// к municipality). Для municipality-зоны дочерних нет — поведение
+	// прежнее (additive-расширение).
 	var n int
 	var median, avg, ppsm *int64
 	var currency *string
@@ -181,8 +186,10 @@ SELECT count(*)::int,
        (sum(current_price_minor) FILTER (WHERE area_sqm > 0)
           / NULLIF(sum(area_sqm) FILTER (WHERE area_sqm > 0), 0))::bigint,
        min(currency)
-FROM objects
-WHERE zone_id = $1 AND status = 'active'`, id).
+FROM objects o
+WHERE (o.zone_id = $1
+       OR o.zone_id IN (SELECT id FROM zones zc WHERE zc.parent_id = $1))
+  AND o.status = 'active'`, id).
 		Scan(&n, &median, &avg, &ppsm, &currency)
 	if err != nil {
 		writeErr(w, err)
@@ -198,7 +205,9 @@ FROM (
          (array_agg(ph.price_minor ORDER BY ph.change_at DESC))[2] AS p1
   FROM price_history ph
   JOIN objects o ON o.id = ph.object_id
-  WHERE o.zone_id = $1 AND o.status = 'active'
+  WHERE (o.zone_id = $1
+         OR o.zone_id IN (SELECT id FROM zones zc WHERE zc.parent_id = $1))
+    AND o.status = 'active'
   GROUP BY ph.object_id
   HAVING count(*) >= 2
 ) t`, id).Scan(&nHist, &nDown)

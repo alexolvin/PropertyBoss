@@ -39,7 +39,7 @@ const META = {
 }
 
 // ppsm_stats — квантили p02/p98 (pb4-фикстура): pill показывает
-// «1 050 … 2 400 Kč/m²» (голые числа + единица один раз).
+// «1 050 Kč/m² 2 400 Kč/m²» (голые числа, единица на каждом endpoint).
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -219,9 +219,9 @@ test.describe('широкий вьюпорт', () => {
 })
 
 // --- Пункт 2: единицы legend/KPI — Kč (символ), не код «CZK»;
-// в pill единица «Kč/m²» один раз во всём диапазоне, числа голое
+// в pill единица «Kč/m²» на каждом endpoint, числа голые
 // (PB-10: латинская m² фиксирована вне локали, как у Valuo).
-test('PB8-3: legend/KPI — валюта в символе Kč, единица Kč/m² один раз', async ({ page }) => {
+test('PB8-3: legend/KPI — валюта в символе Kč, единица Kč/m² на каждом endpoint', async ({ page }) => {
   pinRu(page)
   mockPB8(page)
   await page.goto('/')
@@ -229,8 +229,8 @@ test('PB8-3: legend/KPI — валюта в символе Kč, единица K
   // PB-10 (пункт 1): aria pill — чешская лексика вне локали.
   const pill = page.getByLabel('Rozsah ceny za m²')
   await expect(pill).toBeVisible()
-  // Единица как у Valuo: «Kč/m²» один раз (PB-10: латинская m² вне
-  // локали); код «CZK» не встречается.
+  // Единица как у Valuo: «Kč/m²» на каждом endpoint (PB-12; PB-10:
+  // латинская m² вне локали); код «CZK» не встречается.
   await expect(pill).toContainText('Kč/m²')
   await expect(pill).not.toContainText('CZK')
   // Числа голое — квантили p02–p98 (мок: 1 050 … 2 400).

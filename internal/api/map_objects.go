@@ -530,6 +530,95 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		districts[i].AvgPriceMinor = avgByZone[districts[i].ZoneID]
 	}
 
+	// PB-12 (пункт 1): region-level агрегаты — choropleth крупным
+	// уровнем (Valuo: smooth district shading вместо мелкой мозаики
+	// муниципалитетов). Объекты привязаны к municipality-зонам
+	// (objects.zone_id); агрегат считается по РОДИТЕЛЮ-региону через
+	// zones.parent_id (иерархия region → municipality, 0004). Новый ряд
+	// regions РЯДОМ с districts/areas (additive; тип mapDistrict —
+	// zone_id здесь = id региона). Evidence по уровню — в отчёте PB-12:
+	// municipality 20 991 зон (14 CZ-регионов над ними).
+	mapRegionFrom := mapBaseFrom +
+		" JOIN zones z ON objects.zone_id = z.id" +
+		" JOIN zones rp ON z.parent_id = rp.id"
+	rowsR, err := s.Pool.Query(ctx,
+		"SELECT z.parent_id, "+mapDevCase+" AS dc, count(*)"+
+			mapRegionFrom+
+			where+" AND objects.zone_id IS NOT NULL AND rp.level = 'region'"+
+			" GROUP BY z.parent_id, 2 ORDER BY z.parent_id",
+		args...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsR.Close()
+	rByZone := map[int64][]devClassCount{}
+	var rOrder []int64
+	for rowsR.Next() {
+		var zoneID int64
+		var dc string
+		var n int64
+		if err := rowsR.Scan(&zoneID, &dc, &n); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if _, ok := rByZone[zoneID]; !ok {
+			rOrder = append(rOrder, zoneID)
+		}
+		rByZone[zoneID] = append(rByZone[zoneID], devClassCount{DevClass: dc, Count: n})
+	}
+	if err := rowsR.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	regions := []mapDistrict{}
+	for _, z := range rOrder {
+		cls := rByZone[z]
+		var sum int64
+		for _, c := range cls {
+			sum += c.Count
+		}
+		dc, mixed := majorityDev(cls)
+		regions = append(regions, mapDistrict{ZoneID: z, Count: sum, DevClass: dc, Mixed: mixed})
+	}
+
+	// PB-12 (пункт 1): цена за м² (sum price / sum area) и средняя цена
+	// региона — тот же набор фильтров и тех же объектов.
+	ppsmRByZone := map[int64]*int64{}
+	avgRByZone := map[int64]*int64{}
+	rowsRP, err := s.Pool.Query(ctx,
+		"SELECT z.parent_id,"+
+			"(sum(objects.current_price_minor) FILTER (WHERE objects.area_sqm > 0)"+
+			" / NULLIF(sum(objects.area_sqm) FILTER (WHERE objects.area_sqm > 0), 0))::bigint,"+
+			"(round(avg(objects.current_price_minor) FILTER (WHERE objects.current_price_minor IS NOT NULL)))::bigint"+
+			mapRegionFrom+
+			where+" AND objects.zone_id IS NOT NULL AND rp.level = 'region'"+
+			" GROUP BY z.parent_id",
+		args...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsRP.Close()
+	for rowsRP.Next() {
+		var zoneID int64
+		var ppsm, avg *int64
+		if err := rowsRP.Scan(&zoneID, &ppsm, &avg); err != nil {
+			writeErr(w, err)
+			return
+		}
+		ppsmRByZone[zoneID] = ppsm
+		avgRByZone[zoneID] = avg
+	}
+	if err := rowsRP.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	for i := range regions {
+		regions[i].PpsmMinor = ppsmRByZone[regions[i].ZoneID]
+		regions[i].AvgPriceMinor = avgRByZone[regions[i].ZoneID]
+	}
+
 	mode := "points"
 	if total > 500 {
 		mode = "cells"
@@ -543,6 +632,9 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		// PB-11 (пункт 1): district-level агрегаты (choropleth
 		// по районам; additive-поле).
 		"districts": districts,
+		// PB-12 (пункт 1): region-level агрегаты — choropleth
+		// крупным уровнем (additive-поле; zone_id = id региона).
+		"regions": regions,
 		"ppsm_stats": map[string]any{
 			"n":              stN,
 			"avg_minor":      stAvg,

@@ -232,6 +232,8 @@ test('D-1: 250 зон — geojson режется на чанки ≤200', async 
     // PB-11 (пункт 1): choropleth читает districts — фикстура дублирует
     // areas (те же 250 зон) для проверки чанковки geojson.
     districts: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
+    // PB-12 (пункт 1): choropleth-источник — regions; те же 250 зон.
+    regions: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
   }
   void page.route('**/tiles.openfreemap.org/**', (route) => {
     if (route.request().url().includes('/styles/')) {
@@ -271,6 +273,8 @@ test('D-1: ошибка geojson — сообщение и кнопка «Пов�
     areas: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
     // PB-11 (пункт 1): choropleth читает districts — та же зона.
     districts: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
+    // PB-12 (пункт 1): choropleth-источник — regions; та же зона.
+    regions: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
   }
   void page.route('**/tiles.openfreemap.org/**', (route) => {
     if (route.request().url().includes('/styles/')) {

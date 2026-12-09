@@ -1,15 +1,16 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
 // Last modified: 2026-12-09
 // PB-11 — приёмочные тесты обоих пунктов:
-// 1. map aggregation: district-level choropleth — choropleth заливается
-//    по ВСЕМ объектам зон bbox (districts), а не только по area-типам;
-//    номерные маркеры (pins) — opt-in чекбокс «Markery objektů» в
-//    поповере «Vrstvy» (дефолтный вид Valuo — choropleth без маркеров);
-//    функционал маркеров (попап, aria-label, шторка) сохранён полностью;
+// 1. map aggregation: choropleth заливается по агрегатному ряду всех
+//    объектов зон bbox (PB-11: districts; PB-12 источник — regions), а не
+//    только по area-типам; номерные маркеры (pins) — opt-in чекбокс
+//    «Markery objektů» в поповере «Vrstvy» (дефолтный вид Valuo —
+//    choropleth без маркеров); функционал маркеров (попап, aria-label,
+//    шторка) сохранён полностью;
 // 2. полупрозрачность шапки: фон .map-header-panel — translucent
-//    (bg-card/70 + backdrop-blur-md, прецедент AppShell), вся
-//    функциональность шапки (вордмарк, поиск, сегмент, heart, Filtrovat)
-//    сохранена.
+//    (PB-11: bg-card/70; PB-12 ужесточён до bg-card/50 + blur-lg,
+//    прецедент AppShell), вся функциональность шапки (вордмарк, поиск,
+//    сегмент, heart, Filtrovat) сохранена.
 // Additive-only: areas в ответе API не удалены, чекбоксы не удалены.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -53,7 +54,7 @@ const PPSM = {
 
 // District-фикстура: 2 зоны по ВСЕМ объектам bbox; areas намеренно
 // ПУСТЫ — choropleth-заливка и geojson-запрос должны идти только по
-// districts (доказательство переключения источника на PB-11).
+// агрегатному ряду (доказательство: choropleth не читает areas).
 const DISTRICTS = [
   { zone_id: 1, count: 5, dev_class: 'far_above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
   { zone_id: 2, count: 6, dev_class: 'below', mixed: false, ppsm_minor: 100000, avg_price_minor: 5200000 },
@@ -78,6 +79,9 @@ const MAP = {
   cells: [],
   areas: [],
   districts: DISTRICTS,
+  // PB-12 (пункт 1): choropleth-источник — regions; фикстура дублирует
+  // districts (те же зоны 1/2), чтобы PB11-1 утверждал ids [1, 2].
+  regions: DISTRICTS,
   ppsm_stats: PPSM,
 }
 
@@ -139,9 +143,9 @@ function mockPB11(page: Page) {
   })
 }
 
-// --- Пункт 1: дефолтный вид — choropleth по districts, маркеров нет.
+// --- Пункт 1: дефолтный вид — choropleth по агрегатным зонам, маркеров нет.
 
-test('PB11-1: дефолтный вид — choropleth по districts, маркеров нет', async ({ page }, testInfo) => {
+test('PB11-1: дефолтный вид — choropleth по агрегатным зонам, маркеров нет', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB11(page)
   // Route перехвата регистрируется ПОСЛЕ mockPB11: Playwright диспатчит
@@ -157,8 +161,9 @@ test('PB11-1: дефолтный вид — choropleth по districts, марк�
   })
   await page.goto('/')
   await page.waitForSelector('.map-canvas', { timeout: 20_000 })
-  // Choropleth-источник — districts: geojson запрошен по зонам districts
-  // (areas пусты — если бы choropleth читал areas, запроса не было бы).
+  // Choropleth-источник — агрегатный ряд (PB-12: regions; PB-11:
+  // districts в фикстуре те же зоны 1/2; areas пусты — если бы
+  // choropleth читал areas, запроса не было бы).
   await expect.poll(() => ids.length, { timeout: 10_000 }).toBeGreaterThan(0)
   expect([...ids].sort((a, b) => a - b)).toEqual([1, 2])
   // Дефолтный вид Valuo: номерных маркеров на карте НЕТ (opt-in PB-11).
@@ -193,15 +198,15 @@ test('PB11-2: маркеры opt-in — чекбокс включает и ск�
 
 // --- Пункт 2: шапка полупрозрачна (Valuo) и функциональность цела.
 
-test('PB11-3: шапка translucent (bg-card/70 + blur), функциональность цела', async ({ page }, testInfo) => {
+test('PB11-3: шапка translucent (bg-card/50 + blur), функциональность цела', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB11(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // Полупрозрачность: фон с альфой 0.7 (bg-card/70; Chrome сериализует
-  // color-mix как rgba()/oklab()/color(srgb …) — утверждаем хвост «0.7)»)
-  // и применённый backdrop-blur.
+  // Полупрозрачность: фон с альфой 0.5 (PB-12 ужесточил с 0.7; Chrome
+  // сериализует color-mix как rgba()/oklab()/color(srgb …) — утверждаем
+  // хвост «0.5)») и применённый backdrop-blur.
   const styles = await header.evaluate((el) => {
     const cs = getComputedStyle(el)
     return {
@@ -209,7 +214,7 @@ test('PB11-3: шапка translucent (bg-card/70 + blur), функциональ
       blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
     }
   })
-  expect(styles.bg, `backgroundColor должен быть полупрозрачным (альфа 0.7), получено ${styles.bg}`).toMatch(/0\.7\)$/)
+  expect(styles.bg, `backgroundColor должен быть полупрозрачным (альфа 0.5), получено ${styles.bg}`).toMatch(/0\.5\)$/)
   expect(styles.blur).toContain('blur')
   // Функциональность сохранена: вордмарк, поиск, сегмент, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()

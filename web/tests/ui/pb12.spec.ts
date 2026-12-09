@@ -1,0 +1,273 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-09
+// PB-12 — приёмочные тесты всех трёх пунктов:
+// 1. гранулярность choropleth: заливка читается из ряда `regions`
+//    (агрегат по родителя-регионам municipality-зон); districts/areas
+//    в ответе API сохранены (additive-only) — choropleth их не читает;
+// 2. frosted-шапка: фон .map-header-panel — bg-card/50 +
+//    backdrop-blur-lg (подложка читается сквозь панель); вся
+//    функциональность шапки сохранена;
+// 3. chrome-parity: порядок правых контролов segment → Filtrovat →
+//    heart; endpoint-значения легенды ПО ОБЕ СТОРОНЫ градиента с
+//    единицей; borderless-поиск с trailing «×» clear.
+import { test, expect, type Page, type TestInfo } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+
+if (!fs.existsSync(path.join(process.cwd(), 'playwright.config.ts'))) {
+  throw new Error('Playwright-тесты запускать из web/ (npm run test:ui)')
+}
+
+const isRu = (testInfo: TestInfo) => testInfo.project.name.endsWith('-ru')
+function pinLocale(page: Page, testInfo: TestInfo) {
+  page.addInitScript((l) => localStorage.setItem('pb.locale', l), isRu(testInfo) ? 'ru' : 'en')
+}
+
+const META = {
+  currencies: [{ code: 'CZK', exponent: 2 }],
+  countries: ['CZ'],
+  market_currencies: { CZ: 'CZK' },
+  deal_types: ['sale', 'rent'],
+  fx_last_rate_date: null,
+  map: {
+    style_url: 'https://tiles.openfreemap.org/styles/positron',
+    points_max: 500,
+    default_lng: 14.4,
+    default_lat: 50.05,
+    default_zoom: 11,
+    zone_color_min_n: 30,
+  },
+}
+
+// Квантили как у Valuo (30 129 … 104 041 Kč/m²) — endpoints legend-pill.
+const PPSM = {
+  n: 120,
+  avg_minor: 152000,
+  median_minor: 140000,
+  min_minor: 95000,
+  max_minor: 260000,
+  ppsm_p02_minor: 3012900,
+  ppsm_p98_minor: 10404100,
+  currency: 'CZK',
+}
+
+// regions-ряд (PB-12): агрегат по region-родителям municipality-зон.
+// zone-id РЕГИОНОВ отличаются от districts-ид (11/12 против 1/2) —
+// доказательство, что choropleth читает именно regions.
+const REGIONS = [
+  { zone_id: 11, count: 11, dev_class: 'near', mixed: false, ppsm_minor: 150000, avg_price_minor: 5000000 },
+  { zone_id: 12, count: 4, dev_class: 'above', mixed: false, ppsm_minor: 200000, avg_price_minor: 7000000 },
+]
+const DISTRICTS = [
+  { zone_id: 1, count: 5, dev_class: 'far_above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
+  { zone_id: 2, count: 6, dev_class: 'below', mixed: false, ppsm_minor: 100000, avg_price_minor: 5200000 },
+]
+
+const MAP = {
+  mode: 'points',
+  total: 1,
+  points: [
+    {
+      id: 1,
+      lat: 50.051,
+      lng: 14.441,
+      dev_class: 'below',
+      has_valuation: true,
+      price_minor: 850000000,
+      currency: 'CZK',
+      area_sqm: 54,
+      ppsm_minor: 15740741,
+    },
+  ],
+  cells: [],
+  areas: [],
+  districts: DISTRICTS,
+  regions: REGIONS,
+  ppsm_stats: PPSM,
+}
+
+const GEO = {
+  results: [
+    { display_name: 'Václavské náměstí, Praha', lat: 50.081, lng: 14.427, type: 'square' },
+    { display_name: 'Pařížská 15, Praha', lat: 50.09, lng: 14.42, type: 'street' },
+  ],
+}
+
+const MIN_STYLE = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
+}
+
+function mockPB12(page: Page) {
+  void page.route('**/tiles.openfreemap.org/**', (route) => {
+    if (route.request().url().includes('/styles/')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MIN_STYLE) })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+  void page.route('**/api/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/\/+$/, '')
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (p.endsWith('/api/meta')) return json(META)
+    if (p.endsWith('/api/objects/map')) return json(MAP)
+    if (p.endsWith('/api/geocode')) return json(GEO)
+    if (p.includes('/api/zones/geojson')) {
+      return json({ type: 'FeatureCollection', features: [] })
+    }
+    return route.fulfill({ status: 404, body: 'no' })
+  })
+}
+
+// --- Пункт 1: choropleth-granularity — заливка строится по regions
+// (geojson запрошен по region-id), districts/areas в ответе есть, но
+// choropleth их не читает.
+
+test('PB12-1: choropleth читает regions — geojson по region-id', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB12(page)
+  // Route перехвата регистрируется ПОСЛЕ mockPB12: Playwright диспатчит
+  // первым последним зарегистрированным роутом — geojson уходит сюда.
+  const ids: number[] = []
+  void page.route('**/api/zones/geojson*', (route) => {
+    const raw = new URL(route.request().url()).searchParams.get('ids') ?? ''
+    const req = raw.split(',').filter(Boolean).map(Number)
+    ids.push(...req)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        type: 'FeatureCollection',
+        features: req.map((id) => ({
+          type: 'Feature',
+          id,
+          properties: { id },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[14.0, 50.0], [14.8, 50.0], [14.8, 50.1], [14.0, 50.1], [14.0, 50.0]]],
+          },
+        })),
+      }),
+    })
+  })
+  await page.goto('/')
+  await page.waitForSelector('.map-canvas', { timeout: 20_000 })
+  await expect.poll(() => ids.length, { timeout: 10_000 }).toBeGreaterThan(0)
+  expect([...ids].sort((a, b) => a - b)).toEqual([11, 12])
+})
+
+// --- Пункт 2: frosted-шапка — фон читается сквозь (bg-card/50 +
+// backdrop-blur-lg); функциональность шапки цела.
+
+test('PB12-2: frosted-шапка — bg-card/50 + blur-lg, функциональность цела', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB12(page)
+  await page.goto('/')
+  await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
+  const header = page.locator('.map-header-panel')
+  // Альфа фона — хвост «0.5)» (Chrome сериализует color-mix как
+  // rgba()/oklab()/color(srgb …)); blur — применённый backdrop-blur-lg
+  // (Tailwind v4: --blur-lg = 16px).
+  const styles = await header.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      bg: cs.backgroundColor,
+      blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
+    }
+  })
+  expect(styles.bg, `backgroundColor должен быть bg-card/50 (альфа 0.5), получено ${styles.bg}`).toMatch(/0\.5\)$/)
+  expect(styles.blur).toContain('blur(16px)')
+  // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
+  await expect(header.locator('text=propertyboss')).toBeVisible()
+  await expect(header.locator('.map-search input')).toBeVisible()
+  await expect(header.locator('.map-heart')).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
+})
+
+// --- Пункт 3: порядок правых контролов как у Valuo —
+// segment → Filtrovat → heart (DOM-порядок; класс-инварианты целы).
+
+test('PB12-3: порядок правых контролов — segment → Filtrovat → heart', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB12(page)
+  await page.goto('/')
+  await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
+  const header = page.locator('.map-header-panel')
+  const seq = await header.evaluate((el) => {
+    const seg = el.querySelector('[role="group"][aria-label="Prodej / pronájem"]')
+    const filt = el.querySelector('button[aria-label="Filtrovat"]')
+    const heart = el.querySelector('.map-heart')
+    const found = [seg, filt, heart].filter(Boolean).length
+    const nodes = el.querySelectorAll('[role="group"], button[aria-label="Filtrovat"], .map-heart')
+    return {
+      found,
+      order: Array.from(nodes).map((n) => (n === seg ? 'segment' : n === filt ? 'filtrovat' : 'heart')),
+    }
+  })
+  expect(seq.found).toBe(3)
+  expect(seq.order).toEqual(['segment', 'filtrovat', 'heart'])
+})
+
+// --- Пункт 3: legend endpoints — значения ПО ОБЕ СТОРОНЫ градиента,
+// единица «Kč/m²» у каждого endpoint (Valuo-формат).
+
+test('PB12-4: legend endpoints — значения по обе стороны градиента с единицей', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB12(page)
+  await page.goto('/')
+  await page.waitForSelector('.map-page', { timeout: 20_000 })
+  const pill = page.getByLabel('Rozsah ceny za m²')
+  await expect(pill).toBeVisible({ timeout: 20_000 })
+  const spans = pill.locator(':scope > span')
+  await expect(spans).toHaveCount(3)
+  const minSpan = spans.nth(0)
+  const gradSpan = spans.nth(1)
+  const maxSpan = spans.nth(2)
+  await expect(gradSpan).toHaveClass(/map-grad/)
+  // Endpoint-значения с единицей — квантили p02/p98 (мок: 30 129 и
+  // 104 041). Разделитель тысяч зависит от локали проекта (ru: пробел/
+  // узкий пробел, en: запятая) — принимается любой из них.
+  await expect(minSpan).toContainText(/30[\s,]129/)
+  await expect(minSpan).toContainText('Kč/m²')
+  await expect(maxSpan).toContainText(/104[\s,]041/)
+  await expect(maxSpan).toContainText('Kč/m²')
+  // Горизонтальный порядок: min → градиент → max.
+  const b0 = await minSpan.boundingBox()
+  const b1 = await gradSpan.boundingBox()
+  const b2 = await maxSpan.boundingBox()
+  expect(b0).not.toBeNull()
+  expect(b1).not.toBeNull()
+  expect(b2).not.toBeNull()
+  expect(b0!.x + b0!.width).toBeLessThanOrEqual(b1!.x + 1)
+  expect(b1!.x + b1!.width).toBeLessThanOrEqual(b2!.x + 1)
+})
+
+// --- Пункт 3: поиск borderless — без обводки и фона (inline в
+// frosted-панели), trailing «×» очищает запрос.
+
+test('PB12-5: поиск borderless — без обводки/фона, «×» очищает', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB12(page)
+  await page.goto('/')
+  await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
+  const search = page.locator('.map-header-panel .map-search')
+  await expect(search).toHaveCount(1)
+  const st = await search.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+      bg: cs.backgroundColor,
+    }
+  })
+  expect(st.borders.every((b) => b === '0px')).toBe(true)
+  expect(st.bg).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/)
+  const input = search.locator('input')
+  await input.fill('Praha 1')
+  const clear = search.locator('.map-clear')
+  await expect(clear).toBeVisible()
+  await expect(clear).toHaveText('×')
+  await clear.click()
+  await expect(input).toHaveValue('')
+  await expect(clear).toHaveCount(0)
+})

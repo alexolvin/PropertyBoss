@@ -897,10 +897,12 @@ export default function MapPage({
     // PB-1 (пункт 5): вес тепловой карты обновляется вместе с данными.
     ensureHeatLayer(map, data, stateRef.current.layers.includes('heat'))
 
-    // PB-11 (пункт 1): choropleth по районам — зоны (районы) по ВСЕМ
-    // объектам bbox (любой geo_confidence), а не только по area-типам
-    // (districts — additive-рядом с areas; полигоны те же zones.geom).
-    const ids = (data.districts ?? []).map((d) => d.zone_id)
+    // PB-12 (пункт 1): choropleth крупным уровнем — region-агрегаты
+    // (полигоны municipality-зон закрашиваются метриками РОДИТЕЛЯ-
+    // региона; Valuo: smooth district shading вместо мелкой мозаики).
+    // Один fill-слой; districts/areas в API сохранены (additive), но
+    // choropleth их не читает.
+    const ids = (data.regions ?? []).map((d) => d.zone_id)
     setZoneError(null)
     if (ids.length === 0) {
       areaGjRef.current = null
@@ -912,7 +914,7 @@ export default function MapPage({
     void getZonesGeoJSON(ids)
       .then((fc) => {
         const byId = new Map<number, MapDistrict>()
-        for (const d of data.districts ?? []) byId.set(d.zone_id, d)
+        for (const d of data.regions ?? []) byId.set(d.zone_id, d)
         const features = fc.features.map((f) => ({
           ...f,
           properties: {
@@ -921,7 +923,7 @@ export default function MapPage({
             mixed: byId.get(f.properties.id)?.mixed ?? false,
             dev_class: byId.get(f.properties.id)?.dev_class ?? 'none',
             // PB-6 (пункт 1): цена за м² зоны для choropleth.
-            // PB-11 (пункт 1): теперь по districts (все объекты зоны).
+            // PB-12 (пункт 1): теперь по regions (агрегат по родителю).
             ppsm_minor: byId.get(f.properties.id)?.ppsm_minor ?? null,
           },
         }))
@@ -1217,7 +1219,7 @@ export default function MapPage({
   // PB-5 (пункт 2): «реалистичный» диапазон — квантили p02–p98 сервера
   // (сырые min/max — выбросы единичных объектов: 1 Kč/м² и миллионы);
   // fallback на min/max, если квантилей в ответе нет (старый сервер/мок).
-  // Единица (м²) показывается один раз, у максимума — как у Valuo.
+  // PB-12 (пункт 3): единица показывается у КАЖДОГО endpoint — как у Valuo.
   const grad = (() => {
     const st = data?.ppsm_stats
     if (!st || st.n <= 0 || st.currency == null) return null
@@ -1226,9 +1228,10 @@ export default function MapPage({
     if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)
-    // PB-8 (пункт 2): единица как у Valuo — числа голое, «Kč/m²» один
-    // раз во всём диапазоне («30 129 … 104 041 Kč/m²»). PB-10 (пункт 1):
-    // единица «m²» фиксирована вне локали (латиница, как у Valuo).
+    // PB-8 (пункт 2): единица как у Valuo — числа голое, «Kč/m²».
+    // PB-10 (пункт 1): единица «m²» фиксирована вне локали (латиница,
+    // как у Valuo). PB-12 (пункт 3): единица повторяется у каждого
+    // endpoint («30 129 Kč/m² [градиент] 104 041 Kč/m²»).
     return {
       min: formatNumberOnly(lo, cur, exp, locale),
       max: formatNumberOnly(hi, cur, exp, locale),
@@ -1266,7 +1269,11 @@ export default function MapPage({
               .map-search остаётся в DOM и интерактивен для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
-          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card/70 px-3 py-2 backdrop-blur-md lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
+          {/* PB-12 (пункт 2): frosted-шапка, которую видно — подложка
+              ЧИТАЕТСЯ СКВОЗЬ панель (Valuo): альфа снижена /70 → /50 и
+              blur усилен md → lg (диффузия подложки сохраняет читаемость
+              текста); прецедент AppShell bg-card/85+blur-md. */}
+          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card/50 px-3 py-2 backdrop-blur-lg lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
             {/* PB-4 (пункт 1) + PB-6 (пункт 3): вордмарк, сегмент-пилюди
                 существующего фильтра deal_type, heart, Filtrovat — внутри
                 единой панели шапки (раньше — отдельные full-width блоки).
@@ -1325,9 +1332,6 @@ export default function MapPage({
                 Pronájem
               </button>
             </span>
-            <span className="map-heart text-muted-foreground" aria-hidden="true">
-              <Heart className="size-4" />
-            </span>
             {/* PB-5 (пункт 3): текстовая кнопка как у Valuo («Filtrovat»);
                 на <sm остаётся компактной icon-only (min-w-touch ≥44). */}
             <button
@@ -1339,6 +1343,12 @@ export default function MapPage({
               <Filter className="size-4" />
               <span className="hidden sm:inline">Filtrovat</span>
             </button>
+            {/* PB-12 (пункт 3): порядок правых контролов как у Valuo —
+                segment → Filtrovat → heart (перестановка DOM-порядка;
+                класс-инвариант .map-heart и функционал сохранены). */}
+            <span className="map-heart text-muted-foreground" aria-hidden="true">
+              <Heart className="size-4" />
+            </span>
             </span>
             {/* PB-7 (пункт 1): строка-обёртка с basis-full (без капа) всегда
                 начинает новую flex-строку панели, justify-center центрирует
@@ -1352,7 +1362,11 @@ export default function MapPage({
                 определённую ширину (валуовская «вала» поиска) и не сжимается
                 до содержимого input'а. */}
             <div className="order-3 flex w-full basis-full justify-center lg:order-2 lg:w-[min(36rem,34vw)] lg:basis-auto lg:justify-self-center">
-              <label className="map-search pointer-events-auto relative flex w-full max-w-xl items-center gap-2 rounded-lg border border-input bg-card px-3">
+              {/* PB-12 (пункт 3): borderless-поле как у Valuo — без
+                  обводки/фона (поле INLINE в frosted-панели, trailing «×»
+                  clear ниже); класс-инвариант .map-search, лупа, input,
+                  автодополнение и URL-state сохранены. */}
+              <label className="map-search pointer-events-auto relative flex w-full max-w-xl items-center gap-2 rounded-lg bg-transparent px-3">
           {/* PB-10 (пункт 1): a11y-подписи поиска — chrome карты, чешская
               лексика фиксирована вне локали (прецедент placeholder PB-8). */}
           <span className="sr-only">Hledat adresu</span>
@@ -1504,13 +1518,16 @@ export default function MapPage({
             className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums"
             aria-label="Rozsah ceny za m²"
           >
+            {/* PB-12 (пункт 3): endpoint-значения ПО ОБЕ СТОРОНЫ градиента
+                (Valuo: «30 129 Kč/m² [gradient] 104 041 Kč/m²»); данные
+                p02/p98 и единица сохранены — меняется только рендер. */}
+            <span>
+              {grad.min} {grad.unit}
+            </span>
             <span className="map-grad h-3 w-24 shrink-0 rounded-full" aria-hidden="true" />
-            <span>{grad.min}</span>
-            <span aria-hidden="true">…</span>
-            <span>{grad.max}</span>
-            {/* PB-8 (пункт 2): единица «Kč/м²» один раз во всём диапазоне
-                (как у Valuo: «30 129 … 104 041 Kč/m²») — числа голое. */}
-            <span>{grad.unit}</span>
+            <span>
+              {grad.max} {grad.unit}
+            </span>
           </div>
         )}
         {/* PB-4 (пункт 2): круглые icon-контролы правого края
