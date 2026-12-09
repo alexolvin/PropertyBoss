@@ -131,6 +131,12 @@ func Run(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, country st
 	checkRestore(rep, cfg)
 	// Двенадцатый чек — доступность LLM-сервера (ТЗ-R1 R1.5).
 	checkLLM(ctx, rep, cfg)
+	// Шестнадцатый чек — дневной бюджет LLM (ТЗ-R1 C48.4): бюджет/день,
+	// расход за текущий день и остаток для extract и translate. INFO:
+	// состояние расхода читают люди, это не нарушение инварианта.
+	if err := checkLLMBudget(ctx, pool, rep, cfg); err != nil {
+		return rep, err
+	}
 	// Тринадцатый чек — статус systemd-юнитов (ТЗ-R1 R2 предусловие):
 	// FAIL при любом failed-юните pb-* (systemctl --user --failed).
 	checkUnits(rep)
@@ -611,6 +617,46 @@ func checkLLM(ctx context.Context, rep *Report, cfg *config.Config) {
 		sinceStr = fmt.Sprintf(" с %s", st.UnavailableSince.Format("02.01.2006 15:04"))
 	}
 	rep.add("llm", INFO, fmt.Sprintf("недоступен%s (%s: %v)", sinceStr, baseURL, err))
+}
+
+// checkLLMBudget — состояние дневного бюджета LLM (ТЗ-R1 C48.4):
+// бюджет/день, расход за текущий день (extracted_at / translated_at
+// >= now()::date) и остаток — для extract и translate. INFO: состояние
+// расхода читают люди, это не нарушение инварианта.
+func checkLLMBudget(ctx context.Context, pool *pgxpool.Pool, rep *Report, cfg *config.Config) error {
+	var parts []string
+	if cfg.Extract.BudgetTokensPerDay > 0 {
+		var spent int
+		if err := pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spent); err != nil {
+			return err
+		}
+		rest := cfg.Extract.BudgetTokensPerDay - spent
+		if rest < 0 {
+			rest = 0
+		}
+		parts = append(parts, fmt.Sprintf("extract: бюджет/день %d, сегодня потрачено %d, остаток %d",
+			cfg.Extract.BudgetTokensPerDay, spent, rest))
+	} else {
+		parts = append(parts, "extract: дневной бюджет не задан (блок не настроен)")
+	}
+	if cfg.Translate.BudgetTokensPerDay > 0 {
+		var spent int
+		if err := pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(token_cost), 0) FROM object_translations WHERE translated_at >= now()::date`).Scan(&spent); err != nil {
+			return err
+		}
+		rest := cfg.Translate.BudgetTokensPerDay - spent
+		if rest < 0 {
+			rest = 0
+		}
+		parts = append(parts, fmt.Sprintf("translate: бюджет/день %d, сегодня потрачено %d, остаток %d",
+			cfg.Translate.BudgetTokensPerDay, spent, rest))
+	} else {
+		parts = append(parts, "translate: дневной бюджет не задан (блок не настроен)")
+	}
+	rep.add("llm_budget", INFO, strings.Join(parts, "; "))
+	return nil
 }
 
 // systemctlRunner позволяет подменять вызов systemctl в тестах.

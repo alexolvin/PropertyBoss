@@ -141,7 +141,7 @@ func TestLiveTranslateFlow(t *testing.T) {
 	}
 
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -219,14 +219,14 @@ func TestLiveTranslateIdempotent(t *testing.T) {
 
 	id := insertQQObject(t, pool, qqDescCS, "cs")
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
-	if _, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ"); err != nil {
+	if _, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0); err != nil {
 		t.Fatalf("первый прогон: %v", err)
 	}
 	if *n != 2 {
 		t.Fatalf("первый прогон: запросов %d, ждали 2", *n)
 	}
 
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("второй прогон: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestLiveTranslateReuse(t *testing.T) {
 	idA := insertQQObject(t, pool, qqDescCS, "cs")
 	idB := insertQQObject(t, pool, qqDescCS, "cs")
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
-	if _, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ"); err != nil {
+	if _, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if *n != 2 {
@@ -279,13 +279,13 @@ func TestLiveTranslateStale(t *testing.T) {
 	id := insertQQObject(t, pool, qqDescCS, "cs")
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
 	cl := llmClient(srv.URL, nil)
-	if _, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ"); err != nil {
+	if _, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ", 0); err != nil {
 		t.Fatalf("первый прогон: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE objects SET description_original = $2 WHERE id = $1`, id, qqDescCSnew); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("второй прогон: %v", err)
 	}
@@ -326,7 +326,7 @@ func TestLiveTranslateLanguageDetection(t *testing.T) {
 
 	id := insertQQObject(t, pool, qqDescRU, "cs")
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestLiveTranslateTooLong(t *testing.T) {
 	long := strings.Repeat("x", 120) // 120 > 100 (наименьший допустимый лимит)
 	id := insertQQObject(t, pool, long, "cs")
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 100, 0, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 100, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestLiveTranslateLLM500(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":{"message":"down"}}`))
 	})
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("Run при 5xx не должен возвращать ошибку: %v", err)
 	}
@@ -433,7 +433,7 @@ func TestLiveTranslateLLM400(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":{"message":"invalid api key"}}`))
 	})
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 0, "QQ", 0)
 	if err == nil {
 		t.Fatal("400: прогон должен остановиться с ошибкой")
 	}
@@ -478,7 +478,7 @@ func TestLiveTranslateRateLimit(t *testing.T) {
 		echoLLM(w, r)
 	})
 	cl := llmClient(srv.URL, func(d time.Duration) { slept = append(slept, d) })
-	rep, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ")
+	rep, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ", 0)
 	if err != nil {
 		t.Fatalf("Run после 429+успех: %v", err)
 	}
@@ -510,7 +510,7 @@ func TestLiveTranslateLimit(t *testing.T) {
 		id1, id2 = id2, id1
 	}
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) { echoLLM(w, r) })
-	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 1, "QQ")
+	rep, err := Run(ctx, pool, llmClient(srv.URL, nil), NewDetector(), 4000, 1, "QQ", 0)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}

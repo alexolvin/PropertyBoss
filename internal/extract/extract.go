@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-09
 
 // extract.go — LLM-извлечение атрибутов из описаний объявлений
 // (ТЗ v4 §4.3, шаг 3 порядка получения значений §4.2).
@@ -26,7 +26,10 @@
 // Бюджет: расход — SUM(llm_extractions.tokens); при исчерпании
 // budget_tokens прогон останавливается, необработанные задачи
 // остаются в очереди (кандидаты не помечаются выполненными —
-// llm_extractions-строка не пишется).
+// llm_extractions-строка не пишется). Дневной бюджет (ТЗ-R1 C48.4):
+// budget_tokens_per_day — потолок расхода за текущий день
+// (extracted_at >= now()::date); вчерашний расход в дневное окно не
+// попадает и сегодняшний прогон не ограничивает.
 package extract
 
 import (
@@ -62,6 +65,10 @@ type Config struct {
 	AttrListVersion string
 	MaxChars        int
 	BudgetTokens    int // 0 — без лимита
+	// BudgetTokensPerDay — дневной бюджет токенов (ТЗ-R1 C48.4): потолок
+	// расхода за текущий день (extracted_at >= now()::date); 0 — без
+	// дневного лимита (config.Load гарантирует > 0 для заданного блока).
+	BudgetTokensPerDay int
 	// MaxTokens — потолок completion. 0 → 1024 (эмпирика 2026-09-11:
 	// объект 23141 без лимита оборвал JSON, total_tokens=1227).
 	MaxTokens int
@@ -174,6 +181,18 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 		rep.BudgetHit = true
 		return rep, nil
 	}
+	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день
+	// (extracted_at >= now()::date); вчерашний расход сегодняшний прогон
+	// не ограничивает. Останов до выборки кандидатов.
+	var spentDay int
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spentDay); err != nil {
+		return nil, fmt.Errorf("extract: дневной бюджет: %w", err)
+	}
+	if c.BudgetTokensPerDay > 0 && spentDay >= c.BudgetTokensPerDay {
+		rep.BudgetHit = true
+		log.Printf("extract: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokensPerDay, spentDay)
+		return rep, nil
+	}
 
 	client := newClient(c)
 
@@ -191,13 +210,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 	if len(cands) == 0 {
 		// Теневой контроль (C8) — независимо от извлекательской очереди:
 		// теневые строки ставят проходы enrich и rules, а не extract.
-		var remaining int
-		if c.BudgetTokens > 0 {
-			remaining = c.BudgetTokens - int(spent)
-			if remaining < 0 {
-				remaining = 0
-			}
-		}
+		remaining := budgetRemaining(c.BudgetTokens, spent, c.BudgetTokensPerDay, spentDay, 0)
 		if err := shadowInto(rep, ctx, pool, client, c, remaining); err != nil {
 			return nil, err
 		}
@@ -232,7 +245,12 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 		// Бюджет в полёте: исчерпан — задачи остаются в очереди.
 		if c.BudgetTokens > 0 && int(spent)+rep.Tokens >= c.BudgetTokens {
 			rep.BudgetHit = true
-			log.Printf("extract: бюджет %d токенов исчерпан — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokens)
+			log.Printf("extract: суммарный бюджет %d токенов исчерпан — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokens)
+			break
+		}
+		if c.BudgetTokensPerDay > 0 && spentDay+rep.Tokens >= c.BudgetTokensPerDay {
+			rep.BudgetHit = true
+			log.Printf("extract: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokensPerDay, spentDay+rep.Tokens)
 			break
 		}
 	}
@@ -242,13 +260,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 	// это не извлечение, а проверка — PK там (object_id, model,
 	// attr_list_version, source_hash) был бы занят основным прогоном).
 	{
-		remaining := 0
-		if c.BudgetTokens > 0 {
-			remaining = c.BudgetTokens - int(spent) - rep.Tokens
-			if remaining < 0 {
-				remaining = 0
-			}
-		}
+		remaining := budgetRemaining(c.BudgetTokens, spent, c.BudgetTokensPerDay, spentDay, rep.Tokens)
 		if err := shadowInto(rep, ctx, pool, client, c, remaining); err != nil {
 			return nil, err
 		}
@@ -279,6 +291,30 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 		log.Printf("extract: готово к промоушну (ждёт ревизии, auto_promote=false) %d", ready)
 	}
 	return rep, nil
+}
+
+// budgetRemaining — остаток бюджета на оставшуюся часть прогона: минимум
+// потолков (суммарный и дневной, ТЗ-R1 C48.4). spentRun — токены,
+// потраченные этим прогоном (rep.Tokens): вычитаются из обоих потолков.
+// 0 — оба бюджета не заданы (без лимита); < 0 — бюджет исчерпан (теневой
+// контроль останавливается, строки остаются pending).
+func budgetRemaining(budgetTokens int, spent int64, budgetPerDay int, spentDay int, spentRun int) int {
+	if budgetTokens <= 0 && budgetPerDay <= 0 {
+		return 0
+	}
+	rem := 0
+	first := true
+	if budgetTokens > 0 {
+		rem = budgetTokens - int(spent) - spentRun
+		first = false
+	}
+	if budgetPerDay > 0 {
+		r := budgetPerDay - spentDay - spentRun
+		if first || r < rem {
+			rem = r
+		}
+	}
+	return rem
 }
 
 // candObj — кандидат: объект с полным текстом объявления.
@@ -416,6 +452,17 @@ func ProcessObject(ctx context.Context, pool *pgxpool.Pool, c *Config, objectID 
 	}
 	if c.BudgetTokens > 0 && int(spent) >= c.BudgetTokens {
 		rep.BudgetHit = true
+		return rep, nil
+	}
+	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день — до вызова
+	// модели; исчерпан — объект остаётся в очереди.
+	var spentDay int
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spentDay); err != nil {
+		return nil, fmt.Errorf("extract: дневной бюджет: %w", err)
+	}
+	if c.BudgetTokensPerDay > 0 && spentDay >= c.BudgetTokensPerDay {
+		rep.BudgetHit = true
+		log.Printf("extract: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — объект остаётся в очереди", c.BudgetTokensPerDay, spentDay)
 		return rep, nil
 	}
 	o, err := loadObject(ctx, pool, objectID)

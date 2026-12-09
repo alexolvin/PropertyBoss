@@ -294,6 +294,14 @@ type Config struct {
 		// недоступен» (ТЗ §11). Допущение исполнителя: 4000 — типичная
 		// длина описания объявления с запасом.
 		MaxChars int `yaml:"max_chars"`
+		// Дневной бюджет токенов (ТЗ-R1 C48.4): потолок расхода переводчика
+		// за текущий день; расход — SUM(object_translations.token_cost) за
+		// день (translated_at >= now()::date); при исчерпании прогон
+		// останавливается до следующего дня, объекты остаются в очереди.
+		// Значение — формула p95 × суточный приток × 1,5 (C48.4); источник
+		// значения — в комментарии конфига. Обязателен (> 0), если блок
+		// translate задан хоть частично (ТЗ-R1 C48.4: ошибка при отсутствии/≤0).
+		BudgetTokensPerDay int `yaml:"budget_tokens_per_day"`
 	} `yaml:"translate"`
 
 	// Detail — детальный проход по объявлениям (ТЗ v4 §4): разбор страницы
@@ -344,6 +352,14 @@ type Config struct {
 		// останавливается, необработанные задачи остаются в очереди, а
 		// не помечаются выполненными (ТЗ v4 §4.3). 0 — без лимита.
 		BudgetTokens int `yaml:"budget_tokens"`
+		// Дневной бюджет токенов (ТЗ-R1 C48.4): потолок расхода за текущий
+		// день; расход — SUM(llm_extractions.tokens) за день
+		// (extracted_at >= now()::date); при исчерпании прогон останавливается
+		// до следующего дня, необработанные задачи остаются в очереди.
+		// Значение — формула p95 × суточный приток × 1,5 (C48.4); источник
+		// значения — в комментарии конфига. Обязателен (> 0), если блок
+		// extract задан хоть частично (ТЗ-R1 C48.4: ошибка при отсутствии/≤0).
+		BudgetTokensPerDay int `yaml:"budget_tokens_per_day"`
 	} `yaml:"extract"`
 
 	// Geocode — координаты и уровень их уверенности (ТЗ v4 §4.5).
@@ -772,6 +788,11 @@ func Load(path string) (*Config, error) {
 	// Translate (этап 10, ТЗ §11). Блок опциональный: без ключа переводчик
 	// не настроен — явная ошибка не на загрузке, а при `pb translate run`
 	// (ТЗ §0.4); нули — дефолты (паттерн notify.flush_limit).
+	// Блок задан хоть частично (любое поле) — дневной бюджет обязателен
+	// (ТЗ-R1 C48.4): проверка ниже, после дефолтов и общих проверок блока.
+	translateConfigured := c.Translate.APIKey != "" || c.Translate.BaseURL != "" ||
+		c.Translate.Model != "" || c.Translate.TimeoutSec != 0 || c.Translate.MaxChars != 0 ||
+		c.Translate.BudgetTokensPerDay != 0
 	if c.Translate.BaseURL == "" {
 		c.Translate.BaseURL = "https://api.openai.com/v1"
 	}
@@ -792,6 +813,11 @@ func Load(path string) (*Config, error) {
 	// фиксируем на загрузке, а не в середине прогона.
 	if c.Translate.APIKey != "" && c.Translate.Model == "" {
 		return nil, fmt.Errorf("config: translate.model не задан, но translate.api_key задан (ТЗ §11)")
+	}
+	// Дневной бюджет LLM-расхода (ТЗ-R1 C48.4): в заданном блоке ключ
+	// обязателен — отсутствие или ≤0 делает конфиг невалидным.
+	if translateConfigured && c.Translate.BudgetTokensPerDay <= 0 {
+		return nil, fmt.Errorf("config: translate.budget_tokens_per_day должен быть > 0, задано %d (ТЗ-R1 C48.4: бюджет p95 × суточный приток × 1,5)", c.Translate.BudgetTokensPerDay)
 	}
 	// Detail — детальный проход по объявлениям (ТЗ v4 §4).
 	if c.Detail.PageDelayMS < 0 {
@@ -819,7 +845,8 @@ func Load(path string) (*Config, error) {
 	// блок задан хоть частично.
 	if c.Extract.BaseURL != "" || c.Extract.Model != "" || c.Extract.APIKey != "" ||
 		c.Extract.MaxConfidence != 0 || c.Extract.AttrListVersion != "" ||
-		c.Extract.TimeoutSec != 0 || c.Extract.MaxChars != 0 {
+		c.Extract.TimeoutSec != 0 || c.Extract.MaxChars != 0 ||
+		c.Extract.BudgetTokensPerDay != 0 {
 		if c.Extract.MaxConfidence <= 0 || c.Extract.MaxConfidence > 1 {
 			return nil, fmt.Errorf("config: extract.max_confidence должен быть в (0, 1], задано %v (ТЗ v4 §4.3: потолок уверенности LLM)", c.Extract.MaxConfidence)
 		}
@@ -831,6 +858,11 @@ func Load(path string) (*Config, error) {
 		}
 		if c.Extract.BudgetTokens < 0 {
 			return nil, fmt.Errorf("config: extract.budget_tokens должен быть >= 0, задано %d (0 — без лимита)", c.Extract.BudgetTokens)
+		}
+		// Дневной бюджет LLM-расхода (ТЗ-R1 C48.4): в заданном блоке ключ
+		// обязателен — отсутствие или ≤0 делает конфиг невалидным.
+		if c.Extract.BudgetTokensPerDay <= 0 {
+			return nil, fmt.Errorf("config: extract.budget_tokens_per_day должен быть > 0, задано %d (ТЗ-R1 C48.4: бюджет p95 × суточный приток × 1,5)", c.Extract.BudgetTokensPerDay)
 		}
 		if c.Extract.APIKey != "" && c.Extract.Model == "" {
 			return nil, fmt.Errorf("config: extract.model не задан, но extract.api_key задан (ТЗ v4 §4.3)")

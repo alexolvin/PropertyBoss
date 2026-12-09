@@ -344,7 +344,7 @@ func TestLoadNotifyValidation(t *testing.T) {
 // api_key переводчик просто не настроен — явная ошибка при `pb translate
 // run`, не на загрузке), но заданное некорректно — фиксация на загрузке.
 
-const translateBlockDefault = "translate:\n  api_key: \"sk-test\"\n  base_url: \"https://api.openai.com/v1\"\n  model: \"gpt-4o-mini\"\n  timeout_sec: 60\n  max_chars: 4000"
+const translateBlockDefault = "translate:\n  api_key: \"sk-test\"\n  base_url: \"https://api.openai.com/v1\"\n  model: \"gpt-4o-mini\"\n  timeout_sec: 60\n  max_chars: 4000\n  budget_tokens_per_day: 600000"
 
 func writeCfgTranslate(t *testing.T, block string) string {
 	t.Helper()
@@ -369,10 +369,10 @@ func TestLoadTranslateValidation(t *testing.T) {
 		// Блок отсутствует — переводчик не настроен, но конфиг валиден
 		// (дефолты применяются, явная ошибка — при `pb translate run`).
 		{"missing", "", ""},
-		{"no_key", "translate:\n  base_url: \"https://api.openai.com/v1\"\n  model: \"gpt-4o-mini\"", ""},
-		{"bad_base_url", "translate:\n  base_url: \"ftp://x\"\n  model: \"m\"", "translate.base_url"},
-		{"max_chars_99", "translate:\n  max_chars: 99", "translate.max_chars"},
-		{"key_no_model", "translate:\n  api_key: \"sk-test\"", "translate.model"},
+		{"no_key", "translate:\n  base_url: \"https://api.openai.com/v1\"\n  model: \"gpt-4o-mini\"\n  budget_tokens_per_day: 600000", ""},
+		{"bad_base_url", "translate:\n  base_url: \"ftp://x\"\n  model: \"m\"\n  budget_tokens_per_day: 600000", "translate.base_url"},
+		{"max_chars_99", "translate:\n  max_chars: 99\n  budget_tokens_per_day: 600000", "translate.max_chars"},
+		{"key_no_model", "translate:\n  api_key: \"sk-test\"\n  budget_tokens_per_day: 600000", "translate.model"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -541,6 +541,50 @@ func TestLoadMapValidation(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := Load(writeCfgMap(t, c.mapBlock))
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("Load: %v, ждали успех", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("Load: %v, ждали ошибку про %q", err, c.want)
+			}
+		})
+	}
+}
+
+// C48.4 (ТЗ-R1, H12: RED → GREEN): дневной бюджет LLM-расхода — обязательный
+// ключ заданного блока extract/translate: отсутствие или ≤0 — ошибка загрузки
+// (значение — формула p95 × суточный приток × 1,5; источник — в конфиге).
+// Блок целиком отсутствует (LLM не настроен) — конфиг валиден: явная ошибка
+// будет на `pb extract run` / `pb translate run` (ТЗ §0.4).
+func TestLoadLLMBudgetRequired(t *testing.T) {
+	const budget = "budget_tokens_per_day: 600000"
+	extractBase := "extract:\n  base_url: \"https://api.openai.com/v1\"\n  model: \"m-extract\"\n  max_confidence: 0.9\n  attr_list_version: \"cz-test-v1\"\n"
+	translateBase := "translate:\n  base_url: \"https://api.openai.com/v1\"\n  model: \"m-translate\"\n"
+	cases := []struct {
+		name  string
+		block string
+		want  string // ожидаемый фрагмент ошибки; "" — ошибки нет
+	}{
+		{"extract_no_budget", extractBase, "extract.budget_tokens_per_day"},
+		{"extract_budget_zero", extractBase + "  budget_tokens_per_day: 0\n", "extract.budget_tokens_per_day"},
+		{"extract_budget_negative", extractBase + "  budget_tokens_per_day: -5\n", "extract.budget_tokens_per_day"},
+		{"extract_valid", extractBase + "  " + budget + "\n", ""},
+		{"translate_no_budget", translateBase, "translate.budget_tokens_per_day"},
+		{"translate_budget_zero", translateBase + "  budget_tokens_per_day: 0\n", "translate.budget_tokens_per_day"},
+		{"translate_budget_negative", translateBase + "  budget_tokens_per_day: -1\n", "translate.budget_tokens_per_day"},
+		{"translate_valid", translateBase + "  " + budget + "\n", ""},
+		{"llm_blocks_missing", "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(p, []byte(cfgBase+c.block), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Load(p)
 			if c.want == "" {
 				if err != nil {
 					t.Fatalf("Load: %v, ждали успех", err)

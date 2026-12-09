@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-09
 
 // shadow.go — обработка теневого контроля (C8): pending-строки
 // template_shadow_checks — реальные LLM-вызовы по одному атрибуту.
@@ -33,10 +33,11 @@ import (
 // shadowInto — теневой контроль в конце прогона (обёртка ProcessShadow
 // с заполнением отчёта). Вызывается при ShadowSamplePct > 0 — и на пути
 // «кандидатов нет» (теневая очередь независима от извлекательской).
-// budgetLeft — остаток токенового бюджета прогона (0 — без лимита):
-// теневого токены считаются в полёт, но в llm_extractions не пишутся
-// (не извлечение; PK (object_id, model, attr_list_version, source_hash)
-// было бы занято основным прогоном).
+// budgetLeft — остаток токенового бюджета прогона (0 — без лимита,
+// < 0 — бюджет исчерпан, очередь остаётся pending): теневого токены
+// считаются в полёт, но в llm_extractions не пишутся (не извлечение;
+// PK (object_id, model, attr_list_version, source_hash) было бы занято
+// основным прогоном).
 func shadowInto(rep *Report, ctx context.Context, pool *pgxpool.Pool, client *Client, c *Config, budgetLeft int) error {
 	if c.ShadowSamplePct <= 0 {
 		return nil
@@ -121,6 +122,12 @@ ORDER BY sc.id`)
 	for _, ch := range checks {
 		if ctx.Err() != nil {
 			return done, mismatch, left(), errs, ctx.Err()
+		}
+		if budgetLeft < 0 {
+			// Бюджет прогона исчерпан до вызова: строки остаются pending
+			// (повторится в следующем прогоне).
+			log.Printf("extract: теневой контроль: бюджет исчерпан — остальные строки pending (повторится в следующем прогоне)")
+			break
 		}
 		// Строка без реестра — аномалия данных (шаблоны существуют только
 		// для атрибутов реестра): не расхождение и не совпадение — в

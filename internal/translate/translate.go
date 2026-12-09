@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-09
 
 // Переводчик описаний (этап 10, ТЗ §11).
 //
@@ -56,6 +56,9 @@ type Report struct {
 	Failed          int `json:"failed"`           // перевод не получен (ошибка LLM, не 429); повторит следующий cron
 	LanguageUpdated int `json:"language_updated"` // language_original уточнено детектором
 	Tokens          int `json:"tokens"`           // суммарная стоимость прогоном в токенах
+	// BudgetHit — дневной бюджет исчерпан (ТЗ-R1 C48.4): прогон остановлен
+	// до следующего дня, объекты остаются в очереди.
+	BudgetHit bool `json:"budget_hit"`
 }
 
 // StatusReport — состояние конвейера переводов для `pb translate status`.
@@ -96,6 +99,10 @@ func Targets(originalLang string) []string {
 // управляется отдельно, cron-точки по странам). limit <= 0 — без лимита.
 // Описания длиннее maxChars в выборку не попадают: они не отправляются
 // в LLM (ТЗ §11), и без фильтра занимали бы лимит прогона бесконечно.
+// budgetPerDay — дневной бюджет токенов (ТЗ-R1 C48.4): расход —
+// SUM(object_translations.token_cost) за текущий день
+// (translated_at >= now()::date); при исчерпании прогон останавливается
+// до следующего дня, объекты остаются в очереди. 0 — без дневного лимита.
 //
 // Возвращает отчёт и, при останове, причину:
 //   - *ErrPermanent — ошибка конфигурации/API: прогон остановлен,
@@ -104,8 +111,21 @@ func Targets(originalLang string) []string {
 //     выборке тот же лимит, продолжит следующий cron;
 //   - прочие ошибки LLM не останавливают прогон: перевод объекта
 //     остаётся NULL, следующий cron повторит.
-func Run(ctx context.Context, pool *pgxpool.Pool, cl *Client, det Detector, maxChars, limit int, country string) (*Report, error) {
+func Run(ctx context.Context, pool *pgxpool.Pool, cl *Client, det Detector, maxChars, limit int, country string, budgetPerDay int) (*Report, error) {
 	rep := &Report{}
+	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день — до выборки
+	// кандидатов; вчерашний расход сегодняшний прогон не ограничивает.
+	var spentDay int
+	if budgetPerDay > 0 {
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(token_cost), 0) FROM object_translations WHERE translated_at >= now()::date`).Scan(&spentDay); err != nil {
+			return rep, fmt.Errorf("translate: дневной бюджет: %w", err)
+		}
+		if spentDay >= budgetPerDay {
+			rep.BudgetHit = true
+			log.Printf("translate: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — прогон остановлен, объекты остаются в очереди", budgetPerDay, spentDay)
+			return rep, nil
+		}
+	}
 	q := `
 SELECT o.id, o.description_original, o.language_original
 FROM objects o
@@ -129,6 +149,12 @@ WHERE o.description_original IS NOT NULL
 	defer rows.Close()
 
 	for rows.Next() {
+		// Дневной бюджет в полёте: исчерпан — объекты остаются в очереди.
+		if budgetPerDay > 0 && spentDay+rep.Tokens >= budgetPerDay {
+			rep.BudgetHit = true
+			log.Printf("translate: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — прогон остановлен, объекты остаются в очереди", budgetPerDay, spentDay+rep.Tokens)
+			return rep, nil
+		}
 		var (
 			id   int64
 			desc string
