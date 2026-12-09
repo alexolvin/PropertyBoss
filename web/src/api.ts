@@ -489,6 +489,10 @@ export interface MapResponse {
   // PB-11 (пункт 1): district-агрегаты (choropleth по районам);
   // опционально — старые мок-фикстуры остаются валильными.
   districts?: MapDistrict[]
+  // PB-15 (пункт 2): все municipality-зоны ЧР (включая count=0 —
+  // самое светлое tint-ом, без белых «дырок»); опционально — старые
+  // мок-фикстуры и серверы до PB-15 падают на districts.
+  districts_all?: MapDistrict[]
   // PB-12 (пункт 1): region-агрегаты — choropleth крупным уровнем;
   // zone_id = id зоны-региона (агрегат по родителю municipality-зон).
   // Опционально — старые мок-фикстуры остаются валидными.

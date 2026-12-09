@@ -47,8 +47,10 @@ const META = {
 }
 
 // Choropleth-фикстура: 4 зоны с ценами за м² по одной квартильной шкале
-// (b25=175000, b50=300000, b75=700000): green < b25 ≤ yellow < b50 ≤
-// orange < b75 ≤ red. Полигоны — четыре широтные полосы вокруг центра
+// (PB-15 пункт 3: границы b25/b50/b75 квартили СГЛАЖЕННЫХ ppsm_smooth;
+// порядок цен 900000→100000 сглаживанием сохраняется: green < b25 ≤
+// yellow < b50 ≤ orange < b75 ≤ red). Полигоны — четыре широтные полосы
+// вокруг центра
 // (14.4, 50.05, z11): на 390×844 каждая полоса покрывает свою четверть
 // экрана, сэмплы пикселей берутся вcentre полос (см. PB6-1).
 // PB-14 (пункт 1): neutral-враппер ОТМЕНЁН — каждая зона с count≥1
@@ -217,14 +219,14 @@ function decodePNG(buf: Buffer): {
   }
 }
 
-// Ожидаемый цвет = fill (0.4) поверх фона стиля #f4f5f7 (0.6).
-// PB-14 (пункт 1): палитра desaturated green-gray Valuo:
-// green #7d9c84, yellow #b5b083, orange #c09678, red #b17d77.
+// Ожидаемый цвет = fill (0.75, CHORO_FILL_OPACITY) поверх фона стиля
+// #f4f5f7 (0.25). PB-15 (пункт 1): десатурированная рампа CHORO_COLORS:
+// green(C0) #b8c6b7, yellow(C1) #8ba68f, orange(C2) #a89b84, red(C3) #bba59b.
 const BLEND = {
-  green: [196, 209, 201],
-  yellow: [219, 217, 201],
-  orange: [223, 207, 196],
-  red: [217, 197, 196],
+  green: [199, 210, 199],
+  yellow: [165, 186, 169],
+  orange: [187, 178, 161],
+  red: [201, 185, 178],
 } as const
 const near = (got: [number, number, number], want: readonly number[], tol = 8): boolean =>
   want.every((w, i) => Math.abs(got[i] - w) <= tol)

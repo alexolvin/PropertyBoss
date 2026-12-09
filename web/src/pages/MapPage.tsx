@@ -280,24 +280,32 @@ function rangeBad(min: string, max: string): boolean {
 // рисуются ПОД зонами (pb-areas-fill), чтобы полигоны зон оставались
 // кликабельными и видимыми.
 
-// PB-6 (пункт 1): палитра ценового choropleth green→yellow→orange→red —
-// те же hue-позиции, что у legend-pill (.map-grad): визуализация данных,
-// не семантический токен UI (прецедент: палитра heatmap-color в index.css).
-// PB-14 (пункт 1): hue-позиции green→yellow→red сохранены (легенда на
-// месте), но rendering desaturated
-// green-gray (Valuo: mapa.valuo.cz — мягкий зелёно-серый холст, НЕ
-// радуга-вкрапления). Evidence — отчёт PB-14: pixel-выборки
-// valuo_1440.png (покрытые зоны rgb(129-137,155-160,142-154), бледные
-// green-tint заливки); рендер при fill-opacity 0.4 даёт пастельные тона.
-const CHORO_COLORS = ['#7d9c84', '#b5b083', '#c09678', '#b17d77'] as const
+// PB-6 (пункт 1): палитра ценового choropleth — те же hue-позиции, что
+// у legend-pill (.map-grad): визуализация данных, не семантический
+// токен UI (прецедент: палитра heatmap-color в index.css).
+// PB-15 (пункт 1): десатурация дальше — стопы 12–19% sat, верхний стоп
+// НЕ красный/розовый, а тёплый rose-gray (Прага читается мягким тёплым
+// пятном, не «пожаром»); доминанта карты — green-gray. Evidence —
+// пиксель-выборки valuo_1440.png (доминанта rgb(136-144,152-160,
+// 144-168), S≈0.08–0.13, L≈0.55–0.61; тёплое семейство ~0). Рендер при
+// fill-opacity 0.75 даёт Valuo-присутствие без радуги.
+// PB-15 (пункт 2): count=0-зоны (нет объектов) — самый светлый tint
+// (бледный green-gray близкий к basemap), белые «дырки» закрыты.
+const CHORO_COLORS = ['#b8c6b7', '#8ba68f', '#a89b84', '#bba59b'] as const
+const CHORO_NODATA = '#dee5dc'
+const CHORO_FILL_OPACITY = 0.75
+// PB-15 (пункт 3): радиус сглаживания ядра против муниципалитетной
+// зернистости (кандидаты 25/50/75 км — выбор по evidence, отчёт PB-15).
+const CHORO_SMOOTH_R_KM = 25
 
-// Цена за м² зоны (ppsm_minor) → цвет квантильной шкалы: квартили p25/p50/p75
-// по текущей зоне выборке (дешёвая четверть — зелёная, дорогая — красная).
-// PB-14 (пункт 1): полное покрытие — все data-зоны (count ≥ 1) в градиенте;
-// neutral-враппер count<N → muted ОТМЕНЁН (Valuo: серой no-data маски
-// нет). Зона без цены (null/0) — нижний tint шкалы (C0); если цен нет
-// вовсе (старый сервер, мок-фикстуры тестов) — fallback на выражение
-// dev_class (прежнее поведение).
+// Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
+// квартили p25/p50/p75 по текущей зоне выборке. PB-15 (пункт 3): цвет —
+// от СГЛАЖЕННОГО значения (kernel по соседям против зернистости);
+// PB-15 (пункт 2): count=0-зоны — самый светлый tint CHORO_NODATA
+// (case-враппер), data-зоны (count ≥ 1) — в градиенте; зона без цены
+// (null/0) — нижний tint шкалы (C0); если цен нет вовсе (старый сервер,
+// мок-фикстуры тестов) — fallback на выражение dev_class (прежнее
+// поведение).
 // Тип возврата — unknown (прецедент heatWeightExpr): литералы step/match с
 // динамическими границами не подстраиваются под tuple-союз style-spec; на
 // месте использования значение приводится к допустимому значению свойства
@@ -323,12 +331,22 @@ function areaFillColor(
     accentHi,
     muted,
   ]
+  // PB-15 (пункт 2): count=0 — светлый tint; иначе inner-выражение.
+  const nodataCase = (inner: unknown): unknown => [
+    'case',
+    ['==', ['get', 'count'], 0],
+    CHORO_NODATA,
+    inner,
+  ]
   const vals: number[] = []
   for (const f of gj?.features ?? []) {
-    const v = (f.properties as { ppsm_minor?: number | null } | null)?.ppsm_minor
-    if (v != null && v > 0) vals.push(v)
+    const p = f.properties as
+      | { ppsm_smooth?: number | null; count?: number }
+      | null
+    const v = p?.ppsm_smooth
+    if ((p?.count ?? 0) > 0 && v != null && v > 0) vals.push(v)
   }
-  if (vals.length < 4) return devMatch
+  if (vals.length < 4) return nodataCase(devMatch)
   vals.sort((a, b) => a - b)
   const at = (p: number): number => {
     const i = (vals.length - 1) * p
@@ -339,13 +357,13 @@ function areaFillColor(
   const b25 = at(0.25)
   const b50 = at(0.5)
   const b75 = at(0.75)
-  if (!(b25 < b50 && b50 < b75)) return devMatch
+  if (!(b25 < b50 && b50 < b75)) return nodataCase(devMatch)
   // PB-14 (пункт 1): default шкалы — C0 (нижний tint), а не muted:
   // зона без цены (coalesce → -1) всё равно в градиенте (полное
-  // покрытие data-зон).
-  return [
+  // покрытие data-зон). PB-15 (пункт 3): шкала — по ppsm_smooth.
+  return nodataCase([
     'step',
-    ['coalesce', ['get', 'ppsm_minor'], -1],
+    ['coalesce', ['get', 'ppsm_smooth'], -1],
     CHORO_COLORS[0],
     b25,
     CHORO_COLORS[1],
@@ -353,7 +371,107 @@ function areaFillColor(
     CHORO_COLORS[2],
     b75,
     CHORO_COLORS[3],
-  ]
+  ])
+}
+
+// --- PB-15 (пункт 3): kernel-сглаживание ценового поля против
+// муниципалитетной зернистости (Valuo: крупный сплошной плавный узор,
+// не рваные пятна). После загрузки ВСЕХ geojson-чанков для каждой фичи
+// ppsm_smooth = взвешенное среднее собственной цены и цен соседних
+// муниципалитетов: ядро w = 1 − (d/R)² по расстоянию центроидов
+// (R = CHORO_SMOOTH_R_KM), вес каждого участника — его count
+// (больше объектов — достовернее цена), собственное значение ×2
+// (локальность). Цвет — от ppsm_smooth; raw count/ppsm_minor — в
+// properties (попап/список, additive). Соседи — grid-индекс (ячейки
+// R×R): 7254..13090 фич клиентски приемлемо.
+const KM_LAT = 111.32
+// cos(50°) — средняя широта ЧР; фиксирован для ячеек и расстояний
+// (сходимость grid-индекса и ядра).
+const COS_LAT50 = Math.cos((50 * Math.PI) / 180)
+
+function featureCentroid(geom: GeoJSON.Geometry | undefined): [number, number] | null {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const walk = (node: unknown): void => {
+    if (!Array.isArray(node)) return
+    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
+      minX = Math.min(minX, node[0] as number)
+      maxX = Math.max(maxX, node[0] as number)
+      minY = Math.min(minY, node[1] as number)
+      maxY = Math.max(maxY, node[1] as number)
+      return
+    }
+    for (const n of node) walk(n)
+  }
+  // GeoJSON.Geometry — объект {type, coordinates}; walk спускается
+  // только по массивам, поэтому вход — coordinates (иначе центроид
+  // всегда null и сглаживание молча отключается).
+  walk(geom && 'coordinates' in geom ? geom.coordinates : undefined)
+  if (!Number.isFinite(minX)) return null
+  return [(minX + maxX) / 2, (minY + maxY) / 2]
+}
+
+interface SmoothFeature {
+  geometry: GeoJSON.Geometry | undefined
+  properties: {
+    count?: number
+    ppsm_minor?: number | null
+    ppsm_smooth?: number | null
+  }
+}
+
+function smoothPpsm(features: SmoothFeature[]): void {
+  const R = CHORO_SMOOTH_R_KM
+  const dLat = R / KM_LAT
+  const dLng = R / (KM_LAT * COS_LAT50)
+  const grid = new Map<string, number[]>()
+  const cx: Array<number | undefined> = []
+  const cy: Array<number | undefined> = []
+  const val: Array<number | null> = []
+  const wt: number[] = []
+  features.forEach((f, i) => {
+    const c = featureCentroid(f.geometry)
+    if (!c) return
+    const v = f.properties.ppsm_minor != null && f.properties.ppsm_minor > 0 ? f.properties.ppsm_minor : null
+    cx[i] = c[0]
+    cy[i] = c[1]
+    val[i] = v
+    wt[i] = Math.max(f.properties.count ?? 0, 1)
+    const key = `${Math.floor(c[0] / dLng)}:${Math.floor(c[1] / dLat)}`
+    const arr = grid.get(key)
+    if (arr) arr.push(i)
+    else grid.set(key, [i])
+  })
+  features.forEach((f, i) => {
+    const xi = cx[i]
+    const yi = cy[i]
+    if (xi == null || yi == null) return
+    const gx = Math.floor(xi / dLng)
+    const gy = Math.floor(yi / dLat)
+    let sw = 0
+    let swv = 0
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const arr = grid.get(`${gx + dx}:${gy + dy}`)
+        if (!arr) continue
+        for (const j of arr) {
+          const v = val[j]
+          if (v == null) continue
+          const xj = cx[j] as number
+          const yj = cy[j] as number
+          const d = Math.hypot((yj - yi) * KM_LAT, (xj - xi) * KM_LAT * COS_LAT50)
+          if (d > R) continue
+          const w = 1 - (d / R) * (d / R)
+          const nw = w * wt[j] * (j === i ? 2 : 1)
+          sw += nw
+          swv += nw * v
+        }
+      }
+    }
+    if (sw > 0) f.properties.ppsm_smooth = Math.round(swv / sw)
+  })
 }
 
 function ensureAreaLayers(
@@ -378,7 +496,10 @@ function ensureAreaLayers(
         'fill-color': fillColor as string,
         // PB-6 (пункт 1): choropleth — главный холст карты, заливка
         // читаемая (прежние 0.28 — под номерные маркеры количества).
-        'fill-opacity': 0.4,
+        // PB-15 (пункт 1): 0.75 — десатурированная рампа при высоком
+        // opacity даёт Valuo-присутствие (пиксель-выборки valuo_1440:
+        // L≈0.55–0.61), пастельный wash (0.4) — нет.
+        'fill-opacity': CHORO_FILL_OPACITY,
       },
     })
     map.addLayer({
@@ -916,7 +1037,11 @@ export default function MapPage({
     // additive, но фронт больше не нейтрализует). Regions/areas в API
     // сохранены (additive), но choropleth их не читает. Один fill-слой;
     // чанковка ≤200 и ошибка/«Повторить» — как были.
-    const ids = (data.districts ?? []).map((d) => d.zone_id)
+    // PB-15 (пункт 2): choropleth читает districts_all (ВСЕ CZ-
+    // муниципалитеты, включая count=0 — светлый tint, без белых
+    // «дырок»); старые серверы/мок-фикстуры без ряда падают на
+    // districts (прежнее поведение PB-14).
+    const ids = (data.districts_all ?? data.districts ?? []).map((d) => d.zone_id)
     setZoneError(null)
     if (ids.length === 0) {
       areaGjRef.current = null
@@ -927,10 +1052,12 @@ export default function MapPage({
     }
     void getZonesGeoJSON(ids)
       .then((fc) => {
+        const src = data.districts_all ?? data.districts ?? []
         const byId = new Map<number, MapDistrict>()
-        for (const d of data.districts ?? []) byId.set(d.zone_id, d)
+        for (const d of src) byId.set(d.zone_id, d)
         const features = fc.features.map((f) => ({
           ...f,
+          geometry: f.geometry as GeoJSON.Geometry,
           properties: {
             ...f.properties,
             count: byId.get(f.properties.id)?.count ?? 0,
@@ -943,6 +1070,9 @@ export default function MapPage({
             ppsm_minor: byId.get(f.properties.id)?.ppsm_minor ?? null,
           },
         }))
+        // PB-15 (пункт 3): kernel-сглаживание цены по соседям — цвет
+        // от ppsm_smooth (raw count/ppsm_minor сохранены в properties).
+        smoothPpsm(features)
         const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
         areaGjRef.current = gj
         ensureAreaLayers(map, gj, (id) => {

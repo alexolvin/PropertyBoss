@@ -318,11 +318,13 @@
     border: 1.5px solid var(--muted-foreground);
   }
 
-  /* --- PB-4 (пункт 3): градиент-шкала цены green→yellow→orange→red.
-     Шкала — визуализация данных, не семантический токен UI (прецедент:
-     палитра heatmap-color); градиент утилитами не выражается */
+  /* --- PB-4 (пункт 3): градиент-шкала цены — визуализация данных, не
+     семантический токен UI (прецедент: палитра heatmap-color);
+     градиент утилитами не выражается.
+     PB-15 (пункт 1): стопы = CHORO_COLORS MapPage (десатурированная
+     green-gray→rose-gray рампа, Valuo); rainbow-градиент отменён. */
   .map-grad {
-    background: linear-gradient(90deg, #177245, #eab308, #ea580c, #b42318);
+    background: linear-gradient(90deg, #b8c6b7, #8ba68f, #a89b84, #bba59b);
   }
 
   /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),

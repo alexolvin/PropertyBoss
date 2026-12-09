@@ -53,8 +53,9 @@ const PPSM = {
 }
 
 // Districts-фикстура (PB-13 + PB-14): 4 зоны с разными ценами —
-// step-выражение шкалы C0..C3 (b25=175000, b50=300000, b75=525000):
-// 900000 → C3, 400000 → C2, 200000 → C1, 100000 → C0. Зона 2 —
+// step-выражение шкалы C0..C3 по СГЛАЖЕННЫМ ppsm_smooth (PB-15 пункт 3;
+// порядок сохраняется: 900000 → C3, 400000 → C2, 200000 → C1, 100000 → C0).
+// Зона 2 —
 // count 5 < N=30: PB-14 красит её градиентом (нейтрализации нет).
 // regions — другие zone-id (11-14): доказательство, что choropleth
 // читает districts, не regions.
@@ -225,14 +226,14 @@ const hexRGB = (hex: string): [number, number, number] => {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-// fill-opacity 0.4 поверх фона стиля #f4f5f7 (прецедент PB-6 BLEND);
-// PB-14 (пункт 1): desaturated green-gray палитра CHORO_COLORS:
-// C0 #7d9c84, C1 #b5b083, C2 #c09678, C3 #b17d77.
+// fill-opacity 0.75 (CHORO_FILL_OPACITY) поверх фона стиля #f4f5f7
+// (прецедент PB-6 BLEND); PB-15 (пункт 1): десатурированная рампа
+// CHORO_COLORS: C0 #b8c6b7, C1 #8ba68f, C2 #a89b84, C3 #bba59b.
 const BLEND13 = {
-  green: [196, 209, 201],
-  yellow: [219, 217, 201],
-  orange: [223, 207, 196],
-  red: [217, 197, 196],
+  green: [199, 210, 199],
+  yellow: [165, 186, 169],
+  orange: [187, 178, 161],
+  red: [201, 185, 178],
 } as const
 
 // --- Пункт 1: choropleth читает districts; PB-14 — полное покрытие:

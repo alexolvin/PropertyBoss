@@ -530,6 +530,43 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		districts[i].AvgPriceMinor = avgByZone[districts[i].ZoneID]
 	}
 
+	// PB-15 (пункт 2): полное покрытие муниципалитетов — additive-ряд
+	// districts_all: ВСЕ municipality-зоны ЧР (country='CZ',
+	// level='municipality', geom не NULL), включая зоны без объектов
+	// (count=0) — фронт красит их самым светлым tint-ом рампы, белые
+	// «дырки» на карте закрыты (zones: все 13090 CZ-муниципалитетов с
+	// geom — evidence в отчёте PB-15). Ряд districts сохранён как есть
+	// (additive-only); зоны вне ЧР не входят — у них голый basemap.
+	dByZoneID := make(map[int64]mapDistrict, len(districts))
+	for _, d := range districts {
+		dByZoneID[d.ZoneID] = d
+	}
+	rowsAll, err := s.Pool.Query(ctx,
+		"SELECT z.id FROM zones z WHERE z.country = 'CZ' AND z.level = 'municipality'"+
+			" AND z.geom IS NOT NULL ORDER BY z.id")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsAll.Close()
+	districtsAll := []mapDistrict{}
+	for rowsAll.Next() {
+		var zoneID int64
+		if err := rowsAll.Scan(&zoneID); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if d, ok := dByZoneID[zoneID]; ok {
+			districtsAll = append(districtsAll, d)
+			continue
+		}
+		districtsAll = append(districtsAll, mapDistrict{ZoneID: zoneID})
+	}
+	if err := rowsAll.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	// PB-12 (пункт 1): region-level агрегаты — choropleth крупным
 	// уровнем (Valuo: smooth district shading вместо мелкой мозаики
 	// муниципалитетов). Объекты привязаны к municipality-зонам
@@ -632,6 +669,9 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		// PB-11 (пункт 1): district-level агрегаты (choropleth
 		// по районам; additive-поле).
 		"districts": districts,
+		// PB-15 (пункт 2): все CZ-муниципалитеты (additive-ряд),
+		// включая count=0 — choropleth-покрытие без «дырок».
+		"districts_all": districtsAll,
 		// PB-12 (пункт 1): region-level агрегаты — choropleth
 		// крупным уровнем (additive-поле; zone_id = id региона).
 		"regions": regions,
