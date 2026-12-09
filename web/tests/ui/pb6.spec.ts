@@ -48,8 +48,9 @@ const META = {
 
 // Choropleth-фикстура: 4 зоны с ценами за м² по одной квартильной шкале
 // (PB-15 пункт 3: границы b25/b50/b75 квартили СГЛАЖЕННЫХ ppsm_smooth;
-// порядок цен 900000→100000 сглаживанием сохраняется: green < b25 ≤
-// yellow < b50 ≤ orange < b75 ≤ red). Полигоны — четыре широтные полосы
+// PB-16: непрерывный interpolate по этим границам — порядок цен
+// 900000→100000 сглаживанием сохраняется, цвет полосы лежит где-то
+// в рампе C0..C3). Полигоны — четыре широтные полосы
 // вокруг центра
 // (14.4, 50.05, z11): на 390×844 каждая полоса покрывает свою четверть
 // экрана, сэмплы пикселей берутся вcentre полос (см. PB6-1).
@@ -220,15 +221,23 @@ function decodePNG(buf: Buffer): {
 }
 
 // Ожидаемый цвет = fill (0.75, CHORO_FILL_OPACITY) поверх фона стиля
-// #f4f5f7 (0.25). PB-15 (пункт 1): десатурированная рампа CHORO_COLORS:
-// green(C0) #b8c6b7, yellow(C1) #8ba68f, orange(C2) #a89b84, red(C3) #bba59b.
+// #f4f5f7 (0.25). PB-15 (пункт 1) / PB-16 (пункт 4): рампа CHORO_COLORS —
+// доминанта холодного green-gray, тёплый штрих только в верхнем стопе:
+// C0 #c9d3c6, C1 #9db49c, C2 #7f9a86, C3 #a5978a.
 const BLEND = {
-  green: [199, 210, 199],
-  yellow: [165, 186, 169],
-  orange: [187, 178, 161],
-  red: [201, 185, 178],
+  c0: [212, 220, 210],
+  c1: [179, 196, 179],
+  c2: [156, 177, 162],
+  c3: [185, 175, 165],
 } as const
-const near = (got: [number, number, number], want: readonly number[], tol = 8): boolean =>
+// PB-16: непрерывный interpolate (вместо step-корзин) — цвет полосы
+// может лежать МЕЖДУ стопами (lerp); инвариант: пиксель в hull рампы
+// (≤28 от ближайшего стопа blend; max половина диффа соседних стопов ≈26).
+const RAMP_BLENDS: Array<readonly number[]> = [BLEND.c0, BLEND.c1, BLEND.c2, BLEND.c3]
+function inRampHull(s: readonly number[], tol = 28): boolean {
+  return RAMP_BLENDS.some((w) => near(s, w, tol))
+}
+const near = (got: readonly number[], want: readonly number[], tol = 8): boolean =>
   want.every((w, i) => Math.abs(got[i] - w) <= tol)
 
 test.beforeEach(async ({ page }) => {
@@ -263,11 +272,19 @@ test.describe('choropleth', () => {
     expect(img.width).toBe(Math.round(box!.width * 2))
     expect(img.height).toBe(Math.round(box!.height * 2))
     // Сэмплы — центр каждой широтной полосы (CSS y 169/338/506/674 → ×2).
+    // PB-16: interpolate — цвета полос лежат где-то в рампе (lerp);
+    // инварианты: не basemap + hull рампы (≤28 от ближайшего стопа).
     const x = Math.round(box!.width) // device-pixel центр по X
-    expect(near(img.px(x, 338), BLEND.red), 'северная полоса — red').toBe(true)
-    expect(near(img.px(x, 676), BLEND.orange), 'вторая полоса — orange').toBe(true)
-    expect(near(img.px(x, 1012), BLEND.yellow), 'третья полоса — yellow').toBe(true)
-    expect(near(img.px(x, 1348), BLEND.green), 'южная полоса — green').toBe(true)
+    for (const [name, y] of [
+      ['северная', 338],
+      ['вторая', 676],
+      ['третья', 1012],
+      ['южная', 1348],
+    ] as const) {
+      const s = img.px(x, y)
+      expect(near(s, [244, 245, 247], 8), `полоса ${name} НЕ голый basemap`).toBe(false)
+      expect(inRampHull(s), `полоса ${name} в hull рампы`).toBe(true)
+    }
     // Количество объектов не потеряно: клик по полигону — переход в зону.
     await page.mouse.click(195, 674)
     await expect(page).toHaveURL(/#\/zones\/4/, { timeout: 10_000 })

@@ -69,24 +69,37 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа PB-15 (пункт 1) — как CHORO_COLORS/CHORO_NODATA в MapPage.
+// Рампа PB-15 (пункт 1) / PB-16 (пункт 4) — как CHORO_COLORS/CHORO_NODATA
+// в MapPage: доминанта холодного green-gray, тёплый штрих только в
+// верхнем стопе C3 (hue ~29°, rose-gray — ограничение PB-15 сохранено).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [184, 198, 183], // C0 #b8c6b7
-  [139, 166, 143], // C1 #8ba68f
-  [168, 155, 132], // C2 #a89b84
-  [187, 165, 155], // C3 #bba59b (верхний стоп — warm rose-gray)
+  [201, 211, 198], // C0 #c9d3c6
+  [157, 180, 156], // C1 #9db49c
+  [127, 154, 134], // C2 #7f9a86
+  [165, 151, 138], // C3 #a5978a (верхний стоп — warm gray)
 ]
-const NODATA_RGB: [number, number, number] = [222, 229, 220] // #dee5dc
+// PB-16 (пункт 2): nodata = C0 рампы — зоны count=0 неотличимы от
+// самых дешёвых (светлых «дырок» нет).
+const NODATA_RGB: [number, number, number] = [201, 211, 198] // #c9d3c6
 
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND15 = {
-  c0: [199, 210, 199],
-  c1: [165, 186, 169],
-  c2: [187, 178, 161],
-  c3: [201, 185, 178],
-  nodata: [228, 233, 227],
+  c0: [212, 220, 210],
+  c1: [179, 196, 179],
+  c2: [156, 177, 162],
+  c3: [185, 175, 165],
+  nodata: [212, 220, 210],
 } as const
+
+// PB-16: непрерывный interpolate (вместо step-корзин PB-15) — цвет
+// полосы может лежать МЕЖДУ стопами (lerp между соседними стопами);
+// инвариант вместо точного near(): пиксель в hull рампы (≤28 от
+// ближайшего стопа blend; max половина диффа соседних стопов ≈26).
+const RAMP_BLENDS: Array<readonly number[]> = [BLEND15.c0, BLEND15.c1, BLEND15.c2, BLEND15.c3]
+function inRampHull(s: readonly number[], tol = 28): boolean {
+  return RAMP_BLENDS.some((w) => near(s, w, tol))
+}
 
 // --- Минимальный декодер PNG (прецедент PB-6/PB-13).
 function decodePNG(buf: Buffer): {
@@ -230,8 +243,10 @@ function mockPB15(page: Page, fx: Fixture) {
 // CHORO_NODATA. Старый ряд districts — БЕЗ z4/z5: если фронт откатится
 // на districts, квантилей будет 3 (<4 → fallback dev_class) и пиксели
 // не совпадут с рампой — тест ловит регрессию.
-// Сглаживание (ядро PB-15, R=25 км) сохраняет порядок цен:
-// z1 900000→~771k ≥ b75 → C3; z2 400000→~661k → C2; z3 200000→~528k → C1.
+// Сглаживание (ядро PB-15/PB-16, R=60 км) сохраняет порядок цен:
+// z1 900000→~609k, z2 400000→~591k, z3 200000→~633k, z5 100000→~363k —
+// квантили b25/b50/b75/bmax расщеплены; PB-16 interpolate: полосы
+// лежат где-то в рампе (lerp), z4 (count=0) — C0.
 const BANDS_F1 = [
   { id: 1, y0: 50.085, y1: 50.13 },
   { id: 2, y0: 50.05, y1: 50.085 },
@@ -264,9 +279,11 @@ const FX1: Fixture = {
 // --- Фикстура F2 (пункт 3): соседние видимые полосы z1/z2 с РАЗНЫМИ
 // raw-ценами (900000 против 100000 — без сглаживания это high/low рядом,
 // разные квартильные корзины). z2 — count=1, z1 — count=400: ядро
-// (w·count, своё ×2) тянет z2 к цене z1: ppsm_smooth z2 ≈ 896k — обе
-// зоны ≥ b75 (≈749k) → обе C3, пиксель без скачка. Остальные 6 зон —
-// за кадром (юг, шаг 0.4° > R: изолированы, дают квантили).
+// (w·count, своё ×0.5, R=60 км) тянет z2 к цене z1: ppsm_smooth
+// z1 ≈ 898k, z2 ≈ 899k — обе ≥ b75 (≈720k) → обе ≈ C3, пиксель без
+// скачка. Остальные 6 зон — за кадром (юг); соседние южные пары
+// (шаг 0.4° ≈ 44.5 км < R) взаимодействуют слабо (w ≈ 0.33), квантили
+// расщеплены.
 const BANDS_F2 = [
   { id: 1, y0: 50.085, y1: 50.13 },
   { id: 2, y0: 50.05, y1: 50.085 },
@@ -355,11 +372,12 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
     const b1 = shot.px(x, 169)
     const b2 = shot.px(x, 338)
     const b3 = shot.px(x, 506)
-    expect(near(b1, BLEND15.c3), 'полоса 1 — C3 (верхний warm-gray стоп)').toBe(true)
-    expect(near(b2, BLEND15.c2), 'полоса 2 — C2').toBe(true)
-    expect(near(b3, BLEND15.c1), 'полоса 3 — C1').toBe(true)
+    // PB-16: interpolate — цвета полос лежат где-то в рампе (lerp);
+    // инварианты: не basemap, sat < 0.20, hull рампы.
     for (const [name, s] of [['band1', b1], ['band2', b2], ['band3', b3]] as const) {
+      expect(near(s, [244, 245, 247], 8), `заливка ${name} НЕ голый basemap`).toBe(false)
       expect(hslS(s), `заливка ${name} десатурирована (sat < 0.20), получено ${hslS(s)}`).toBeLessThan(0.2)
+      expect(inRampHull(s), `заливка ${name} в hull рампы (≤28 от ближайшего стопа)`).toBe(true)
     }
   })
 
@@ -369,7 +387,9 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
     await openMap(page, testInfo, FX1, [1, 2, 3, 4, 5])
     const shot = await canvasShot(page)
     const b4 = shot.px(195, 674)
-    expect(near(b4, BLEND15.nodata), 'полоса 4 (count=0) — CHORO_NODATA tint').toBe(true)
+    // PB-16 (пункт 2): nodata = C0 рампы — точный стоп (case-враппер,
+    // без lerp): near с tol 4 (рендер-раундинг ±2).
+    expect(near(b4, BLEND15.nodata, 4), 'полоса 4 (count=0) — CHORO_NODATA = C0').toBe(true)
     expect(near(b4, [244, 245, 247], 8), 'полоса 4 НЕ голый basemap (нет белой дырки)').toBe(false)
     expect(hslS(b4), 'tint светлый и десатурированный').toBeLessThan(0.2)
   })

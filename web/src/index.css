@@ -322,9 +322,11 @@
      семантический токен UI (прецедент: палитра heatmap-color);
      градиент утилитами не выражается.
      PB-15 (пункт 1): стопы = CHORO_COLORS MapPage (десатурированная
-     green-gray→rose-gray рампа, Valuo); rainbow-градиент отменён. */
+     green-gray→rose-gray рампа, Valuo); rainbow-градиент отменён.
+     PB-16 (пункт 4): multi-stop рампа под новые корзины — доминанта
+     холодного green-gray, тёплый штрих только в верхнем стопе. */
   .map-grad {
-    background: linear-gradient(90deg, #b8c6b7, #8ba68f, #a89b84, #bba59b);
+    background: linear-gradient(90deg, #c9d3c6, #9db49c, #7f9a86, #a5978a);
   }
 
   /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),

@@ -52,10 +52,9 @@ const PPSM = {
   currency: 'CZK',
 }
 
-// Districts-фикстура (PB-13 + PB-14): 4 зоны с разными ценами —
-// step-выражение шкалы C0..C3 по СГЛАЖЕННЫМ ppsm_smooth (PB-15 пункт 3;
-// порядок сохраняется: 900000 → C3, 400000 → C2, 200000 → C1, 100000 → C0).
-// Зона 2 —
+// Districts-фикстура (PB-13 + PB-14): 4 зоны с разными ценами — шкала
+// C0..C3 по СГЛАЖЕННЫМ ppsm_smooth (PB-15 пункт 3; PB-16: непрерывный
+// interpolate по квантилям b25/b50/b75/bmax). Зона 2 —
 // count 5 < N=30: PB-14 красит её градиентом (нейтрализации нет).
 // regions — другие zone-id (11-14): доказательство, что choropleth
 // читает districts, не regions.
@@ -227,14 +226,23 @@ const hexRGB = (hex: string): [number, number, number] => {
 }
 
 // fill-opacity 0.75 (CHORO_FILL_OPACITY) поверх фона стиля #f4f5f7
-// (прецедент PB-6 BLEND); PB-15 (пункт 1): десатурированная рампа
-// CHORO_COLORS: C0 #b8c6b7, C1 #8ba68f, C2 #a89b84, C3 #bba59b.
+// (прецедент PB-6 BLEND); PB-15 (пункт 1) / PB-16 (пункт 4): рампа
+// CHORO_COLORS — доминанта холодного green-gray, тёплый штрих только
+// в верхнем стопе: C0 #c9d3c6, C1 #9db49c, C2 #7f9a86, C3 #a5978a.
 const BLEND13 = {
-  green: [199, 210, 199],
-  yellow: [165, 186, 169],
-  orange: [187, 178, 161],
-  red: [201, 185, 178],
+  c0: [212, 220, 210],
+  c1: [179, 196, 179],
+  c2: [156, 177, 162],
+  c3: [185, 175, 165],
 } as const
+
+// PB-16: непрерывный interpolate (вместо step-корзин) — цвет полосы
+// может лежать МЕЖДУ стопами (lerp); инвариант: пиксель в hull рампы
+// (≤28 от ближайшего стопа blend; max половина диффа соседних стопов ≈26).
+const RAMP_BLENDS: Array<readonly number[]> = [BLEND13.c0, BLEND13.c1, BLEND13.c2, BLEND13.c3]
+function inRampHull(s: readonly number[], tol = 28): boolean {
+  return RAMP_BLENDS.some((w) => near(s, w, tol))
+}
 
 // --- Пункт 1: choropleth читает districts; PB-14 — полное покрытие:
 // все зоны с count≥1 красятся step-выражением (включая count<N);
@@ -277,10 +285,18 @@ test.describe('intermediate granularity', () => {
     const x = Math.floor(img.width / 2)
     // PB-14 (пункт 1): полное покрытие — все 4 зоны в градиенте
     // (zone2 count=5 < N=30 тоже крашется; neutral muted отсутствует).
-    expect(near(img.px(x, Math.round(169 * ry)), BLEND13.red), 'zone1 — C3').toBe(true)
-    expect(near(img.px(x, Math.round(338 * ry)), BLEND13.orange), 'zone2 count<N — C2 (полное покрытие)').toBe(true)
-    expect(near(img.px(x, Math.round(506 * ry)), BLEND13.yellow), 'zone3 — C1').toBe(true)
-    expect(near(img.px(x, Math.round(674 * ry)), BLEND13.green), 'zone4 — C0').toBe(true)
+    // PB-16: interpolate — цвета полос лежат где-то в рампе (lerp);
+    // инварианты: не basemap + hull рампы (≤28 от ближайшего стопа).
+    for (const [name, y] of [
+      ['zone1', 169],
+      ['zone2 count<N', 338],
+      ['zone3', 506],
+      ['zone4', 674],
+    ] as const) {
+      const s = img.px(x, Math.round(y * ry))
+      expect(near(s, [244, 245, 247], 8), `заливка ${name} НЕ голый basemap`).toBe(false)
+      expect(inRampHull(s), `заливка ${name} в hull рампы`).toBe(true)
+    }
     // Geojson запрошен по district-id (1-4), не по region-id (11-14).
     expect([...ids].sort((a, b) => a - b)).toEqual([1, 2, 3, 4])
   })

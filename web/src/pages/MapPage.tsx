@@ -283,20 +283,22 @@ function rangeBad(min: string, max: string): boolean {
 // PB-6 (пункт 1): палитра ценового choropleth — те же hue-позиции, что
 // у legend-pill (.map-grad): визуализация данных, не семантический
 // токен UI (прецедент: палитра heatmap-color в index.css).
-// PB-15 (пункт 1): десатурация дальше — стопы 12–19% sat, верхний стоп
-// НЕ красный/розовый, а тёплый rose-gray (Прага читается мягким тёплым
-// пятном, не «пожаром»); доминанта карты — green-gray. Evidence —
-// пиксель-выборки valuo_1440.png (доминанта rgb(136-144,152-160,
-// 144-168), S≈0.08–0.13, L≈0.55–0.61; тёплое семейство ~0). Рендер при
-// fill-opacity 0.75 даёт Valuo-присутствие без радуги.
-// PB-15 (пункт 2): count=0-зоны (нет объектов) — самый светлый tint
-// (бледный green-gray близкий к basemap), белые «дырки» закрыты.
-const CHORO_COLORS = ['#b8c6b7', '#8ba68f', '#a89b84', '#bba59b'] as const
-const CHORO_NODATA = '#dee5dc'
+// PB-15 (пункт 1): десатурация стоп (S<0.20); PB-16 (пункт 4): доминанта
+// ХОЛОДНОГО green-gray (Valuo: пиксель-выборки valuo_1440.png — доминанта
+// rgb(136-144,152-160,144-168), S≈0.08–0.13; тёплое семейство ~0): C0/C1/
+// C2 — холодные green-gray стопы (C2 — глубокий, близко к доминанте
+// Valuo), тёплый штрих только в верхнем стопе C3 (ядро Праги), hue ~29°
+// (rose-gray, НЕ красный/розовый — ограничение PB-15 сохранено).
+// PB-16 (пункт 2): count=0-зоны крашены C0 рампы — низшая корзина шкалы:
+// зоны без объектов неотличимы от самых дешёвых, светлых «дырок» внутри
+// страны нет (прежний #dee5dc читался оркестратором как дырка).
+const CHORO_COLORS = ['#c9d3c6', '#9db49c', '#7f9a86', '#a5978a'] as const
+const CHORO_NODATA = '#c9d3c6'
 const CHORO_FILL_OPACITY = 0.75
-// PB-15 (пункт 3): радиус сглаживания ядра против муниципалитетной
-// зернистости (кандидаты 25/50/75 км — выбор по evidence, отчёт PB-15).
-const CHORO_SMOOTH_R_KM = 25
+// PB-16 (пункт 1): радиус ядра против муниципалитетной зернистости —
+// Valuo-слитность (кандидаты 50/60/75 км; 60 — по evidence: на zoom 7
+// весь вьюпорт внутри радиуса, соседи почти идентичны).
+const CHORO_SMOOTH_R_KM = 60
 
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
 // квартили p25/p50/p75 по текущей зоне выборке. PB-15 (пункт 3): цвет —
@@ -357,19 +359,25 @@ function areaFillColor(
   const b25 = at(0.25)
   const b50 = at(0.5)
   const b75 = at(0.75)
-  if (!(b25 < b50 && b50 < b75)) return nodataCase(devMatch)
+  const bmax = at(1)
+  if (!(b25 < b50 && b50 < b75 && b75 < bmax)) return nodataCase(devMatch)
   // PB-14 (пункт 1): default шкалы — C0 (нижний tint), а не muted:
   // зона без цены (coalesce → -1) всё равно в градиенте (полное
   // покрытие data-зон). PB-15 (пункт 3): шкала — по ppsm_smooth.
+  // PB-16 (пункт 1): непрерывный interpolate вместо step-корзин —
+  // цвет плавно течёт по smoothed-полю, границы корзин не читаются
+  // как лоскутность (Valuo = интерполированная поверхность).
   return nodataCase([
-    'step',
+    'interpolate',
+    ['linear'],
     ['coalesce', ['get', 'ppsm_smooth'], -1],
-    CHORO_COLORS[0],
     b25,
-    CHORO_COLORS[1],
+    CHORO_COLORS[0],
     b50,
-    CHORO_COLORS[2],
+    CHORO_COLORS[1],
     b75,
+    CHORO_COLORS[2],
+    bmax,
     CHORO_COLORS[3],
   ])
 }
@@ -378,12 +386,13 @@ function areaFillColor(
 // муниципалитетной зернистости (Valuo: крупный сплошной плавный узор,
 // не рваные пятна). После загрузки ВСЕХ geojson-чанков для каждой фичи
 // ppsm_smooth = взвешенное среднее собственной цены и цен соседних
-// муниципалитетов: ядро w = 1 − (d/R)² по расстоянию центроидов
-// (R = CHORO_SMOOTH_R_KM), вес каждого участника — его count
-// (больше объектов — достовернее цена), собственное значение ×2
-// (локальность). Цвет — от ppsm_smooth; raw count/ppsm_minor — в
-// properties (попап/список, additive). Соседи — grid-индекс (ячейки
-// R×R): 7254..13090 фич клиентски приемлемо.
+// муниципалитетов. PB-16 (пункт 1): ядро гауссово w = exp(−2·(d/R)²)
+// (R = CHORO_SMOOTH_R_KM = 60 км — слитность уровня Valuo), вес
+// участника — его count (больше объектов — достовернее цена),
+// собственное значение ×0.5 (локальность ≤1 — mandate PB-16). Цвет —
+// от ppsm_smooth; raw count/ppsm_minor — в properties (попап/список,
+// additive). Соседи — grid-индекс (ячейки R×R): 7254..13090 фич
+// клиентски приемлемо.
 const KM_LAT = 111.32
 // cos(50°) — средняя широта ЧР; фиксирован для ячеек и расстояний
 // (сходимость grid-индекса и ядра).
@@ -463,8 +472,8 @@ function smoothPpsm(features: SmoothFeature[]): void {
           const yj = cy[j] as number
           const d = Math.hypot((yj - yi) * KM_LAT, (xj - xi) * KM_LAT * COS_LAT50)
           if (d > R) continue
-          const w = 1 - (d / R) * (d / R)
-          const nw = w * wt[j] * (j === i ? 2 : 1)
+          const w = Math.exp(-2 * (d / R) * (d / R))
+          const nw = w * wt[j] * (j === i ? 0.5 : 1)
           sw += nw
           swv += nw * v
         }
@@ -488,6 +497,18 @@ function ensureAreaLayers(
   if (!src) {
     if (!gj) return
     map.addSource('pb-areas', { type: 'geojson', data: gj })
+    // PB-16 (пункт 3): видимых обводок муниципалитетов НЕТ (Valuo:
+    // внутренняя сетка не различима). Слой pb-areas-line сохранён как
+    // seam-штрих цветом заливки и создан ПЕРЕД fill (ниже него):
+    // штрих на 0.75px выходит за контур полигона и закрывает
+    // топологические hairline-щели между соседними муниципалитетами —
+    // белых нитей нет, и обводок не видно (цвет = цвет заливки).
+    map.addLayer({
+      id: 'pb-areas-line',
+      type: 'line',
+      source: 'pb-areas',
+      paint: { 'line-color': fillColor as string, 'line-width': 1.5, 'line-opacity': 1 },
+    })
     map.addLayer({
       id: 'pb-areas-fill',
       type: 'fill',
@@ -502,14 +523,6 @@ function ensureAreaLayers(
         'fill-opacity': CHORO_FILL_OPACITY,
       },
     })
-    map.addLayer({
-      id: 'pb-areas-line',
-      type: 'line',
-      source: 'pb-areas',
-      // PB-14 (пункт 1): тонкие серые обводки юнитов (Valuo) — не
-      // тёмные/контрастные: muted-токен темы, ширина < 1, полупрозрачно.
-      paint: { 'line-color': muted, 'line-width': 0.75, 'line-opacity': 0.35 },
-    })
     map.on('click', 'pb-areas-fill', (e) => {
       const id = e.features?.[0]?.properties?.id
       if (id) onAreaClick(Number(id))
@@ -518,6 +531,8 @@ function ensureAreaLayers(
     src.setData(gj ?? EMPTY_FC)
     // Квантильные границы пересчитываются под новую выборку.
     map.setPaintProperty('pb-areas-fill', 'fill-color', fillColor as string)
+    // PB-16 (пункт 3): seam-Stroke цвета заливки — те же границы.
+    map.setPaintProperty('pb-areas-line', 'line-color', fillColor as string)
   }
 }
 
