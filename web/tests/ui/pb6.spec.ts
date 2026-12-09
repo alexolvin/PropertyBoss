@@ -51,11 +51,13 @@ const META = {
 // orange < b75 ≤ red. Полигоны — четыре широтные полосы вокруг центра
 // (14.4, 50.05, z11): на 390×844 каждая полоса покрывает свою четверть
 // экрана, сэмплы пикселей берутся вcentre полос (см. PB6-1).
+// PB-13 (пункт 1): counts ≥ N=30 (meta.map.zone_color_min_n) — иначе
+// neutral-синглтоны покрасили бы полосы в muted и PB6-1 сломался.
 const AREAS = [
-  { zone_id: 1, count: 5, mixed: false, dev_class: 'far_above', ppsm_minor: 900000 },
-  { zone_id: 2, count: 6, mixed: false, dev_class: 'above', ppsm_minor: 400000 },
-  { zone_id: 3, count: 7, mixed: false, dev_class: 'near', ppsm_minor: 200000 },
-  { zone_id: 4, count: 8, mixed: false, dev_class: 'below', ppsm_minor: 100000 },
+  { zone_id: 1, count: 35, mixed: false, dev_class: 'far_above', ppsm_minor: 900000 },
+  { zone_id: 2, count: 45, mixed: false, dev_class: 'above', ppsm_minor: 400000 },
+  { zone_id: 3, count: 55, mixed: false, dev_class: 'near', ppsm_minor: 200000 },
+  { zone_id: 4, count: 65, mixed: false, dev_class: 'below', ppsm_minor: 100000 },
 ]
 const MAP = {
   mode: 'cells',
@@ -63,9 +65,11 @@ const MAP = {
   points: [],
   cells: [],
   areas: AREAS,
-  // PB-11 (пункт 1): choropleth читает districts — та же фикстура зон.
+  // PB-13 (пункт 1): choropleth читает districts (municipality-
+  // агрегат); та же фикстура зон, counts ≥ N — градиентные полосы.
   districts: AREAS,
-  // PB-12 (пункт 1): choropleth-источник — regions; та же фикстура зон.
+  // PB-12 (пункт 1): regions в API сохранены (additive); choropleth
+  // их не читает — фикстура для полноты ответа.
   regions: AREAS,
   ppsm_stats: {
     n: 120,

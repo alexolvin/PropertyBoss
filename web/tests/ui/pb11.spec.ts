@@ -8,9 +8,10 @@
 //    choropleth без маркеров); функционал маркеров (попап, aria-label,
 //    шторка) сохранён полностью;
 // 2. полупрозрачность шапки: фон .map-header-panel — translucent
-//    (PB-11: bg-card/70; PB-12 ужесточён до bg-card/50 + blur-lg,
-//    прецедент AppShell), вся функциональность шапки (вордмарк, поиск,
-//    сегмент, heart, Filtrovat) сохранена.
+//    (PB-11: bg-card/70; PB-12: bg-card/50 + blur-lg; PB-13 ослаблена
+//    до bg-card/30 + blur-sm — надписи карты читаются сквозь панель),
+//    вся функциональность шапки (вордмарк, поиск, сегмент, heart,
+//    Filtrovat) сохранена.
 // Additive-only: areas в ответе API не удалены, чекбоксы не удалены.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -79,8 +80,9 @@ const MAP = {
   cells: [],
   areas: [],
   districts: DISTRICTS,
-  // PB-12 (пункт 1): choropleth-источник — regions; фикстура дублирует
-  // districts (те же зоны 1/2), чтобы PB11-1 утверждал ids [1, 2].
+  // PB-12 (пункт 1): regions в API сохранены (additive); PB-13:
+  // choropleth читает districts — фикстура дублирует тот же ряд
+  // (зоны 1/2), чтобы PB11-1 утверждал ids [1, 2] по districts.
   regions: DISTRICTS,
   ppsm_stats: PPSM,
 }
@@ -161,8 +163,8 @@ test('PB11-1: дефолтный вид — choropleth по агрегатным
   })
   await page.goto('/')
   await page.waitForSelector('.map-canvas', { timeout: 20_000 })
-  // Choropleth-источник — агрегатный ряд (PB-12: regions; PB-11:
-  // districts в фикстуре те же зоны 1/2; areas пусты — если бы
+  // Choropleth-источник — агрегатный ряд (PB-13: districts; в
+  // фикстуре regions дублирует те же зоны 1/2; areas пусты — если бы
   // choropleth читал areas, запроса не было бы).
   await expect.poll(() => ids.length, { timeout: 10_000 }).toBeGreaterThan(0)
   expect([...ids].sort((a, b) => a - b)).toEqual([1, 2])
@@ -198,15 +200,16 @@ test('PB11-2: маркеры opt-in — чекбокс включает и ск�
 
 // --- Пункт 2: шапка полупрозрачна (Valuo) и функциональность цела.
 
-test('PB11-3: шапка translucent (bg-card/50 + blur), функциональность цела', async ({ page }, testInfo) => {
+test('PB11-3: шапка translucent (bg-card/30 + blur), функциональность цела', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB11(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // Полупрозрачность: фон с альфой 0.5 (PB-12 ужесточил с 0.7; Chrome
-  // сериализует color-mix как rgba()/oklab()/color(srgb …) — утверждаем
-  // хвост «0.5)») и применённый backdrop-blur.
+  // Полупрозрачность: фон с альфой 0.3 (PB-13 ослабил с 0.5 — надписи
+  // карты читаются сквозь; Chrome сериализует color-mix как
+  // rgba()/oklab()/color(srgb …) — утверждаем хвост «0.3)») и
+  // применённый backdrop-blur.
   const styles = await header.evaluate((el) => {
     const cs = getComputedStyle(el)
     return {
@@ -214,7 +217,7 @@ test('PB11-3: шапка translucent (bg-card/50 + blur), функциональ
       blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
     }
   })
-  expect(styles.bg, `backgroundColor должен быть полупрозрачным (альфа 0.5), получено ${styles.bg}`).toMatch(/0\.5\)$/)
+  expect(styles.bg, `backgroundColor должен быть полупрозрачным (альфа 0.3), получено ${styles.bg}`).toMatch(/0\.3\)$/)
   expect(styles.blur).toContain('blur')
   // Функциональность сохранена: вордмарк, поиск, сегмент, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()

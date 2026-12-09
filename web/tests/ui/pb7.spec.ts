@@ -76,9 +76,11 @@ const MAP = {
   points: [],
   cells: CELLS,
   areas: AREAS,
-  // PB-11 (пункт 1): choropleth читает districts — та же фикстура зон.
+  // PB-13 (пункт 1): choropleth читает districts (municipality-
+  // агрегат) — та же фикстура зон.
   districts: AREAS,
-  // PB-12 (пункт 1): choropleth-источник — regions; та же фикстура зон.
+  // PB-12 (пункт 1): regions в API сохранены (additive); choropleth
+  // их не читает — фикстура для полноты ответа.
   regions: AREAS,
   ppsm_stats: {
     n: 120,

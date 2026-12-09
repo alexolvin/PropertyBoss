@@ -229,10 +229,11 @@ test('D-1: 250 зон — geojson режется на чанки ≤200', async 
     total: 250,
     points: [],
     areas: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
-    // PB-11 (пункт 1): choropleth читает districts — фикстура дублирует
+    // PB-13 (пункт 1): choropleth читает districts — фикстура дублирует
     // areas (те же 250 зон) для проверки чанковки geojson.
     districts: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
-    // PB-12 (пункт 1): choropleth-источник — regions; те же 250 зон.
+    // PB-12 (пункт 1): regions в API сохранены (additive); choropleth
+    // их не читает — те же 250 зон.
     regions: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
   }
   void page.route('**/tiles.openfreemap.org/**', (route) => {
@@ -271,9 +272,10 @@ test('D-1: ошибка geojson — сообщение и кнопка «Пов�
     ...MAP,
     points: [],
     areas: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
-    // PB-11 (пункт 1): choropleth читает districts — та же зона.
+    // PB-13 (пункт 1): choropleth читает districts — та же зона.
     districts: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
-    // PB-12 (пункт 1): choropleth-источник — regions; та же зона.
+    // PB-12 (пункт 1): regions в API сохранены (additive); choropleth
+    // их не читает — та же зона.
     regions: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
   }
   void page.route('**/tiles.openfreemap.org/**', (route) => {

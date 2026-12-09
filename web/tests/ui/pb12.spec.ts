@@ -1,15 +1,17 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
 // Last modified: 2026-12-09
-// PB-12 — приёмочные тесты всех трёх пунктов:
-// 1. гранулярность choropleth: заливка читается из ряда `regions`
-//    (агрегат по родителя-регионам municipality-зон); districts/areas
+// PB-12 — приёмочные тесты трёх пунктов (PB-13 адаптирует П.1/П.2/П.3):
+// 1. гранулярность choropleth: PB-12 заливка читалась из ряда `regions`;
+//    PB-13 (intermediate-гранулярность): choropleth читает `districts`
+//    с нейтрализацией синглтонов (count < N → muted); regions/areas
 //    в ответе API сохранены (additive-only) — choropleth их не читает;
-// 2. frosted-шапка: фон .map-header-panel — bg-card/50 +
-//    backdrop-blur-lg (подложка читается сквозь панель); вся
+// 2. frosted-шапка: PB-12 bg-card/50 + backdrop-blur-lg; PB-13 ослаблена
+//    до bg-card/30 + blur-sm (надписи карты читаются сквозь панель);
 //    функциональность шапки сохранена;
 // 3. chrome-parity: порядок правых контролов segment → Filtrovat →
 //    heart; endpoint-значения легенды ПО ОБЕ СТОРОНЫ градиента с
-//    единицей; borderless-поиск с trailing «×» clear.
+//    единицей; borderless-поиск с trailing «×» (PB-13: видна всегда,
+//    disabled при пустом input).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,9 +53,9 @@ const PPSM = {
   currency: 'CZK',
 }
 
-// regions-ряд (PB-12): агрегат по region-родителям municipality-зон.
+// regions-ряд (PB-12; PB-13: сохранён в API, choropleth не читает).
 // zone-id РЕГИОНОВ отличаются от districts-ид (11/12 против 1/2) —
-// доказательство, что choropleth читает именно regions.
+// доказательство, что choropleth читает именно districts (PB-13).
 const REGIONS = [
   { zone_id: 11, count: 11, dev_class: 'near', mixed: false, ppsm_minor: 150000, avg_price_minor: 5000000 },
   { zone_id: 12, count: 4, dev_class: 'above', mixed: false, ppsm_minor: 200000, avg_price_minor: 7000000 },
@@ -81,6 +83,8 @@ const MAP = {
   ],
   cells: [],
   areas: [],
+  // PB-13 (пункт 1): choropleth читает districts; regions сохранён
+  // в API (additive) и в фикстуре — доказательство не-источника.
   districts: DISTRICTS,
   regions: REGIONS,
   ppsm_stats: PPSM,
@@ -120,11 +124,12 @@ function mockPB12(page: Page) {
   })
 }
 
-// --- Пункт 1: choropleth-granularity — заливка строится по regions
-// (geojson запрошен по region-id), districts/areas в ответе есть, но
-// choropleth их не читает.
+// --- Пункт 1: choropleth-granularity — заливка строится по districts
+// (geojson запрошен по district-id; regions 11/12 в фикстуре —
+// доказательство, что regions не источник), areas в ответе есть, но
+// choropleth их не читает (PB-13: intermediate-гранулярность).
 
-test('PB12-1: choropleth читает regions — geojson по region-id', async ({ page }, testInfo) => {
+test('PB12-1: choropleth читает districts — geojson по district-id', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   // Route перехвата регистрируется ПОСЛЕ mockPB12: Playwright диспатчит
@@ -154,21 +159,22 @@ test('PB12-1: choropleth читает regions — geojson по region-id', async
   await page.goto('/')
   await page.waitForSelector('.map-canvas', { timeout: 20_000 })
   await expect.poll(() => ids.length, { timeout: 10_000 }).toBeGreaterThan(0)
-  expect([...ids].sort((a, b) => a - b)).toEqual([11, 12])
+  expect([...ids].sort((a, b) => a - b)).toEqual([1, 2])
 })
 
 // --- Пункт 2: frosted-шапка — фон читается сквозь (bg-card/50 +
 // backdrop-blur-lg); функциональность шапки цела.
 
-test('PB12-2: frosted-шапка — bg-card/50 + blur-lg, функциональность цела', async ({ page }, testInfo) => {
+test('PB12-2: frosted-шапка — bg-card/30 + blur-sm, функциональность цела', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // Альфа фона — хвост «0.5)» (Chrome сериализует color-mix как
-  // rgba()/oklab()/color(srgb …)); blur — применённый backdrop-blur-lg
-  // (Tailwind v4: --blur-lg = 16px).
+  // Альфа фона — хвост «0.3)» (Chrome сериализует color-mix как
+  // rgba()/oklab()/color(srgb …)); blur — применённый backdrop-blur-sm
+  // (Tailwind v4: --blur-sm = 8px; PB-13 ослабил lg→sm, надписи
+  // карты читаются сквозь панель).
   const styles = await header.evaluate((el) => {
     const cs = getComputedStyle(el)
     return {
@@ -176,8 +182,8 @@ test('PB12-2: frosted-шапка — bg-card/50 + blur-lg, функционал�
       blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
     }
   })
-  expect(styles.bg, `backgroundColor должен быть bg-card/50 (альфа 0.5), получено ${styles.bg}`).toMatch(/0\.5\)$/)
-  expect(styles.blur).toContain('blur(16px)')
+  expect(styles.bg, `backgroundColor должен быть bg-card/30 (альфа 0.3), получено ${styles.bg}`).toMatch(/0\.3\)$/)
+  expect(styles.blur).toContain('blur(8px)')
   // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
@@ -244,9 +250,10 @@ test('PB12-4: legend endpoints — значения по обе стороны �
 })
 
 // --- Пункт 3: поиск borderless — без обводки и фона (inline в
-// frosted-панели), trailing «×» очищает запрос.
+// frosted-панели), trailing «×» очищает запрос; PB-13: «×» видна
+// ВСЕГДА — при пустом input disabled.
 
-test('PB12-5: поиск borderless — без обводки/фона, «×» очищает', async ({ page }, testInfo) => {
+test('PB12-5: поиск borderless — без обводки/фона, «×» видна всегда и очищает', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   await page.goto('/')
@@ -263,11 +270,16 @@ test('PB12-5: поиск borderless — без обводки/фона, «×» �
   expect(st.borders.every((b) => b === '0px')).toBe(true)
   expect(st.bg).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/)
   const input = search.locator('input')
-  await input.fill('Praha 1')
   const clear = search.locator('.map-clear')
+  // PB-13: при пустом input «×» видна в disabled-состоянии.
   await expect(clear).toBeVisible()
+  await expect(clear).toHaveAttribute('aria-disabled', 'true')
+  await input.fill('Praha 1')
   await expect(clear).toHaveText('×')
+  await expect(clear).toHaveAttribute('aria-disabled', 'false')
   await clear.click()
   await expect(input).toHaveValue('')
-  await expect(clear).toHaveCount(0)
+  // PB-13: после очистки «×» остаётся в DOM (disabled), не скрывается.
+  await expect(clear).toHaveCount(1)
+  await expect(clear).toHaveAttribute('aria-disabled', 'true')
 })
