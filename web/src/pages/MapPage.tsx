@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-08
+// Last modified: 2026-12-09
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -283,22 +283,26 @@ function rangeBad(min: string, max: string): boolean {
 // PB-6 (пункт 1): палитра ценового choropleth — те же hue-позиции, что
 // у legend-pill (.map-grad): визуализация данных, не семантический
 // токен UI (прецедент: палитра heatmap-color в index.css).
-// PB-15 (пункт 1): десатурация стоп (S<0.20); PB-16 (пункт 4): доминанта
-// ХОЛОДНОГО green-gray (Valuo: пиксель-выборки valuo_1440.png — доминанта
-// rgb(136-144,152-160,144-168), S≈0.08–0.13; тёплое семейство ~0): C0/C1/
-// C2 — холодные green-gray стопы (C2 — глубокий, близко к доминанте
-// Valuo), тёплый штрих только в верхнем стопе C3 (ядро Праги), hue ~29°
-// (rose-gray, НЕ красный/розовый — ограничение PB-15 сохранено).
-// PB-16 (пункт 2): count=0-зоны крашены C0 рампы — низшая корзина шкалы:
-// зоны без объектов неотличимы от самых дешёвых, светлых «дырок» внутри
-// страны нет (прежний #dee5dc читался оркестратором как дырка).
-const CHORO_COLORS = ['#c9d3c6', '#9db49c', '#7f9a86', '#a5978a'] as const
-const CHORO_NODATA = '#c9d3c6'
+// PB-17 (пункт 1): истинный облик Valuo — радужная шкала цен
+// green→yellow→orange→red-розовый; ядро наивысших цен (Прага) =
+// розово-красное. Hue-позиции — из собственной Valuo-рампы PB-6
+// (git e239f4d: 152°/47°/21°); верхний стоп сдвинут с чистого красного
+// (#b42318) на розово-красный (#d94f6e, ~346°) по заданию. Направление
+// PB-15/16 («убрать радугу, охладить палитру») построено по затемнённому
+// эталону (welcome-оверлей) и откатывается PB-17.
+// PB-16 (пункт 2) сохранён: count=0-зоны крашены C0 рампы — светлых
+// «дырок» внутри страны нет (C0 — теперь зелёный конец радуги).
+const CHORO_COLORS = ['#177245', '#eab308', '#ea580c', '#d94f6e'] as const
+const CHORO_NODATA = '#177245'
 const CHORO_FILL_OPACITY = 0.75
-// PB-16 (пункт 1): радиус ядра против муниципалитетной зернистости —
-// Valuo-слитность (кандидаты 50/60/75 км; 60 — по evidence: на zoom 7
-// весь вьюпорт внутри радиуса, соседи почти идентичны).
-const CHORO_SMOOTH_R_KM = 60
+// PB-17 (пункт 2): лёгкое сглаживание — R=10 км, своё ×10: приоритет —
+// соответствие цвета собственному значению муниципалитета (Valuo красит
+// per-municipality, шаги между соседями видимы и допустимы).
+const CHORO_SMOOTH_R_KM = 10
+const CHORO_SMOOTH_OWN_W = 10
+// PB-17 (пункт 3): видимые серые границы муниципалитетов (Valuo: чётко
+// видны) — заметная серая, не чёрная.
+const CHORO_BORDER = '#9aa2ac'
 
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
 // квартили p25/p50/p75 по текущей зоне выборке. PB-15 (пункт 3): цвет —
@@ -361,23 +365,21 @@ function areaFillColor(
   const b75 = at(0.75)
   const bmax = at(1)
   if (!(b25 < b50 && b50 < b75 && b75 < bmax)) return nodataCase(devMatch)
-  // PB-14 (пункт 1): default шкалы — C0 (нижний tint), а не muted:
-  // зона без цены (coalesce → -1) всё равно в градиенте (полное
+  // PB-14 (пункт 1): default шкалы — C0 (нижний стоп), а не muted:
+  // зона без цены (coalesce → -1) всё равно в шкале (полное
   // покрытие data-зон). PB-15 (пункт 3): шкала — по ppsm_smooth.
-  // PB-16 (пункт 1): непрерывный interpolate вместо step-корзин —
-  // цвет плавно течёт по smoothed-полю, границы корзин не читаются
-  // как лоскутность (Valuo = интерполированная поверхность).
+  // PB-17 (пункт 2): step по квантильным корзинам — Valuo красит
+  // per-municipality (шаги между соседями видимы и допустимы);
+  // непрерывный interpolate PB-16 построен по затемнённому эталону.
+  const ppsm = ['coalesce', ['get', 'ppsm_smooth'], -1]
   return nodataCase([
-    'interpolate',
-    ['linear'],
-    ['coalesce', ['get', 'ppsm_smooth'], -1],
-    b25,
+    'case',
+    ['<', ppsm, b25],
     CHORO_COLORS[0],
-    b50,
+    ['<', ppsm, b50],
     CHORO_COLORS[1],
-    b75,
+    ['<', ppsm, b75],
     CHORO_COLORS[2],
-    bmax,
     CHORO_COLORS[3],
   ])
 }
@@ -386,10 +388,11 @@ function areaFillColor(
 // муниципалитетной зернистости (Valuo: крупный сплошной плавный узор,
 // не рваные пятна). После загрузки ВСЕХ geojson-чанков для каждой фичи
 // ppsm_smooth = взвешенное среднее собственной цены и цен соседних
-// муниципалитетов. PB-16 (пункт 1): ядро гауссово w = exp(−2·(d/R)²)
-// (R = CHORO_SMOOTH_R_KM = 60 км — слитность уровня Valuo), вес
-// участника — его count (больше объектов — достовернее цена),
-// собственное значение ×0.5 (локальность ≤1 — mandate PB-16). Цвет —
+// муниципалитетов. PB-17 (пункт 2): ядро гауссово w = exp(−2·(d/R)²)
+// (R = CHORO_SMOOTH_R_KM = 10 км), вес участника — 1, собственное
+// значение ×10 (CHORO_SMOOTH_OWN_W): приоритет — соответствие цвета
+// собственному значению (Valuo красит per-municipality; лёгкое
+// сглаживание гасит зернистость, но не стирает шаги). Цвет —
 // от ppsm_smooth; raw count/ppsm_minor — в properties (попап/список,
 // additive). Соседи — grid-индекс (ячейки R×R): 7254..13090 фич
 // клиентски приемлемо.
@@ -439,7 +442,6 @@ function smoothPpsm(features: SmoothFeature[]): void {
   const cx: Array<number | undefined> = []
   const cy: Array<number | undefined> = []
   const val: Array<number | null> = []
-  const wt: number[] = []
   features.forEach((f, i) => {
     const c = featureCentroid(f.geometry)
     if (!c) return
@@ -447,7 +449,6 @@ function smoothPpsm(features: SmoothFeature[]): void {
     cx[i] = c[0]
     cy[i] = c[1]
     val[i] = v
-    wt[i] = Math.max(f.properties.count ?? 0, 1)
     const key = `${Math.floor(c[0] / dLng)}:${Math.floor(c[1] / dLat)}`
     const arr = grid.get(key)
     if (arr) arr.push(i)
@@ -473,7 +474,7 @@ function smoothPpsm(features: SmoothFeature[]): void {
           const d = Math.hypot((yj - yi) * KM_LAT, (xj - xi) * KM_LAT * COS_LAT50)
           if (d > R) continue
           const w = Math.exp(-2 * (d / R) * (d / R))
-          const nw = w * wt[j] * (j === i ? 0.5 : 1)
+          const nw = w * (j === i ? CHORO_SMOOTH_OWN_W : 1)
           sw += nw
           swv += nw * v
         }
@@ -497,18 +498,6 @@ function ensureAreaLayers(
   if (!src) {
     if (!gj) return
     map.addSource('pb-areas', { type: 'geojson', data: gj })
-    // PB-16 (пункт 3): видимых обводок муниципалитетов НЕТ (Valuo:
-    // внутренняя сетка не различима). Слой pb-areas-line сохранён как
-    // seam-штрих цветом заливки и создан ПЕРЕД fill (ниже него):
-    // штрих на 0.75px выходит за контур полигона и закрывает
-    // топологические hairline-щели между соседними муниципалитетами —
-    // белых нитей нет, и обводок не видно (цвет = цвет заливки).
-    map.addLayer({
-      id: 'pb-areas-line',
-      type: 'line',
-      source: 'pb-areas',
-      paint: { 'line-color': fillColor as string, 'line-width': 1.5, 'line-opacity': 1 },
-    })
     map.addLayer({
       id: 'pb-areas-fill',
       type: 'fill',
@@ -517,11 +506,20 @@ function ensureAreaLayers(
         'fill-color': fillColor as string,
         // PB-6 (пункт 1): choropleth — главный холст карты, заливка
         // читаемая (прежние 0.28 — под номерные маркеры количества).
-        // PB-15 (пункт 1): 0.75 — десатурированная рампа при высоком
-        // opacity даёт Valuo-присутствие (пиксель-выборки valuo_1440:
-        // L≈0.55–0.61), пастельный wash (0.4) — нет.
+        // PB-15 (пункт 1): 0.75 — радужная рампа при высоком opacity
+        // даёт Valuo-присутствие, пастельный wash (0.4) — нет.
         'fill-opacity': CHORO_FILL_OPACITY,
       },
+    })
+    // PB-17 (пункт 3): видимые серые границы муниципалитетов (Valuo:
+    // чётко видны) — слой НАД fill: границы читаются; ширина 1
+    // закрывает топологические hairline-щели между соседними
+    // муниципалитетами (белых нитей нет).
+    map.addLayer({
+      id: 'pb-areas-line',
+      type: 'line',
+      source: 'pb-areas',
+      paint: { 'line-color': CHORO_BORDER, 'line-width': 1, 'line-opacity': 1 },
     })
     map.on('click', 'pb-areas-fill', (e) => {
       const id = e.features?.[0]?.properties?.id
@@ -531,8 +529,6 @@ function ensureAreaLayers(
     src.setData(gj ?? EMPTY_FC)
     // Квантильные границы пересчитываются под новую выборку.
     map.setPaintProperty('pb-areas-fill', 'fill-color', fillColor as string)
-    // PB-16 (пункт 3): seam-Stroke цвета заливки — те же границы.
-    map.setPaintProperty('pb-areas-line', 'line-color', fillColor as string)
   }
 }
 
@@ -686,6 +682,8 @@ export default function MapPage({
   // PB-1 (пункт 1): автодополнение адреса — состояние комбобокса.
   const [acOpen, setAcOpen] = useState(false)
   const [suggest, setSuggest] = useState<GeocodeResult[] | null>(null)
+  // PB-17 (пункт 5a): подпись «Česko» — экранная позиция центра страны.
+  const [cesko, setCesko] = useState<{ x: number; y: number } | null>(null)
   const [acIndex, setAcIndex] = useState(-1)
   const cfg = meta.map
 
@@ -863,6 +861,21 @@ export default function MapPage({
         location.hash = `#/zones/${id}`
       })
     })
+    // PB-17 (пункт 5a): «Česko» по центру страны — видна только на
+    // зуме всей ЧР (≤7.6); вне экрана/зума — скрыта.
+    const updateCesko = () => {
+      if (map.getZoom() > 7.6) {
+        setCesko(null)
+        return
+      }
+      const el = wrapRef.current
+      if (!el) return
+      const pt = map.project([15.475, 49.82])
+      if (pt.x < 0 || pt.y < 0 || pt.x > el.clientWidth || pt.y > el.clientHeight) setCesko(null)
+      else setCesko({ x: pt.x, y: pt.y })
+    }
+    map.on('moveend', updateCesko)
+    updateCesko()
     map.on('moveend', () => {
       setMoved(true)
       writeUrl(false)
@@ -1416,6 +1429,16 @@ export default function MapPage({
           проходят сквозь неё; интерактивные дети получают pointer-events-auto. */}
       <div className="absolute inset-0">
         <div ref={wrapRef} className="map-canvas h-full w-full" />
+        {/* PB-17 (пункт 5a): подпись региона — на зуме всей ЧР;
+            pointer-events-none: клики карты проходят сквозь неё. */}
+        {cesko && (
+          <span
+            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-xs font-semibold tracking-widest text-muted-foreground/80 select-none"
+            style={{ left: cesko.x, top: cesko.y }}
+          >
+            Česko
+          </span>
+        )}
       </div>
       <div className="pointer-events-none absolute inset-0 z-[4] flex flex-col pb-[calc(56px+env(safe-area-inset-bottom))]">
         <div className="flex flex-col gap-2 px-3 pt-2">

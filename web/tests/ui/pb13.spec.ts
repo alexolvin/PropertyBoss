@@ -226,19 +226,18 @@ const hexRGB = (hex: string): [number, number, number] => {
 }
 
 // fill-opacity 0.75 (CHORO_FILL_OPACITY) поверх фона стиля #f4f5f7
-// (прецедент PB-6 BLEND); PB-15 (пункт 1) / PB-16 (пункт 4): рампа
-// CHORO_COLORS — доминанта холодного green-gray, тёплый штрих только
-// в верхнем стопе: C0 #c9d3c6, C1 #9db49c, C2 #7f9a86, C3 #a5978a.
+// (прецедент PB-6 BLEND); PB-17 (пункт 1): рампа CHORO_COLORS —
+// радужная шкала green→yellow→orange→red-розовый:
+// C0 #177245, C1 #eab308, C2 #ea580c, C3 #d94f6e.
 const BLEND13 = {
-  c0: [212, 220, 210],
-  c1: [179, 196, 179],
-  c2: [156, 177, 162],
-  c3: [185, 175, 165],
+  c0: [78, 147, 113],
+  c1: [236, 196, 68],
+  c2: [236, 127, 70],
+  c3: [224, 120, 144],
 } as const
 
-// PB-16: непрерывный interpolate (вместо step-корзин) — цвет полосы
-// может лежать МЕЖДУ стопами (lerp); инвариант: пиксель в hull рампы
-// (≤28 от ближайшего стопа blend; max половина диффа соседних стопов ≈26).
+// PB-17: step по квантильным корзинам — пиксель полосы = точный стоп
+// рампы (blend); инвариант hull сохранён как страховка.
 const RAMP_BLENDS: Array<readonly number[]> = [BLEND13.c0, BLEND13.c1, BLEND13.c2, BLEND13.c3]
 function inRampHull(s: readonly number[], tol = 28): boolean {
   return RAMP_BLENDS.some((w) => near(s, w, tol))
