@@ -656,6 +656,34 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		regions[i].AvgPriceMinor = avgRByZone[regions[i].ZoneID]
 	}
 
+	// PB-18 (пункт 1): региональное ПОКРЫТИЕ — additive-ряд regions_all:
+	// ВСЕ CZ region-зоны с geom (level='region', country='CZ'), включая
+	// регионы без объектов под текущим фильтром — региональный
+	// choropleth на зуме страны без белых «дырок» (паттерн districts_all
+	// из PB-15, пункт 2). Значения (count/ppsm_minor) фронт мёржит из
+	// ряда regions по zone_id; здесь — только ids.
+	rowsRA, err := s.Pool.Query(ctx,
+		"SELECT z.id FROM zones z WHERE z.country = 'CZ' AND z.level = 'region'"+
+			" AND z.geom IS NOT NULL ORDER BY z.id")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsRA.Close()
+	regionsAll := []mapDistrict{}
+	for rowsRA.Next() {
+		var zoneID int64
+		if err := rowsRA.Scan(&zoneID); err != nil {
+			writeErr(w, err)
+			return
+		}
+		regionsAll = append(regionsAll, mapDistrict{ZoneID: zoneID})
+	}
+	if err := rowsRA.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	mode := "points"
 	if total > 500 {
 		mode = "cells"
@@ -675,6 +703,9 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		// PB-12 (пункт 1): region-level агрегаты — choropleth
 		// крупным уровнем (additive-поле; zone_id = id региона).
 		"regions": regions,
+		// PB-18 (пункт 1): все CZ-регионы с geom (additive-поле;
+		// ids для региональной геометрии, значения — из regions).
+		"regions_all": regionsAll,
 		"ppsm_stats": map[string]any{
 			"n":              stN,
 			"avg_minor":      stAvg,

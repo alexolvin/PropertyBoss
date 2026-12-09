@@ -303,6 +303,32 @@ const CHORO_SMOOTH_OWN_W = 10
 // PB-17 (пункт 3): видимые серые границы муниципалитетов (Valuo: чётко
 // видны) — заметная серая, не чёрная.
 const CHORO_BORDER = '#9aa2ac'
+// PB-18 (пункт 1): зум страны — единый порог для подписи «Česko»
+// (PB-17, пункт 5а) и переключения уровня choropleth: ≤ порога —
+// уровень регионов (агрегация до краёв), > порога — municipal-уровень.
+const CHORO_COUNTRY_ZOOM_MAX = 7.6
+// PB-18 (пункт 2): толстые серые границы уровня регионов (Valuo:
+// толстые тёмно-серые контуры; при агрегации линии крупнеют сами).
+// Municipal-уровень сохраняет width 1 (PB-17: на близких зумах принят).
+const CHORO_REGION_BORDER_W = 2
+// PB-18 (пункт 3): крупные города Чехии — additive-подписи поверх
+// choropleth на зуме страны (Valuo: названия городов поверх полигонов).
+// Имена + координаты — стандартный географический справочник крупнейших
+// городов ЧР (Wikipedia); состав — по заданию PB-18 (≥8–12).
+const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
+  { name: 'Praha', lat: 50.0875, lng: 14.4213 },
+  { name: 'Brno', lat: 49.1951, lng: 16.6068 },
+  { name: 'Ostrava', lat: 49.8218, lng: 18.2913 },
+  { name: 'Plzeň', lat: 49.7475, lng: 13.3765 },
+  { name: 'Liberec', lat: 50.7663, lng: 15.0562 },
+  { name: 'Olomouc', lat: 49.5938, lng: 17.2509 },
+  { name: 'Pardubice', lat: 50.0343, lng: 15.7778 },
+  { name: 'Hradec Králové', lat: 50.2092, lng: 15.8333 },
+  { name: 'Ústí nad Labem', lat: 50.6607, lng: 14.0399 },
+  { name: 'České Budějovice', lat: 48.9745, lng: 14.474 },
+  { name: 'Karlovy Vary', lat: 50.2314, lng: 12.8969 },
+  { name: 'Kladno', lat: 50.1473, lng: 14.103 },
+]
 
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
 // квартили p25/p50/p75 по текущей зоне выборке. PB-15 (пункт 3): цвет —
@@ -316,13 +342,11 @@ const CHORO_BORDER = '#9aa2ac'
 // динамическими границами не подстраиваются под tuple-союз style-spec; на
 // месте использования значение приводится к допустимому значению свойства
 // ('fill-color' — ColorSpecification = string | выражение).
-function areaFillColor(
-  gj: GeoJSON.FeatureCollection | null,
-  accent: string,
-  accentHi: string,
-  muted: string,
-): unknown {
-  const devMatch = [
+// PB-18: dev_class-fallback (старый сервер / мок-фикстуры) и nodata-
+// враппер — общие для обоих уровней choropleth (municipal и region):
+// single source of truth рампы (RULES §2).
+function devClassMatch(accent: string, accentHi: string, muted: string): unknown {
+  return [
     'match',
     ['get', 'dev_class'],
     'far_below',
@@ -337,22 +361,18 @@ function areaFillColor(
     accentHi,
     muted,
   ]
-  // PB-15 (пункт 2): count=0 — светлый tint; иначе inner-выражение.
-  const nodataCase = (inner: unknown): unknown => [
-    'case',
-    ['==', ['get', 'count'], 0],
-    CHORO_NODATA,
-    inner,
-  ]
-  const vals: number[] = []
-  for (const f of gj?.features ?? []) {
-    const p = f.properties as
-      | { ppsm_smooth?: number | null; count?: number }
-      | null
-    const v = p?.ppsm_smooth
-    if ((p?.count ?? 0) > 0 && v != null && v > 0) vals.push(v)
-  }
-  if (vals.length < 4) return nodataCase(devMatch)
+}
+
+// PB-15 (пункт 2): count=0 — светлый tint; иначе inner-выражение.
+function nodataCase(inner: unknown): unknown {
+  return ['case', ['==', ['get', 'count'], 0], CHORO_NODATA, inner]
+}
+
+// Квантили p25/p50/p75 выборки значений (PB-18: обобщение расчёта
+// areaFillColor — те же корзины радужной шкалы на обоих уровнях;
+// single source of truth). null — выборка мала или границы вырождены.
+function quantileBins(vals: number[]): { b25: number; b50: number; b75: number } | null {
+  if (vals.length < 4) return null
   vals.sort((a, b) => a - b)
   const at = (p: number): number => {
     const i = (vals.length - 1) * p
@@ -364,7 +384,26 @@ function areaFillColor(
   const b50 = at(0.5)
   const b75 = at(0.75)
   const bmax = at(1)
-  if (!(b25 < b50 && b50 < b75 && b75 < bmax)) return nodataCase(devMatch)
+  if (!(b25 < b50 && b50 < b75 && b75 < bmax)) return null
+  return { b25, b50, b75 }
+}
+
+function areaFillColor(
+  gj: GeoJSON.FeatureCollection | null,
+  accent: string,
+  accentHi: string,
+  muted: string,
+): unknown {
+  const vals: number[] = []
+  for (const f of gj?.features ?? []) {
+    const p = f.properties as
+      | { ppsm_smooth?: number | null; count?: number }
+      | null
+    const v = p?.ppsm_smooth
+    if ((p?.count ?? 0) > 0 && v != null && v > 0) vals.push(v)
+  }
+  const bins = quantileBins(vals)
+  if (!bins) return nodataCase(devClassMatch(accent, accentHi, muted))
   // PB-14 (пункт 1): default шкалы — C0 (нижний стоп), а не muted:
   // зона без цены (coalesce → -1) всё равно в шкале (полное
   // покрытие data-зон). PB-15 (пункт 3): шкала — по ppsm_smooth.
@@ -374,11 +413,46 @@ function areaFillColor(
   const ppsm = ['coalesce', ['get', 'ppsm_smooth'], -1]
   return nodataCase([
     'case',
-    ['<', ppsm, b25],
+    ['<', ppsm, bins.b25],
     CHORO_COLORS[0],
-    ['<', ppsm, b50],
+    ['<', ppsm, bins.b50],
     CHORO_COLORS[1],
-    ['<', ppsm, b75],
+    ['<', ppsm, bins.b75],
+    CHORO_COLORS[2],
+    CHORO_COLORS[3],
+  ])
+}
+
+// PB-18 (пункт 1): цвет уровня регионов — квантильные корзины цены
+// региона (ряд regions API: ppsm_minor = средневзвешенная цена sum
+// price / sum area по объектам региона); count=0 / нет цены —
+// CHORO_NODATA (C0): сплошное покрытие на зуме страны (инвариант
+// PB-16/17). Прага (наивысшая цена) попадает в верхнюю корзину C3 —
+// компактное розово-красное пятно автоматически.
+function regionFillColor(
+  gj: GeoJSON.FeatureCollection | null,
+  accent: string,
+  accentHi: string,
+  muted: string,
+): unknown {
+  const vals: number[] = []
+  for (const f of gj?.features ?? []) {
+    const p = f.properties as
+      | { ppsm_minor?: number | null; count?: number }
+      | null
+    const v = p?.ppsm_minor
+    if ((p?.count ?? 0) > 0 && v != null && v > 0) vals.push(v)
+  }
+  const bins = quantileBins(vals)
+  if (!bins) return nodataCase(devClassMatch(accent, accentHi, muted))
+  const ppsm = ['coalesce', ['get', 'ppsm_minor'], -1]
+  return nodataCase([
+    'case',
+    ['<', ppsm, bins.b25],
+    CHORO_COLORS[0],
+    ['<', ppsm, bins.b50],
+    CHORO_COLORS[1],
+    ['<', ppsm, bins.b75],
     CHORO_COLORS[2],
     CHORO_COLORS[3],
   ])
@@ -530,6 +604,69 @@ function ensureAreaLayers(
     // Квантильные границы пересчитываются под новую выборку.
     map.setPaintProperty('pb-areas-fill', 'fill-color', fillColor as string)
   }
+  applyChoroplethZoom(map)
+}
+
+// PB-18 (пункт 1): zoom-dependent переключение уровня choropleth —
+// зум страны (≤ CHORO_COUNTRY_ZOOM_MAX): слой регионов виден,
+// municipal скрыт; близкий зум: обратно. Императивно (moveend + после
+// создания слоёв) — visibility не принимает zoom-выражения в style-
+// спецификации MapLibre; порог единый с подписью «Česko».
+function applyChoroplethZoom(map: maplibregl.Map) {
+  const country = map.getZoom() <= CHORO_COUNTRY_ZOOM_MAX
+  const set = (id: string, vis: 'visible' | 'none'): void => {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis)
+  }
+  set('pb-regions-fill', country ? 'visible' : 'none')
+  set('pb-regions-line', country ? 'visible' : 'none')
+  set('pb-areas-fill', country ? 'none' : 'visible')
+  set('pb-areas-line', country ? 'none' : 'visible')
+}
+
+// PB-18 (пункт 1): слой регионов на зуме страны — additive к
+// municipal-слоям (два уровня вместо замены). Геометрия — тот же
+// /api/zones/geojson по ids регионов; значения — ряд regions API
+// (ppsm_minor = средневзвешенная sum price / sum area). Обводки
+// толще municipal-уровня (Valuo: толстые тёмно-серые контуры).
+// Кликабельность: municipal-слой на близких зумах сохраняет переход
+// на карточку зоны (PB-1); у региональных полигонов клик-переход не
+// добавлен — additive-рендеринг, не новый UX.
+function ensureRegionLayers(map: maplibregl.Map, gj: GeoJSON.FeatureCollection | null) {
+  const cs = getComputedStyle(document.documentElement)
+  const accent = cs.getPropertyValue('--dev-neg').trim() || '#177245'
+  const accentHi = cs.getPropertyValue('--dev-pos').trim() || '#b42318'
+  const muted = cs.getPropertyValue('--muted-foreground').trim() || '#5c6470'
+  const fillColor = regionFillColor(gj, accent, accentHi, muted)
+  const src = map.getSource('pb-regions') as maplibregl.GeoJSONSource | undefined
+  if (!src) {
+    if (!gj) return
+    map.addSource('pb-regions', { type: 'geojson', data: gj })
+    map.addLayer({
+      id: 'pb-regions-fill',
+      type: 'fill',
+      source: 'pb-regions',
+      paint: {
+        'fill-color': fillColor as string,
+        'fill-opacity': CHORO_FILL_OPACITY,
+      },
+    })
+    // PB-18 (пункт 2): толстые серые границы регионов (Valuo: толстые
+    // тёмно-серые контуры) — слой НАД fill, как у municipal-уровня.
+    map.addLayer({
+      id: 'pb-regions-line',
+      type: 'line',
+      source: 'pb-regions',
+      paint: {
+        'line-color': CHORO_BORDER,
+        'line-width': CHORO_REGION_BORDER_W,
+        'line-opacity': 1,
+      },
+    })
+  } else {
+    src.setData(gj ?? EMPTY_FC)
+    map.setPaintProperty('pb-regions-fill', 'fill-color', fillColor as string)
+  }
+  applyChoroplethZoom(map)
 }
 
 function ensureCadastralLayer(map: maplibregl.Map, gj: GeoJSON.FeatureCollection | null) {
@@ -684,6 +821,9 @@ export default function MapPage({
   const [suggest, setSuggest] = useState<GeocodeResult[] | null>(null)
   // PB-17 (пункт 5a): подпись «Česko» — экранная позиция центра страны.
   const [cesko, setCesko] = useState<{ x: number; y: number } | null>(null)
+  // PB-18 (пункт 3): подписи крупных городов — экранная позиция каждого
+  // города на зуме страны (null — скрыты: зум города / off-screen).
+  const [cityLabels, setCityLabels] = useState<Array<{ name: string; x: number; y: number }> | null>(null)
   const [acIndex, setAcIndex] = useState(-1)
   const cfg = meta.map
 
@@ -698,6 +838,9 @@ export default function MapPage({
   qRef.current = q
   const lastDataRef = useRef<MapResponse | null>(null)
   const areaGjRef = useRef<GeoJSON.FeatureCollection | null>(null)
+  // PB-18 (пункт 1): geojson слоя регионов (зум страны) — кэш между
+  // style.load и перезагрузками данных.
+  const regionGjRef = useRef<GeoJSON.FeatureCollection | null>(null)
   const cadastralGjRef = useRef<GeoJSON.FeatureCollection | null>(null)
   const styleKeyRef = useRef('')
   const reloadAfterMoveRef = useRef(false)
@@ -860,22 +1003,35 @@ export default function MapPage({
       ensureAreaLayers(map, areaGjRef.current, (id) => {
         location.hash = `#/zones/${id}`
       })
+      // PB-18 (пункт 1): восстановление слоя регионов после смены стиля.
+      ensureRegionLayers(map, regionGjRef.current)
     })
-    // PB-17 (пункт 5a): «Česko» по центру страны — видна только на
-    // зуме всей ЧР (≤7.6); вне экрана/зума — скрыта.
-    const updateCesko = () => {
-      if (map.getZoom() > 7.6) {
+    // PB-17 (пункт 5a) + PB-18 (пункты 1, 3): UI зума страны — уровень
+    // choropleth (регион/municipal), подпись «Česko» и подписи городов;
+    // все три завязаны на единый порог CHORO_COUNTRY_ZOOM_MAX.
+    // «Česko» видна только на зуме всей ЧР (≤7.6); вне экрана/зума —
+    // скрыта; подписи городов — тот же порог.
+    const updateCountryUI = () => {
+      applyChoroplethZoom(map)
+      const el = wrapRef.current
+      if (map.getZoom() > CHORO_COUNTRY_ZOOM_MAX || !el) {
         setCesko(null)
+        setCityLabels(null)
         return
       }
-      const el = wrapRef.current
-      if (!el) return
       const pt = map.project([15.475, 49.82])
       if (pt.x < 0 || pt.y < 0 || pt.x > el.clientWidth || pt.y > el.clientHeight) setCesko(null)
       else setCesko({ x: pt.x, y: pt.y })
+      const labels: Array<{ name: string; x: number; y: number }> = []
+      for (const c of CITY_LABELS) {
+        const p = map.project([c.lng, c.lat])
+        if (p.x < 0 || p.y < 0 || p.x > el.clientWidth || p.y > el.clientHeight) continue
+        labels.push({ name: c.name, x: p.x, y: p.y })
+      }
+      setCityLabels(labels)
     }
-    map.on('moveend', updateCesko)
-    updateCesko()
+    map.on('moveend', updateCountryUI)
+    updateCountryUI()
     map.on('moveend', () => {
       setMoved(true)
       writeUrl(false)
@@ -1119,6 +1275,49 @@ export default function MapPage({
           setZoneError(String(e))
         }
       })
+    // PB-18 (пункт 1): уровень регионов для зума страны — additive к
+    // municipal-уровню. ids — ряд regions_all API (ВСЕ CZ-регионы с
+    // geom, включая регионы без объектов под фильтром — покрытие без
+    // «дырок»); значения (count/ppsm_minor) — ряд regions (те же
+    // фильтры). Геометрия — тот же /api/zones/geojson (14 ids ≤ 200).
+    // Старые серверы / мок-фикстуры без regions_all — слой не создаётся
+    // (municipal-поведение прежнее).
+    const regionIds = (data.regions_all ?? []).map((d) => d.zone_id)
+    if (regionIds.length === 0) {
+      regionGjRef.current = null
+      ensureRegionLayers(map, null)
+    } else {
+      const byRid = new Map<number, MapDistrict>()
+      for (const d of data.regions ?? []) byRid.set(d.zone_id, d)
+      void getZonesGeoJSON(regionIds)
+        .then((fc) => {
+          const features = fc.features.map((f) => {
+            const d = byRid.get(f.properties.id)
+            return {
+              ...f,
+              geometry: f.geometry as GeoJSON.Geometry,
+              properties: {
+                ...f.properties,
+                count: d?.count ?? 0,
+                mixed: d?.mixed ?? false,
+                dev_class: d?.dev_class ?? 'none',
+                ppsm_minor: d?.ppsm_minor ?? null,
+              },
+            }
+          })
+          const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
+          regionGjRef.current = gj
+          ensureRegionLayers(map, gj)
+        })
+        .catch(() => {
+          // Региональный уровень — additive-слой; при сбое выборки
+          // карта деградирует к municipal-уровню (на зуме страны будет
+          // голый basemap). Явная деградация, не пустой catch:
+          // ref очищается и слой пересоздаётся пустым.
+          regionGjRef.current = null
+          ensureRegionLayers(map, null)
+        })
+    }
     // eslint-disable-line react-hooks/exhaustive-deps
   }, [data, zonesRetry, markersOn])
 
@@ -1439,6 +1638,18 @@ export default function MapPage({
             Česko
           </span>
         )}
+        {/* PB-18 (пункт 3): подписи крупных городов — поверх choropleth
+            на зуме страны (Valuo: названия городов поверх полигонов);
+            pointer-events-none: клики карты проходят сквозь. */}
+        {cityLabels?.map((c) => (
+          <span
+            key={c.name}
+            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground/90 select-none"
+            style={{ left: c.x, top: c.y }}
+          >
+            {c.name}
+          </span>
+        ))}
       </div>
       <div className="pointer-events-none absolute inset-0 z-[4] flex flex-col pb-[calc(56px+env(safe-area-inset-bottom))]">
         <div className="flex flex-col gap-2 px-3 pt-2">
