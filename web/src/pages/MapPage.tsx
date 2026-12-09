@@ -31,7 +31,7 @@ import {
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
 import { cn } from '../lib/utils'
-import { Filter, Heart, Info, Locate, Minus, Plus, Search } from 'lucide-react'
+import { Heart, Info, Locate, Minus, Plus, Search, SlidersHorizontal } from 'lucide-react'
 
 interface Props {
   meta: Meta
@@ -281,14 +281,23 @@ function rangeBad(min: string, max: string): boolean {
 // кликабельными и видимыми.
 
 // PB-6 (пункт 1): палитра ценового choropleth green→yellow→orange→red —
-// та же шкала, что у legend-pill (.map-grad): визуализация данных, не
-// семантический токен UI (прецедент: палитра heatmap-color в index.css).
-const CHORO_COLORS = ['#177245', '#eab308', '#ea580c', '#b42318'] as const
+// те же hue-позиции, что у legend-pill (.map-grad): визуализация данных,
+// не семантический токен UI (прецедент: палитра heatmap-color в index.css).
+// PB-14 (пункт 1): hue-позиции green→yellow→red сохранены (легенда на
+// месте), но rendering desaturated
+// green-gray (Valuo: mapa.valuo.cz — мягкий зелёно-серый холст, НЕ
+// радуга-вкрапления). Evidence — отчёт PB-14: pixel-выборки
+// valuo_1440.png (покрытые зоны rgb(129-137,155-160,142-154), бледные
+// green-tint заливки); рендер при fill-opacity 0.4 даёт пастельные тона.
+const CHORO_COLORS = ['#7d9c84', '#b5b083', '#c09678', '#b17d77'] as const
 
 // Цена за м² зоны (ppsm_minor) → цвет квантильной шкалы: квартили p25/p50/p75
 // по текущей зоне выборке (дешёвая четверть — зелёная, дорогая — красная).
-// Зона без цены (null/0) — нейтральная; если цен нет вовсе (старый сервер,
-// мок-фикстуры тестов) — fallback на выражение dev_class (прежнее поведение).
+// PB-14 (пункт 1): полное покрытие — все data-зоны (count ≥ 1) в градиенте;
+// neutral-враппер count<N → muted ОТМЕНЁН (Valuo: серой no-data маски
+// нет). Зона без цены (null/0) — нижний tint шкалы (C0); если цен нет
+// вовсе (старый сервер, мок-фикстуры тестов) — fallback на выражение
+// dev_class (прежнее поведение).
 // Тип возврата — unknown (прецедент heatWeightExpr): литералы step/match с
 // динамическими границами не подстраиваются под tuple-союз style-spec; на
 // месте использования значение приводится к допустимому значению свойства
@@ -298,7 +307,6 @@ function areaFillColor(
   accent: string,
   accentHi: string,
   muted: string,
-  minN: number,
 ): unknown {
   const devMatch = [
     'match',
@@ -315,23 +323,12 @@ function areaFillColor(
     accentHi,
     muted,
   ]
-  // PB-13 (пункт 1): нейтрализация синглтонов — municipality с
-  // count < N (meta.map.zone_color_min_n) рендерится НЕЙТРАЛЬНЫМ
-  // (muted), а не градиентом: шумных синглтонов не видно, плотность
-  // заливок как у Valuo («сотни полигонов», evidence — отчёт PB-13:
-  // при N=30 окрашено 495 CZ-зон против 7254 municipal и 14 regions).
-  const neutral = (expr: unknown): unknown => [
-    'case',
-    ['<', ['get', 'count'], minN],
-    muted,
-    expr,
-  ]
   const vals: number[] = []
   for (const f of gj?.features ?? []) {
     const v = (f.properties as { ppsm_minor?: number | null } | null)?.ppsm_minor
     if (v != null && v > 0) vals.push(v)
   }
-  if (vals.length < 4) return neutral(devMatch)
+  if (vals.length < 4) return devMatch
   vals.sort((a, b) => a - b)
   const at = (p: number): number => {
     const i = (vals.length - 1) * p
@@ -342,12 +339,13 @@ function areaFillColor(
   const b25 = at(0.25)
   const b50 = at(0.5)
   const b75 = at(0.75)
-  if (!(b25 < b50 && b50 < b75)) return neutral(devMatch)
-  return neutral([
+  if (!(b25 < b50 && b50 < b75)) return devMatch
+  // PB-14 (пункт 1): default шкалы — C0 (нижний tint), а не muted:
+  // зона без цены (coalesce → -1) всё равно в градиенте (полное
+  // покрытие data-зон).
+  return [
     'step',
     ['coalesce', ['get', 'ppsm_minor'], -1],
-    muted,
-    -0.5,
     CHORO_COLORS[0],
     b25,
     CHORO_COLORS[1],
@@ -355,20 +353,19 @@ function areaFillColor(
     CHORO_COLORS[2],
     b75,
     CHORO_COLORS[3],
-  ])
+  ]
 }
 
 function ensureAreaLayers(
   map: maplibregl.Map,
   gj: GeoJSON.FeatureCollection | null,
   onAreaClick: (id: number) => void,
-  minN: number,
 ) {
   const cs = getComputedStyle(document.documentElement)
   const accent = cs.getPropertyValue('--dev-neg').trim() || '#177245'
   const accentHi = cs.getPropertyValue('--dev-pos').trim() || '#b42318'
   const muted = cs.getPropertyValue('--muted-foreground').trim() || '#5c6470'
-  const fillColor = areaFillColor(gj, accent, accentHi, muted, minN)
+  const fillColor = areaFillColor(gj, accent, accentHi, muted)
   const src = map.getSource('pb-areas') as maplibregl.GeoJSONSource | undefined
   if (!src) {
     if (!gj) return
@@ -388,7 +385,9 @@ function ensureAreaLayers(
       id: 'pb-areas-line',
       type: 'line',
       source: 'pb-areas',
-      paint: { 'line-color': '#171a20', 'line-width': 1, 'line-opacity': 0.4 },
+      // PB-14 (пункт 1): тонкие серые обводки юнитов (Valuo) — не
+      // тёмные/контрастные: muted-токен темы, ширина < 1, полупрозрачно.
+      paint: { 'line-color': muted, 'line-width': 0.75, 'line-opacity': 0.35 },
     })
     map.on('click', 'pb-areas-fill', (e) => {
       const id = e.features?.[0]?.properties?.id
@@ -726,7 +725,7 @@ export default function MapPage({
       ensureHeatLayer(map, lastDataRef.current, layers.includes('heat'))
       ensureAreaLayers(map, areaGjRef.current, (id) => {
         location.hash = `#/zones/${id}`
-      }, cfg.zone_color_min_n)
+      })
     })
     map.on('moveend', () => {
       setMoved(true)
@@ -910,19 +909,20 @@ export default function MapPage({
     // PB-1 (пункт 5): вес тепловой карты обновляется вместе с данными.
     ensureHeatLayer(map, data, stateRef.current.layers.includes('heat'))
 
-    // PB-13 (пункт 1): intermediate-гранулярность — choropleth читает
-    // `districts` (municipality-агрегат) с нейтрализацией синглтонов
-    // (count < meta.map.zone_color_min_n → muted): целевая плотность
-    // «сотни» полигонов как у Valuo (evidence — отчёт PB-13). Regions/
-    // areas в API сохранены (additive), но choropleth их не читает.
-    // Один fill-слой; чанковка ≤200 и ошибка/«Повторить» — как были.
+    // PB-13 (пункт 1) + PB-14 (пункт 1): intermediate-гранулярность —
+    // choropleth читает `districts` (municipality-агрегат) с ПОЛНЫМ
+    // покрытием: все зоны с count ≥ 1 — в градиенте (neutral-враппер
+    // count<N → muted ОТМЕНЁН; meta.map.zone_color_min_n в API сохранён
+    // additive, но фронт больше не нейтрализует). Regions/areas в API
+    // сохранены (additive), но choropleth их не читает. Один fill-слой;
+    // чанковка ≤200 и ошибка/«Повторить» — как были.
     const ids = (data.districts ?? []).map((d) => d.zone_id)
     setZoneError(null)
     if (ids.length === 0) {
       areaGjRef.current = null
       ensureAreaLayers(map, null, (id) => {
         location.hash = `#/zones/${id}`
-      }, cfg?.zone_color_min_n ?? 0)
+      })
       return
     }
     void getZonesGeoJSON(ids)
@@ -938,7 +938,8 @@ export default function MapPage({
             dev_class: byId.get(f.properties.id)?.dev_class ?? 'none',
             // PB-6 (пункт 1): цена за м² зоны для choropleth.
             // PB-13 (пункт 1): теперь по districts (municipality-
-            // агрегат; neutral-синглтоны отсекает count-условие).
+            // агрегат). PB-14 (пункт 1): count больше не отсекает —
+            // полное покрытие градиентом.
             ppsm_minor: byId.get(f.properties.id)?.ppsm_minor ?? null,
           },
         }))
@@ -946,7 +947,7 @@ export default function MapPage({
         areaGjRef.current = gj
         ensureAreaLayers(map, gj, (id) => {
           location.hash = `#/zones/${id}`
-        }, cfg?.zone_color_min_n ?? 0)
+        })
       })
       .catch((e) => {
         if (e instanceof ApiError) {
@@ -1319,8 +1320,11 @@ export default function MapPage({
                 вордмарка, до поиска), на ≥lg order-3 (правая колонка
                 grid'а). */}
             <span className="order-2 flex items-center gap-x-3 lg:order-3 lg:justify-self-end">
+            {/* PB-14 (пункт 3): pill-контейнер как у Valuo — серая
+                подложка (bg-muted) без обводки; активный сегмент —
+                bg-card (лёгкая разница фонов вместо тени/инверсии). */}
             <span
-              className="flex overflow-hidden rounded-full border border-border"
+              className="flex overflow-hidden rounded-full bg-muted"
               role="group"
               aria-label="Prodej / pronájem"
             >
@@ -1331,7 +1335,7 @@ export default function MapPage({
                 aria-pressed={state.deal_type === 'sale'}
                 className={cn(
                   'pointer-events-auto flex h-11 cursor-pointer items-center px-3 text-sm text-foreground',
-                  state.deal_type === 'sale' && 'bg-foreground text-background',
+                  state.deal_type === 'sale' && 'bg-card',
                 )}
                 onClick={() => setDealType('sale')}
               >
@@ -1342,7 +1346,7 @@ export default function MapPage({
                 aria-pressed={state.deal_type === 'rent'}
                 className={cn(
                   'pointer-events-auto flex h-11 cursor-pointer items-center px-3 text-sm text-foreground',
-                  state.deal_type === 'rent' && 'bg-foreground text-background',
+                  state.deal_type === 'rent' && 'bg-card',
                 )}
                 onClick={() => setDealType('rent')}
               >
@@ -1350,14 +1354,16 @@ export default function MapPage({
               </button>
             </span>
             {/* PB-5 (пункт 3): текстовая кнопка как у Valuo («Filtrovat»);
-                на <sm остаётся компактной icon-only (min-w-touch ≥44). */}
+                на <sm остаётся компактной icon-only (min-w-touch ≥44).
+                PB-14 (пункт 2): глиф — SlidersHorizontal (три горизонтальные
+                линии с ручками), не воронка (Valuo). */}
             <button
               type="button"
               aria-label="Filtrovat"
               className="pointer-events-auto flex h-11 min-w-touch cursor-pointer items-center justify-center gap-2 px-3 text-sm text-foreground"
               onClick={openFilters}
             >
-              <Filter className="size-4" />
+              <SlidersHorizontal className="size-4" />
               <span className="hidden sm:inline">Filtrovat</span>
             </button>
             {/* PB-12 (пункт 3): порядок правых контролов как у Valuo —
@@ -1421,8 +1427,9 @@ export default function MapPage({
             }}
             onBlur={() => setAcOpen(false)}
             /* PB-8 (пункт 3): placeholder как у Valuo — чешская лексика
-               фиксирована вне локали (прецедент Koupě/Pronájem, сабтйтл). */
-            placeholder="Ulice, město…"
+               фиксирована вне локали (прецедент Koupě/Pronájem, сабтйтл).
+               PB-14 (пункт 4): формулировка Valuo — «Zadejte adresu». */
+            placeholder="Zadejte adresu"
             aria-label="Hledat adresu"
             role="combobox"
             aria-expanded={acOpen && suggest !== null && suggest.length > 0}

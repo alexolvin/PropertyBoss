@@ -2,9 +2,10 @@
 // Last modified: 2026-12-09
 // PB-13 — приёмочные тесты трёх пунктов:
 // 1. intermediate-гранулярность: choropleth читает `districts`
-//    (municipality-агрегат) с нейтрализацией синглтонов — zone с
-//    count < N (meta.map.zone_color_min_n = 30) рендерится НЕЙТРАЛЬНЫМ
-//    (muted), не градиентом; regions в API сохранён, но не источник;
+//    (municipality-агрегат); regions в API сохранён, но не источник.
+//    PB-14 (пункт 1): полное покрытие — все зоны с count≥1 (включая
+//    count < zone_color_min_n = 30) красятся ценовым step-выражением;
+//    neutral-враппер (muted при count<N) ОТМЕНЁН;
 // 2. frosted-шапка: bg-card/30 + backdrop-blur-sm (8px) — подложка
 //    РАЗЛИЧИМА сквозь панель (панель не opaque: пиксель сквозь неё
 //    между фоном стиля и card); функциональность шапки цела;
@@ -51,16 +52,23 @@ const PPSM = {
   currency: 'CZK',
 }
 
-// Districts-фикстура (PB-13): зона 1 — count 400 ≥ N → градиент/dev-цвет;
-// зона 2 — count 5 < N → NEUTRAL (muted). regions — другие zone-id
-// (11/12): доказательство, что choropleth читает districts, не regions.
+// Districts-фикстура (PB-13 + PB-14): 4 зоны с разными ценами —
+// step-выражение шкалы C0..C3 (b25=175000, b50=300000, b75=525000):
+// 900000 → C3, 400000 → C2, 200000 → C1, 100000 → C0. Зона 2 —
+// count 5 < N=30: PB-14 красит её градиентом (нейтрализации нет).
+// regions — другие zone-id (11-14): доказательство, что choropleth
+// читает districts, не regions.
 const DISTRICTS = [
   { zone_id: 1, count: 400, dev_class: 'above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
-  { zone_id: 2, count: 5, dev_class: 'above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
+  { zone_id: 2, count: 5, dev_class: 'above', mixed: false, ppsm_minor: 400000, avg_price_minor: 9000000 },
+  { zone_id: 3, count: 200, dev_class: 'above', mixed: false, ppsm_minor: 200000, avg_price_minor: 9000000 },
+  { zone_id: 4, count: 300, dev_class: 'above', mixed: false, ppsm_minor: 100000, avg_price_minor: 9000000 },
 ]
 const REGIONS = [
   { zone_id: 11, count: 405, dev_class: 'above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
-  { zone_id: 12, count: 5, dev_class: 'above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
+  { zone_id: 12, count: 5, dev_class: 'above', mixed: false, ppsm_minor: 400000, avg_price_minor: 9000000 },
+  { zone_id: 13, count: 200, dev_class: 'above', mixed: false, ppsm_minor: 200000, avg_price_minor: 9000000 },
+  { zone_id: 14, count: 300, dev_class: 'above', mixed: false, ppsm_minor: 100000, avg_price_minor: 9000000 },
 ]
 
 const MAP = {
@@ -87,13 +95,14 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Две широтные полосы вокруг центра (14.4, 50.05, z11) на 390×844:
-// северная (id 1) — градиентная, южная (id 2) — neutral (синглтон).
-// Границы — эмпирические скан-замеры PB-6 (тот же вьюпорт и масштаб):
-// CSS y 169/674 — середины полос.
+// Четыре широтные полосы вокруг центра (14.4, 50.05, z11) на 390×844
+// (та же геометрия, что у PB-6): север→юг C3/C2/C1/C0. Границы —
+// эмпирические скан-замеры PB-6: CSS y 169/338/506/674 — середины полос.
 const BANDS = [
-  { id: 1, y0: 50.05, y1: 50.13 },
-  { id: 2, y0: 49.95, y1: 50.05 },
+  { id: 1, y0: 50.085, y1: 50.13 },
+  { id: 2, y0: 50.05, y1: 50.085 },
+  { id: 3, y0: 50.015, y1: 50.05 },
+  { id: 4, y0: 49.95, y1: 50.015 },
 ]
 const ZONES_GJ = {
   type: 'FeatureCollection',
@@ -216,19 +225,24 @@ const hexRGB = (hex: string): [number, number, number] => {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-// fill-opacity 0.4 поверх фона стиля #f4f5f7 (прецедент PB-6 BLEND).
-const BLEND_BG: [number, number, number] = [244, 245, 247]
-const blend = (fg: readonly number[], a = 0.4): [number, number, number] =>
-  [0, 1, 2].map((i) => Math.round(fg[i] * a + BLEND_BG[i] * (1 - a))) as [number, number, number]
+// fill-opacity 0.4 поверх фона стиля #f4f5f7 (прецедент PB-6 BLEND);
+// PB-14 (пункт 1): desaturated green-gray палитра CHORO_COLORS:
+// C0 #7d9c84, C1 #b5b083, C2 #c09678, C3 #b17d77.
+const BLEND13 = {
+  green: [196, 209, 201],
+  yellow: [219, 217, 201],
+  orange: [223, 207, 196],
+  red: [217, 197, 196],
+} as const
 
-// --- Пункт 1: neutral-синглтоны — zone с count < N красится muted,
-// zone с count ≥ N — градиентом/dev-цветом; geojson идёт по
-// district-id (regions 11/12 не запрашиваются).
+// --- Пункт 1: choropleth читает districts; PB-14 — полное покрытие:
+// все зоны с count≥1 красятся step-выражением (включая count<N);
+// geojson идёт по district-id (regions 11-14 не запрашиваются).
 
 test.describe('intermediate granularity', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('PB13-1: neutral-синглтоны — count<N muted, count≥N градиент', async ({ page }, testInfo) => {
+  test('PB13-1: choropleth читает districts; полное покрытие — count<N тоже градиент (PB-14)', async ({ page }, testInfo) => {
     pinLocale(page, testInfo)
     mockPB13(page)
     const ids: number[] = []
@@ -251,17 +265,6 @@ test.describe('intermediate granularity', () => {
         '.map-header-panel,.map-kpi,.map-grad-pill,.map-legend,.map-sheet,.tabbar,.map-ctrl{display:none!important}',
     })
     await page.waitForTimeout(500)
-    // Ожидаемые цвета — из CSS-переменных рантайма (темы): accentHi
-    // (--dev-pos, dev_class 'above') и muted (--muted-foreground).
-    const vars = await page.evaluate(() => {
-      const cs = getComputedStyle(document.documentElement)
-      return {
-        accentHi: cs.getPropertyValue('--dev-pos').trim(),
-        muted: cs.getPropertyValue('--muted-foreground').trim(),
-      }
-    })
-    const grad = blend(hexRGB(vars.accentHi))
-    const neutral = blend(hexRGB(vars.muted))
     const box = await page.locator('.map-canvas').boundingBox()
     expect(box).not.toBeNull()
     const shot = await page.screenshot({
@@ -271,12 +274,14 @@ test.describe('intermediate granularity', () => {
     const rx = img.width / box!.width
     const ry = img.height / box!.height
     const x = Math.floor(img.width / 2)
-    // Северная полоса (zone 1, count 400 ≥ 30) — градиент/dev-цвет;
-    // южная (zone 2, count 5 < 30) — NEUTRAL muted.
-    expect(near(img.px(x, Math.round(169 * ry)), grad), 'zone count≥N — градиентный цвет').toBe(true)
-    expect(near(img.px(x, Math.round(674 * ry)), neutral), 'zone count<N — neutral muted').toBe(true)
-    // Geojson запрошен по district-id (1/2), не по region-id (11/12).
-    expect([...ids].sort((a, b) => a - b)).toEqual([1, 2])
+    // PB-14 (пункт 1): полное покрытие — все 4 зоны в градиенте
+    // (zone2 count=5 < N=30 тоже крашется; neutral muted отсутствует).
+    expect(near(img.px(x, Math.round(169 * ry)), BLEND13.red), 'zone1 — C3').toBe(true)
+    expect(near(img.px(x, Math.round(338 * ry)), BLEND13.orange), 'zone2 count<N — C2 (полное покрытие)').toBe(true)
+    expect(near(img.px(x, Math.round(506 * ry)), BLEND13.yellow), 'zone3 — C1').toBe(true)
+    expect(near(img.px(x, Math.round(674 * ry)), BLEND13.green), 'zone4 — C0').toBe(true)
+    // Geojson запрошен по district-id (1-4), не по region-id (11-14).
+    expect([...ids].sort((a, b) => a - b)).toEqual([1, 2, 3, 4])
   })
 })
 

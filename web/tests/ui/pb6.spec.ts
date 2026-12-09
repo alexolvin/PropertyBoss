@@ -51,8 +51,9 @@ const META = {
 // orange < b75 ≤ red. Полигоны — четыре широтные полосы вокруг центра
 // (14.4, 50.05, z11): на 390×844 каждая полоса покрывает свою четверть
 // экрана, сэмплы пикселей берутся вcentre полос (см. PB6-1).
-// PB-13 (пункт 1): counts ≥ N=30 (meta.map.zone_color_min_n) — иначе
-// neutral-синглтоны покрасили бы полосы в muted и PB6-1 сломался.
+// PB-14 (пункт 1): neutral-враппер ОТМЕНЁН — каждая зона с count≥1
+// красится градиентом; counts ≥ N больше не требуются (zone_color_min_n
+// в API сохранён additive — код choropleth его не читает).
 const AREAS = [
   { zone_id: 1, count: 35, mixed: false, dev_class: 'far_above', ppsm_minor: 900000 },
   { zone_id: 2, count: 45, mixed: false, dev_class: 'above', ppsm_minor: 400000 },
@@ -66,7 +67,8 @@ const MAP = {
   cells: [],
   areas: AREAS,
   // PB-13 (пункт 1): choropleth читает districts (municipality-
-  // агрегат); та же фикстура зон, counts ≥ N — градиентные полосы.
+  // агрегат); та же фикстура зон — градиентные полосы (PB-14: каждая
+  // зона с count≥1 крашется, muted-порога нет).
   districts: AREAS,
   // PB-12 (пункт 1): regions в API сохранены (additive); choropleth
   // их не читает — фикстура для полноты ответа.
@@ -215,13 +217,14 @@ function decodePNG(buf: Buffer): {
   }
 }
 
-// Ожидаемый цвет = fill (0.4) поверх фона стиля #f4f5f7 (0.6):
-// green #177245, yellow #eab308, orange #ea580c, red #b42318.
+// Ожидаемый цвет = fill (0.4) поверх фона стиля #f4f5f7 (0.6).
+// PB-14 (пункт 1): палитра desaturated green-gray Valuo:
+// green #7d9c84, yellow #b5b083, orange #c09678, red #b17d77.
 const BLEND = {
-  green: [156, 193, 176],
-  yellow: [240, 219, 151],
-  orange: [240, 182, 153],
-  red: [218, 161, 158],
+  green: [196, 209, 201],
+  yellow: [219, 217, 201],
+  orange: [223, 207, 196],
+  red: [217, 197, 196],
 } as const
 const near = (got: [number, number, number], want: readonly number[], tol = 8): boolean =>
   want.every((w, i) => Math.abs(got[i] - w) <= tol)

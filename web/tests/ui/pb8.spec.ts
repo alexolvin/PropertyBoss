@@ -10,7 +10,7 @@
 //    в поповере «Слои» (данные легенды сохранены полностью).
 // 3. Типографика — чешская лексика Valuo фиксирована вне локали
 //    (прецедент Koupě/Pronájem): сабтйтл «mapa nemovitostí»,
-//    placeholder «Ulice, město…»; в шапке нет кириллицы.
+//    placeholder «Zadejte adresu» (PB-14 пункт 4); в шапке нет кириллицы.
 // Локаль закреплена ru (как в pb7.spec.ts): текст утверждается точно.
 import { test, expect, type Page } from '@playwright/test'
 
@@ -290,8 +290,9 @@ test('PB8-5: типографика — чешский сабтйтл/placeholde
   if (!small) {
     await expect(panel).toContainText('mapa nemovitostí')
   }
-  // Placeholder поиска — чешский (фиксирован вне локали, как сабтйтл).
-  await expect(page.locator('.map-search input')).toHaveAttribute('placeholder', 'Ulice, město…')
+  // Placeholder поиска — чешский (фиксирован вне локали, как сабтйтл);
+  // PB-14 (пункт 4): формулировка Valuo — «Zadejte adresu».
+  await expect(page.locator('.map-search input')).toHaveAttribute('placeholder', 'Zadejte adresu')
   // В видимой части шапки нет кириллицы: вордмарк/сабтйтл/поиск/segment/
   // Filtrovat — однородная латиница. sr-only-подпись поиска («Поиск по
   // адресу») — локализованная a11y-подпись, не видимый chrome: исключаем.
