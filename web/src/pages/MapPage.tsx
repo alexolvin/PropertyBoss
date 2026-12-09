@@ -292,8 +292,18 @@ function rangeBad(min: string, max: string): boolean {
 // эталону (welcome-оверлей) и откатывается PB-17.
 // PB-16 (пункт 2) сохранён: count=0-зоны крашены C0 рампы — светлых
 // «дырок» внутри страны нет (C0 — теперь зелёный конец радуги).
-const CHORO_COLORS = ['#177245', '#eab308', '#ea580c', '#d94f6e'] as const
-const CHORO_NODATA = '#177245'
+// PB-19 (пункт 2): мягкая палитра Valuo — пастельная зелёно-жёлтая
+// база (C0 светлый мятно-бирюзовый, C1 светло-жёлто-зелёный) + мягкий
+// песочный оранжевый (C2, насыщенность снижена против #ea580c) +
+// тёплое красное ядро (C3). Направление green→yellow→orange→red
+// сохранено (эталон Valuo — не холодная палитра PB-15/16). C0 —
+// одновременно nodata (PB-16, пункт 2: сплошное покрытие).
+const CHORO_COLORS = ['#7fd1c0', '#d8e68c', '#e9a76b', '#d94f6e'] as const
+const CHORO_NODATA = CHORO_COLORS[0]
+// PB-17/18: полупрозрачность municipal-уровня на близких зумах.
+// PB-19 (пункт 4): на зуме страны fill НЕПРОЗРАЧЕН (opacity 1) —
+// подписи базовой карты не просвечивают под choropleth; см.
+// applyChoroplethZoom.
 const CHORO_FILL_OPACITY = 0.75
 // PB-17 (пункт 2): лёгкое сглаживание — R=10 км, своё ×10: приоритет —
 // соответствие цвета собственному значению муниципалитета (Valuo красит
@@ -309,8 +319,11 @@ const CHORO_BORDER = '#9aa2ac'
 const CHORO_COUNTRY_ZOOM_MAX = 7.6
 // PB-18 (пункт 2): толстые серые границы уровня регионов (Valuo:
 // толстые тёмно-серые контуры; при агрегации линии крупнеют сами).
-// Municipal-уровень сохраняет width 1 (PB-17: на близких зумах принят).
-const CHORO_REGION_BORDER_W = 2
+// PB-19 (пункт 3): контур ещё толще и темнее — width 3 и тёмно-серый
+// #6b7280 (Valuo-эталон); municipal-уровень сохраняет #9aa2ac
+// width 1 (PB-17: на близких зумах принят).
+const CHORO_REGION_BORDER = '#6b7280'
+const CHORO_REGION_BORDER_W = 3
 // PB-18 (пункт 3): крупные города Чехии — additive-подписи поверх
 // choropleth на зуме страны (Valuo: названия городов поверх полигонов).
 // Имена + координаты — стандартный географический справочник крупнейших
@@ -328,6 +341,17 @@ const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
   { name: 'České Budějovice', lat: 48.9745, lng: 14.474 },
   { name: 'Karlovy Vary', lat: 50.2314, lng: 12.8969 },
   { name: 'Kladno', lat: 50.1473, lng: 14.103 },
+  // PB-19 (пункт 4): состав расширен до 20 — Valuo-эталон подписывает
+  // крупнейшие города регионов; координаты — тот же справочник
+  // (Wikipedia).
+  { name: 'Děčín', lat: 50.7822, lng: 14.203 },
+  { name: 'Most', lat: 50.503, lng: 13.423 },
+  { name: 'Mladá Boleslav', lat: 50.413, lng: 14.903 },
+  { name: 'Jihlava', lat: 49.396, lng: 15.585 },
+  { name: 'Znojmo', lat: 48.856, lng: 16.047 },
+  { name: 'Cheb', lat: 50.081, lng: 12.374 },
+  { name: 'Opava', lat: 49.938, lng: 18.292 },
+  { name: 'Karviná', lat: 49.854, lng: 18.542 },
 ]
 
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
@@ -423,12 +447,15 @@ function areaFillColor(
   ])
 }
 
-// PB-18 (пункт 1): цвет уровня регионов — квантильные корзины цены
-// региона (ряд regions API: ppsm_minor = средневзвешенная цена sum
-// price / sum area по объектам региона); count=0 / нет цены —
-// CHORO_NODATA (C0): сплошное покрытие на зуме страны (инвариант
-// PB-16/17). Прага (наивысшая цена) попадает в верхнюю корзину C3 —
-// компактное розово-красное пятно автоматически.
+// PB-18 (пункт 1): цвет уровня регионов — корзины цены региона;
+// count=0 / нет цены — CHORO_NODATA (C0): сплошное покрытие на зуме
+// страны (инвариант PB-16/17). PB-19 (пункт 1): значение —
+// устойчивая медиана ppsm_med_minor (бэкенд: winsorized-медиана
+// муниципалитетных ppsm; fallback ppsm_minor — старое поведение для
+// серверов/моков до PB-19), а корзины СЖАТЫ: C3 — только топ-регион,
+// C2 — второй максимум, C1 — верхний квартиль и выше, C0 — низкие.
+// Компактное красное ядро (Прага) вместо розовой полосы по связкам
+// блоков (Valuo: красный только в Праге).
 function regionFillColor(
   gj: GeoJSON.FeatureCollection | null,
   accent: string,
@@ -438,23 +465,32 @@ function regionFillColor(
   const vals: number[] = []
   for (const f of gj?.features ?? []) {
     const p = f.properties as
-      | { ppsm_minor?: number | null; count?: number }
+      | { ppsm_minor?: number | null; ppsm_med_minor?: number | null; count?: number }
       | null
-    const v = p?.ppsm_minor
+    const v = p?.ppsm_med_minor ?? p?.ppsm_minor
     if ((p?.count ?? 0) > 0 && v != null && v > 0) vals.push(v)
   }
-  const bins = quantileBins(vals)
-  if (!bins) return nodataCase(devClassMatch(accent, accentHi, muted))
-  const ppsm = ['coalesce', ['get', 'ppsm_minor'], -1]
+  if (vals.length < 2) return nodataCase(devClassMatch(accent, accentHi, muted))
+  vals.sort((a, b) => a - b)
+  const at = (q: number): number => {
+    const i = (vals.length - 1) * q
+    const lo = Math.floor(i)
+    const hi = Math.ceil(i)
+    return vals[lo] + (vals[hi] - vals[lo]) * (i - lo)
+  }
+  const top = at(1)
+  const second = vals[vals.length - 2]
+  const p25 = at(0.25)
+  const ppsm = ['coalesce', ['get', 'ppsm_med_minor'], ['get', 'ppsm_minor'], -1]
   return nodataCase([
     'case',
-    ['<', ppsm, bins.b25],
-    CHORO_COLORS[0],
-    ['<', ppsm, bins.b50],
-    CHORO_COLORS[1],
-    ['<', ppsm, bins.b75],
-    CHORO_COLORS[2],
+    ['>=', ppsm, top],
     CHORO_COLORS[3],
+    ['>=', ppsm, second],
+    CHORO_COLORS[2],
+    ['>=', ppsm, p25],
+    CHORO_COLORS[1],
+    CHORO_COLORS[0],
   ])
 }
 
@@ -647,17 +683,21 @@ function ensureRegionLayers(map: maplibregl.Map, gj: GeoJSON.FeatureCollection |
       source: 'pb-regions',
       paint: {
         'fill-color': fillColor as string,
-        'fill-opacity': CHORO_FILL_OPACITY,
+        // PB-19 (пункт 4): региональный слой всегда НЕПРОЗРАЧЕН —
+        // подписи базовой карты (OpenFreeMap) не просвечивают под
+        // choropleth и не коллидируют с DOM-подписями городов.
+        'fill-opacity': 1,
       },
     })
     // PB-18 (пункт 2): толстые серые границы регионов (Valuo: толстые
     // тёмно-серые контуры) — слой НАД fill, как у municipal-уровня.
+    // PB-19 (пункт 3): шире и темнее (CHORO_REGION_BORDER/_W).
     map.addLayer({
       id: 'pb-regions-line',
       type: 'line',
       source: 'pb-regions',
       paint: {
-        'line-color': CHORO_BORDER,
+        'line-color': CHORO_REGION_BORDER,
         'line-width': CHORO_REGION_BORDER_W,
         'line-opacity': 1,
       },
@@ -1302,6 +1342,9 @@ export default function MapPage({
                 mixed: d?.mixed ?? false,
                 dev_class: d?.dev_class ?? 'none',
                 ppsm_minor: d?.ppsm_minor ?? null,
+                // PB-19 (пункт 1): winsorized-медиана муниципалитетов —
+                // value-источник binningа уровня регионов (regionFillColor).
+                ppsm_med_minor: d?.ppsm_med_minor ?? null,
               },
             }
           })
@@ -1632,7 +1675,7 @@ export default function MapPage({
             pointer-events-none: клики карты проходят сквозь неё. */}
         {cesko && (
           <span
-            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-xs font-semibold tracking-widest text-muted-foreground/80 select-none"
+            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-sm font-bold tracking-widest text-muted-foreground select-none"
             style={{ left: cesko.x, top: cesko.y }}
           >
             Česko

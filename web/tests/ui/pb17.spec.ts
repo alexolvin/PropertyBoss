@@ -79,22 +79,23 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа PB-17 (пункт 1) — как CHORO_COLORS/CHORO_NODATA в MapPage:
-// радужная шкала green→yellow→orange→red-розовый (истинный Valuo).
+// Рампа PB-19 (пункт 2) — как CHORO_COLORS/CHORO_NODATA в MapPage:
+// мягкая пастельная гамма; направление green→yellow→orange→red
+// сохранено (эталон Valuo, ground truth).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [23, 114, 69], // C0 #177245 (зелёный)
-  [234, 179, 8], // C1 #eab308 (жёлтый)
-  [234, 88, 12], // C2 #ea580c (оранжевый)
+  [127, 209, 192], // C0 #7fd1c0 (светлая мята/бирюзовый)
+  [216, 230, 140], // C1 #d8e68c (светло-жёлто-зелёный)
+  [233, 167, 107], // C2 #e9a76b (мягкий песочный оранжевый)
   [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
 ]
 
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND17 = {
-  c0: [78, 147, 113],
-  c1: [236, 196, 68],
-  c2: [236, 127, 70],
-  c3: [224, 120, 144],
+  c0: [156, 218, 206],
+  c1: [223, 234, 167],
+  c2: [236, 187, 142],
+  c3: [224, 121, 144],
 } as const
 
 // PB-17 (пункт 3): видимая серая граница (CHORO_BORDER #9aa2ac).
@@ -321,10 +322,13 @@ test.describe('PB-17 choropleth — истинный облик Valuo', () => {
     expect(hslH(b1), 'C3 hue — розово-красный 330–360°').toBeGreaterThanOrEqual(330)
     expect(hslH(b2), 'C2 hue — оранжевый 15–35°').toBeGreaterThanOrEqual(15)
     expect(hslH(b2)).toBeLessThanOrEqual(35)
-    expect(hslH(b3), 'C1 hue — жёлтый 40–60°').toBeGreaterThanOrEqual(40)
-    expect(hslH(b3)).toBeLessThanOrEqual(60)
-    expect(hslH(b4), 'C0 hue — зелёный 130–170°').toBeGreaterThanOrEqual(130)
-    expect(hslH(b4)).toBeLessThanOrEqual(170)
+    // PB-19 (пункт 2): стопы смягчены — C1 жёлто-зелёный (≈69°),
+    // C0 мятно-бирюзовый (≈168°); диапазоны hue расширены под новые
+    // стопы (направление green→yellow→orange→red сохранено).
+    expect(hslH(b3), 'C1 hue — жёлто-зелёный 60–80°').toBeGreaterThanOrEqual(60)
+    expect(hslH(b3)).toBeLessThanOrEqual(80)
+    expect(hslH(b4), 'C0 hue — мятно-зелёный 130–175°').toBeGreaterThanOrEqual(130)
+    expect(hslH(b4)).toBeLessThanOrEqual(175)
   })
 
   // Пункт 2: покрытие сплошное — ни одного сэмпла в кадре не голый

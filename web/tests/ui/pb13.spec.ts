@@ -228,12 +228,12 @@ const hexRGB = (hex: string): [number, number, number] => {
 // fill-opacity 0.75 (CHORO_FILL_OPACITY) поверх фона стиля #f4f5f7
 // (прецедент PB-6 BLEND); PB-17 (пункт 1): рампа CHORO_COLORS —
 // радужная шкала green→yellow→orange→red-розовый:
-// C0 #177245, C1 #eab308, C2 #ea580c, C3 #d94f6e.
+// C0 #7fd1c0, C1 #d8e68c, C2 #e9a76b, C3 #d94f6e (PB-19).
 const BLEND13 = {
-  c0: [78, 147, 113],
-  c1: [236, 196, 68],
-  c2: [236, 127, 70],
-  c3: [224, 120, 144],
+  c0: [156, 218, 206],
+  c1: [223, 234, 167],
+  c2: [236, 187, 142],
+  c3: [224, 121, 144],
 } as const
 
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп

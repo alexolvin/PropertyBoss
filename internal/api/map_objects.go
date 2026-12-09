@@ -65,6 +65,12 @@ type mapDistrict struct {
 	Mixed         bool    `json:"mixed"`
 	PpsmMinor     *int64  `json:"ppsm_minor"`
 	AvgPriceMinor *int64  `json:"avg_price_minor"`
+	// PB-19 (пункт 1): устойчивая цена региона — winsorized-медиана
+	// муниципалитетных ppsm (sum price / sum area по муниципалитету) с
+	// обрезкой выбросов на p05/p95 выборки. Additive-поле рядом с
+	// ppsm_minor (средневзвешенное среднее): одиночный дорогой объект
+	// больше не сдвигает цену региона целиком.
+	PpsmMedMinor *int64 `json:"ppsm_med_minor"`
 }
 
 // devClassCount — (класс, количество) для подсчёта большинства.
@@ -651,9 +657,59 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+
+	// PB-19 (пункт 1): устойчивый агрегат региона — медиана
+	// winsorized муниципалитетных ppsm. Средневзвешенное среднее
+	// ppsm_minor чувствительно к одиночным дорогим объектам (PB-18:
+	// vision видел 146 и 199 667 Kč/m² в легенде — шум одной
+	// недвижимости); медиана с обрезкой выбросов на p05/p95 по всей
+	// выборке устойчива. Тот же набор фильтров и тех же объектов
+	// (mapRegionFrom + where), что и у ppsm_minor.
+	medRByZone := map[int64]*int64{}
+	rowsRM, err := s.Pool.Query(ctx,
+		"WITH muni AS ("+
+			"SELECT z.parent_id AS region_id, z.id AS muni_id,"+
+			"(sum(objects.current_price_minor) FILTER (WHERE objects.area_sqm > 0)"+
+			" / NULLIF(sum(objects.area_sqm) FILTER (WHERE objects.area_sqm > 0), 0))::float8 AS ppsm"+
+			mapRegionFrom+
+			where+" AND objects.zone_id IS NOT NULL AND rp.level = 'region'"+
+			" GROUP BY z.parent_id, z.id"+
+			"), clipped AS ("+
+			"SELECT m.region_id,"+
+			" CASE WHEN m.ppsm < b.lo THEN b.lo WHEN m.ppsm > b.hi THEN b.hi"+
+			" ELSE m.ppsm END AS ppsm_c"+
+			" FROM muni m CROSS JOIN ("+
+			" SELECT percentile_cont(0.05) WITHIN GROUP (ORDER BY ppsm) AS lo,"+
+			"  percentile_cont(0.95) WITHIN GROUP (ORDER BY ppsm) AS hi"+
+			" FROM muni WHERE ppsm IS NOT NULL AND ppsm > 0"+
+			" ) b"+
+			" WHERE m.ppsm IS NOT NULL AND m.ppsm > 0"+
+			")"+
+			" SELECT region_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY ppsm_c)::bigint"+
+			" FROM clipped GROUP BY region_id",
+		args...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsRM.Close()
+	for rowsRM.Next() {
+		var zoneID int64
+		var med *int64
+		if err := rowsRM.Scan(&zoneID, &med); err != nil {
+			writeErr(w, err)
+			return
+		}
+		medRByZone[zoneID] = med
+	}
+	if err := rowsRM.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
 	for i := range regions {
 		regions[i].PpsmMinor = ppsmRByZone[regions[i].ZoneID]
 		regions[i].AvgPriceMinor = avgRByZone[regions[i].ZoneID]
+		regions[i].PpsmMedMinor = medRByZone[regions[i].ZoneID]
 	}
 
 	// PB-18 (пункт 1): региональное ПОКРЫТИЕ — additive-ряд regions_all:

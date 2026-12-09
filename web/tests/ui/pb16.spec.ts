@@ -82,22 +82,23 @@ const MIN_STYLE = {
 // Рампа PB-17 (пункт 1) — как CHORO_COLORS/CHORO_NODATA в MapPage:
 // радужная шкала green→yellow→orange→red-розовый (истинный Valuo).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [23, 114, 69], // C0 #177245 (зелёный)
-  [234, 179, 8], // C1 #eab308 (жёлтый)
-  [234, 88, 12], // C2 #ea580c (оранжевый)
+  [127, 209, 192], // C0 #7fd1c0 (PB-19: светлая мята/бирюзовый)
+  [216, 230, 140], // C1 #d8e68c (PB-19: светло-жёлто-зелёный)
+  [233, 167, 107], // C2 #e9a76b (PB-19: мягкий песочный оранжевый)
   [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
 ]
 // PB-16 (пункт 2) сохранён: nodata = C0 рампы — зоны count=0 неотличимы
-// от самых дешёвых (белых «дырок» нет); C0 — зелёный конец радуги.
-const NODATA_RGB: [number, number, number] = [23, 114, 69] // #177245
+// от самых дешёвых (белых «дырок» нет); C0 — нижний стоп рампы (PB-19:
+// светлая мята).
+const NODATA_RGB: [number, number, number] = [127, 209, 192] // #7fd1c0
 
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND16 = {
-  c0: [78, 147, 113],
-  c1: [236, 196, 68],
-  c2: [236, 127, 70],
-  c3: [224, 120, 144],
+  c0: [156, 218, 206],
+  c1: [223, 234, 167],
+  c2: [236, 187, 142],
+  c3: [224, 121, 144],
 } as const
 
 // PB-17 (пункт 3): видимая серая граница муниципалитета (CHORO_BORDER
@@ -451,8 +452,9 @@ test('PB16-4: legend-градиент = радужная рампа (4 стоп�
   const hues = stops.map((s) => hslH(s))
   expect(hues[0], `C0 hue ${hues[0]}° — зелёный 130–170°`).toBeGreaterThanOrEqual(130)
   expect(hues[0]).toBeLessThanOrEqual(170)
-  expect(hues[1], `C1 hue ${hues[1]}° — жёлтый 40–60°`).toBeGreaterThanOrEqual(40)
-  expect(hues[1]).toBeLessThanOrEqual(60)
+  // PB-19 (пункт 2): C1 — светло-жёлто-зелёный стоп (≈69°).
+  expect(hues[1], `C1 hue ${hues[1]}° — жёлто-зелёный 60–80°`).toBeGreaterThanOrEqual(60)
+  expect(hues[1]).toBeLessThanOrEqual(80)
   expect(hues[2], `C2 hue ${hues[2]}° — оранжевый 15–35°`).toBeGreaterThanOrEqual(15)
   expect(hues[2]).toBeLessThanOrEqual(35)
   const h = hues[3]

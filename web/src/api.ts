@@ -459,6 +459,10 @@ export interface MapDistrict {
   mixed: boolean
   ppsm_minor?: number | null
   avg_price_minor?: number | null
+  // PB-19 (пункт 1): устойчивая цена региона — winsorized-медиана
+  // муниципалитетных ppsm (обрезка выбросов p05/p95). Опционально:
+  // старые мок-фикстуры и серверы до PB-19 его не содержат.
+  ppsm_med_minor?: number | null
 }
 
 /**
