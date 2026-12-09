@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"propertyboss/internal/canon"
 )
 
 // Методы сопоставления (object_listings.match_method, ТЗ §8.1, R2.5).
@@ -53,6 +55,15 @@ func (r *Runner) matchListing(ctx context.Context, tx pgx.Tx, sourceID string, c
 	}
 	if l.Rooms != nil {
 		attrs["rooms"] = *l.Rooms
+	}
+	// C53: код планировки площадки → каноническая форма при записи в
+	// objects (raw_listings хранит значение площадки как есть).
+	if d, ok := attrs["disposition"].(string); ok {
+		if c := canon.Disposition(d); c != "" {
+			attrs["disposition"] = c
+		} else {
+			delete(attrs, "disposition")
+		}
 	}
 	kAttrs, uAttrs, err := splitAttributes(known, attrs)
 	if err != nil {

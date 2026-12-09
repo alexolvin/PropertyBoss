@@ -455,6 +455,15 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
   const dispositionText = (raw: string): string => {
     const v = raw.trim()
     if (!v || v === 'UNDEFINED') return ''
+    // C53: каноническое значение — читаемый код проходит как есть;
+    // словесные каноны переводятся; «neuvedeno» не показывается
+    // (паритет C51.4: UNDEFINED — не показывается).
+    if (/^[1-7]\+(kk|1)$/.test(v)) return v
+    if (v === '0+kk') return t('objects.val_garsoniera')
+    if (v === '6+') return t('objects.val_sixAndMore')
+    if (v === 'ostatní') return t('objects.val_ostatni')
+    if (v === 'atypická') return t('objects.val_atypical')
+    if (v === 'neuvedeno') return ''
     const disp = /^DISP_(\d+)_([A-Z0-9]+)$/.exec(v)
     if (disp) return disp[2] === 'KK' ? `${disp[1]}+kk` : `${disp[1]}+1`
     const words = /^(\w+)Plus(Kk|One)$/.exec(v)

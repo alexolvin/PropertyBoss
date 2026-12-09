@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"propertyboss/internal/canon"
 	"propertyboss/internal/probe"
 	"propertyboss/internal/scan"
 )
@@ -216,6 +217,12 @@ func convertItem(item offerItem) scan.Listing {
 
 	if item.Category != "" {
 		l.Attributes["realingo_category"] = item.Category
+		// C53: категория realingo кодирует планировку квартир —
+		// каноническая форма в ключ disposition (raw категории
+		// сохранён выше).
+		if d := canon.FromCategory(item.Category); d != "" {
+			l.Attributes["disposition"] = d
+		}
 	}
 
 	return l

@@ -474,19 +474,20 @@ var devClassFilter = map[string]string{
 
 // roomsDispositionCodes — PB-3: kk-нотация → коды disposition для
 // строчного сопоставления с objects.attributes->>'disposition' (lower()).
-// Словарь — ulovdomov (миграция 0046) и LEGACY-коды DISP_ (слой отображения
-// ObjectPage). Схема не меняется — сопоставление на уровне запроса.
+// C53: в attributes с миграции 0052 живут канонические формы
+// (internal/canon), поэтому сопоставление только по канон-кодам;
+// словесные и DISP_-коды площадок в attributes не попадают.
 var roomsDispositionCodes = map[string][]string{
-	"1kk":    {"onepluskk", "onepluskitchenette"},
-	"1plus1": {"oneplusone", "disp_1_1"},
-	"2kk":    {"twopluskk", "twopluskitchenette"},
-	"2plus1": {"twoplusone"},
-	"3kk":    {"threepluskk", "threepluskitchenette", "disp_3_kk"},
-	"3plus1": {"threeplusone"},
-	"4kk":    {"fourpluskk", "fourpluskitchenette"},
-	"4plus1": {"fourplusone"},
-	"5kk":    {"fivepluskk", "fivepluskitchenette"},
-	"5plus1": {"fiveplusone"},
+	"1kk":    {"1+kk"},
+	"1plus1": {"1+1"},
+	"2kk":    {"2+kk"},
+	"2plus1": {"2+1"},
+	"3kk":    {"3+kk"},
+	"3plus1": {"3+1"},
+	"4kk":    {"4+kk"},
+	"4plus1": {"4+1"},
+	"5kk":    {"5+kk"},
+	"5plus1": {"5+1"},
 }
 
 // listParams — все допустимые параметры списка (U27: неизвестный — 400

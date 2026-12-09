@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"propertyboss/internal/canon"
 	"propertyboss/internal/scan"
 )
 
@@ -259,6 +260,11 @@ func convertAdvert(adv AdvertDTO) scan.Listing {
 	if adv.Description != "" {
 		desc := strings.TrimSpace(adv.Description)
 		l.Description = &desc
+		// C53: структурированного поля планировки у площадки нет —
+		// извлекаем каноническую форму из текста объявления.
+		if d := canon.FromText(desc); d != "" {
+			l.Attributes["disposition"] = d
+		}
 	}
 
 	// Seller type

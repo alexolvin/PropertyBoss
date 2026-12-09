@@ -38,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	"propertyboss/internal/canon"
 	"propertyboss/internal/ratelimit"
 	"propertyboss/internal/scan"
 )
@@ -405,6 +406,14 @@ func parseCard(seg string) (scan.Listing, string) {
 		desc = strings.TrimSpace(reSpace.ReplaceAllString(desc, " "))
 		if desc != "" {
 			l.Description = &desc
+			// C53: структурированного поля планировки в карточке нет —
+			// извлекаем каноническую форму из выдержки описания.
+			if d := canon.FromText(desc); d != "" {
+				if l.Attributes == nil {
+					l.Attributes = map[string]any{}
+				}
+				l.Attributes["disposition"] = d
+			}
 		}
 	}
 	return l, ""
