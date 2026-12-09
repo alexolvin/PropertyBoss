@@ -9,6 +9,7 @@ import {
   ApiError,
   geocodeSearch,
   getMapObjects,
+  getZone,
   getObject,
   getZonesGeoJSON,
   listObjects,
@@ -19,6 +20,7 @@ import {
   type MapResponse,
   type Meta,
   type ObjectItem,
+  type ZoneCard,
 } from '../api'
 import {
   currencySymbol,
@@ -31,7 +33,7 @@ import {
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
 import { cn } from '../lib/utils'
-import { Heart, Info, Locate, Minus, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { Heart, Info, Locate, Minus, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 
 interface Props {
   meta: Meta
@@ -125,6 +127,9 @@ interface MapState {
   sort: string
   layers: string[]
   sheet: string
+  // PB-21: выбранная зона (id) для боковой панели свойств — additive
+  // URL-параметр (deep-link: #/map?...&zone=123).
+  zone: string
 }
 
 type FilterDraft = Pick<
@@ -158,6 +163,7 @@ const DEFAULT_STATE: MapState = {
   sort: 'date_desc',
   layers: ['base'],
   sheet: '',
+  zone: '',
 }
 
 const FILTER_KEYS: Array<keyof MapState> = [
@@ -234,6 +240,9 @@ function parseMapState(meta: Meta): MapState {
       .filter((x, i, arr) => arr.indexOf(x) === i)
   }
   if (sp.get('sheet') === 'expanded') s.sheet = 'expanded'
+  // PB-21: выбранная зона боковой панели — deep-link (zone=<id>).
+  const zn = sp.get('zone')
+  if (zn != null && /^\d{1,10}$/.test(zn)) s.zone = zn
   return s
 }
 
@@ -251,6 +260,9 @@ function serializeMapState(
   }
   if (s.layers.join(',') !== DEFAULT_STATE.layers.join(',')) sp.set('layers', s.layers.join(','))
   if (sheet === 'expanded') sp.set('sheet', 'expanded')
+  // PB-21: выбранная зона — additive-параметр (замена sheet-параметра:
+  // sheet хранит положение шторки, zone — выбранную зону панели).
+  if (s.zone) sp.set('zone', s.zone)
   const q = sp.toString()
   return `#/map${q ? `?${q}` : ''}`
 }
@@ -372,6 +384,58 @@ const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
   { name: 'Kroměříž', lat: 49.3045, lng: 17.3924 },
   { name: 'Chomutov', lat: 50.4622, lng: 13.4177 },
 ]
+
+// --- PB-21: пины зон на близком зуме (Valuo: object/estimate-пины на
+// городском зуме) + левая боковая панель свойств зоны по клику на пин.
+// Additive-only: пины не трогают choropleth/chrome/PB-20-визуал, нижняя
+// шторка (sheet) остаётся независимой.
+// Порог: пины видны ТОЛЬКО на городском зуме (z ≥ 16) — на зуме страны
+// (≤ 7.6) их нет вовсе (Valuo: country-вид чистый).
+const ZONE_PIN_MIN_ZOOM = 16
+// Палитра пинов — в index.css (.map-pin-estimate/.map-pin-zone-count/
+// .map-pin-zone-sale): оливково-жёлтое семейство estimate, розовое
+// count, красный акцент активных продаж (данные-визуализация, не
+// theme-токены — прецедент choropleth-палитры).
+
+// Центроид полигона зоны (позиция пинов зоны): внешнее кольцо первого
+// полигона — средняя вершина (bounding-box центроид Municipal-границ).
+function ringCentroid(ring: number[][]): [number, number] {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  return [(minX + maxX) / 2, (minY + maxY) / 2]
+}
+
+function polygonCentroid(geom: GeoJSON.Geometry | null | undefined): [number, number] | null {
+  if (!geom) return null
+  if (geom.type === 'Point') return [geom.coordinates[0], geom.coordinates[1]]
+  if (geom.type === 'Polygon') {
+    const ring = geom.coordinates[0]
+    return ring && ring.length > 0 ? ringCentroid(ring) : null
+  }
+  if (geom.type === 'MultiPolygon') {
+    const poly = geom.coordinates[0]
+    const ring = poly && poly[0]
+    return ring && ring.length > 0 ? ringCentroid(ring) : null
+  }
+  return null
+}
+
+// PB-21: чешское склонение числительных (пины/панель: «1 objekt»,
+// «3 objekty», «120 objektů») — чешская лексика фиксирована вне локали
+// (прецедент chrome PB-8: Koupě/Pronájem/Filtrovat).
+function czPlural(n: number, one: string, few: string, many: string): string {
+  if (n === 1) return one
+  if (n >= 2 && n <= 4) return few
+  return many
+}
 
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
 // квартили p25/p50/p75 по текущей зоне выборке. PB-15 (пункт 3): цвет —
@@ -834,6 +898,19 @@ export default function MapPage({
   const markersRef = useRef<maplibregl.Marker[]>([])
   const popupRef = useRef<maplibregl.Popup | null>(null)
   const [sheet, setSheet] = useState<SheetPos>(initial.sheet === 'expanded' ? 'expanded' : 'collapsed')
+  // PB-21: выбранная зона левой боковой панели свойств (null — панель
+  // закрыта); zoneCard/zoneObj — данные панели (статистика зоны + первый
+  // объект зоны для блока «Vlastnosti»). Deep-link: initial.zone.
+  const [zoneSel, setZoneSel] = useState<number | null>(
+    initial.zone ? Number(initial.zone) : null,
+  )
+  const [zoneCard, setZoneCard] = useState<ZoneCard | null>(null)
+  const [zoneObj, setZoneObj] = useState<ObjectItem | null>(null)
+  // PB-21: версия areaGjRef — пины зон перерисовываются после загрузки
+  // municipal-геометрии (центриды); ref маркеров пинов зон (отдельно от
+  // markersRef — PB-11-маркеры не трогаем).
+  const [areaGjV, setAreaGjV] = useState(0)
+  const zonePinMarkersRef = useRef<maplibregl.Marker[]>([])
   const [data, setData] = useState<MapResponse | null>(null)
   const [moved, setMoved] = useState(false)
   const [q, setQ] = useState('')
@@ -892,6 +969,9 @@ export default function MapPage({
   stateRef.current = state
   const sheetRef = useRef(sheet)
   sheetRef.current = sheet
+  // PB-21: выбранная зона — ref для writeUrl/hashchange-замыканий.
+  const zoneSelRef = useRef(zoneSel)
+  zoneSelRef.current = zoneSel
   const urlRef = useRef('')
   const qRef = useRef(q)
   qRef.current = q
@@ -973,7 +1053,17 @@ export default function MapPage({
   // навигации); replace — панорамирование, шторка, переключение слоёв.
   const writeUrl = useCallback((push: boolean, s?: MapState) => {
     const st = s ?? stateRef.current
-    const h = serializeMapState(st, viewOf(mapRef.current), sheetRef.current)
+    // PB-21: zone — отдельное состояние (не MapState-фильтр), поэтому
+    // подмешивается в сериализацию из ref (writeUrl вызывается из
+    // замканий moveend/sheet без свежего state); если вызывающий явно
+    // передал zone (клик по пину — setState ещё не отработал), приоритет
+    // у переданного значения.
+    const zoneStr = st.zone || (zoneSelRef.current != null ? String(zoneSelRef.current) : '')
+    const h = serializeMapState(
+      { ...st, zone: zoneStr },
+      viewOf(mapRef.current),
+      sheetRef.current,
+    )
     // Для replace-записей пропускаем, если URL уже изменён внешним
     // переходом (goBack/forward/вставка ссылки). Иначе гонка «отложенный
     // moveend + goBack» затирала восстановленный URL устаревшим состоянием,
@@ -986,6 +1076,33 @@ export default function MapPage({
       window.history.replaceState(null, '', h)
     }
   }, [])
+
+  // --- PB-21: состояние близкого зума и пины зон.
+  // mapZoom — зум карты (обновляется на moveend): пины зон видны только
+  // при z ≥ ZONE_PIN_MIN_ZOOM; на moveend также запускается выборка
+  // active-объектов видимого bbox (красный акцент пинов зон с продажей).
+  const [mapZoom, setMapZoom] = useState(
+    initial.zoom ? parseFloat(initial.zoom) : (cfg?.default_zoom ?? 7),
+  )
+  const [activeZoneIds, setActiveZoneIds] = useState<Set<number>>(new Set())
+
+  // PB-21: открытие/закрытие боковой панели зоны (клик по пину / Close).
+  // URL-параметр zone — additive; replace-запись (клик по пину — не
+  // фильтр, историю навигации не засоряет).
+  const openZoneSidebar = useCallback(
+    (id: number) => {
+      setZoneSel(id)
+      writeUrl(false, { ...stateRef.current, zone: String(id) })
+    },
+    [writeUrl],
+  )
+  const closeZoneSidebar = useCallback(() => {
+    // Ref обновляем синхронно: writeUrl читает zoneSelRef до ре-рендера
+    // (setState асинхронный), иначе в URL останется устаревший zone=….
+    zoneSelRef.current = null
+    setZoneSel(null)
+    writeUrl(false)
+  }, [writeUrl])
 
   // Кадастр ČÚZK: перелёт bbox при каждом moveend (дебаунс 600 мс) и
   // при включении слоя; упрощение геометрии — maxAllowableOffset.
@@ -1072,6 +1189,9 @@ export default function MapPage({
     // скрыта; подписи городов — тот же порог.
     const updateCountryUI = () => {
       applyChoroplethZoom(map)
+      // PB-21: зум карты для порога пинов зон (z ≥ 16) — обновление на
+      // каждом moveend (единая точка с choropleth-переключением).
+      setMapZoom(map.getZoom())
       const el = wrapRef.current
       if (map.getZoom() > CHORO_COUNTRY_ZOOM_MAX || !el) {
         setCesko(null)
@@ -1170,6 +1290,8 @@ export default function MapPage({
       setDraft(draftOf(next))
       setRangeInvalid(false)
       setSheet(next.sheet === 'expanded' ? 'expanded' : 'collapsed')
+      // PB-21: восстановление выбранной зоны из hash (back/forward).
+      setZoneSel(next.zone ? Number(next.zone) : null)
       const map = mapRef.current
       if (map && next.lat && next.lng) {
         const lat = parseFloat(next.lat)
@@ -1288,6 +1410,8 @@ export default function MapPage({
     setZoneError(null)
     if (ids.length === 0) {
       areaGjRef.current = null
+      // PB-21: пины зон очищаются (геометрии нет).
+      setAreaGjV((v) => v + 1)
       ensureAreaLayers(map, null, (id) => {
         location.hash = `#/zones/${id}`
       })
@@ -1318,6 +1442,9 @@ export default function MapPage({
         smoothPpsm(features)
         const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
         areaGjRef.current = gj
+        // PB-21: геометрия municipal-зон загружена — пины зон могут
+        // появиться (центриды из этих полигонов).
+        setAreaGjV((v) => v + 1)
         ensureAreaLayers(map, gj, (id) => {
           location.hash = `#/zones/${id}`
         })
@@ -1382,6 +1509,156 @@ export default function MapPage({
     }
     // eslint-disable-line react-hooks/exhaustive-deps
   }, [data, zonesRetry, markersOn])
+
+  // --- PB-21: пины зон на близком зуме + левая боковая панель.
+  // Active-объекты видимого bbox — красный акцент пинов зон с продажей
+  // ( Valuo: активные объявления выделены). Выборка только при z ≥ 16
+  // (пины видимы); пересчёт при смене данных/фильтров.
+  useEffect(() => {
+    if (mapZoom < ZONE_PIN_MIN_ZOOM || !data) return
+    const map = mapRef.current
+    if (!map) return
+    let cancelled = false
+    void listObjects({
+      country: stateRef.current.country || undefined,
+      status: 'active',
+      bbox: bboxOf(map),
+      per_page: 200,
+    })
+      .then((p) => {
+        if (cancelled) return
+        setActiveZoneIds(
+          new Set(p.objects.map((o) => o.zone_id).filter((z): z is number => z != null)),
+        )
+      })
+      .catch(() => {
+        if (!cancelled) setActiveZoneIds(new Set())
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mapZoom, data])
+
+  // PB-21: пины зон (z ≥ 16) — additive к choropleth, не трогают
+  // PB-11-маркеры (отдельный ref/классы):
+  //  • estimate-пин — оливково-жёлтый круг «Ø Y tis. Kč/m²» (цена за м²
+  //    зоны в тысячах, districts ppsm_minor);
+  //  • count-пин — розовый прямоугольник «N prodejů»/«N objektů»
+  //    (districts count); красный акцент, если в зоне есть active-
+  //    объекты (красный акцент Valuo).
+  // Позиция — центроид полигона зоны (municipal-геометрия). На зуме
+  // страны (z < 16) пины полностью скрыты (Valuo: на виде страны пинов нет).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    for (const m of zonePinMarkersRef.current) m.remove()
+    zonePinMarkersRef.current = []
+    if (mapZoom < ZONE_PIN_MIN_ZOOM) return
+    const gj = areaGjRef.current
+    if (!gj) return
+    const currency = stateRef.current.country
+      ? meta.market_currencies[stateRef.current.country]
+      : null
+    const sym = currencySymbol(currency ?? 'CZK')
+    const deal = stateRef.current.deal_type
+    const countWord = (n: number): string => {
+      if (deal === 'rent') return czPlural(n, 'pronájem', 'pronájmy', 'pronájmů')
+      if (deal === 'sale') return czPlural(n, 'prodej', 'prodeje', 'prodejů')
+      return czPlural(n, 'objekt', 'objekty', 'objektů')
+    }
+    const byId = new Map<number, MapDistrict>()
+    for (const d of data?.districts_all ?? data?.districts ?? []) byId.set(d.zone_id, d)
+    const addZonePin = (
+      cls: string,
+      lng: number,
+      lat: number,
+      text: string,
+      offset: [number, number],
+      onClick: () => void,
+    ) => {
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.className = cls
+      el.textContent = text
+      el.setAttribute('aria-label', text)
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        onClick()
+      })
+      // Offset: estimate-пин — над точкой зоны, count-пин — под точкой
+      // (пины одной зоны не перекрывают друг друга).
+      const mk = new maplibregl.Marker({ element: el, offset })
+        .setLngLat([lng, lat])
+        .addTo(map)
+      zonePinMarkersRef.current.push(mk)
+    }
+    for (const f of gj.features) {
+      const id = Number((f.properties as { id?: number } | null)?.id)
+      if (!Number.isFinite(id)) continue
+      const c = polygonCentroid(f.geometry)
+      if (!c) continue
+      const d = byId.get(id)
+      const ppsm = d?.ppsm_minor
+      if (d != null && (d.count ?? 0) > 0 && ppsm != null && ppsm > 0) {
+        // Estimate-пин: «Ø Y tis. Kč/m²» — над точкой (offset вверх).
+        const y = Math.round(ppsm / 100 / 1000)
+        const text = `Ø ${y.toLocaleString(locale)} tis. ${sym}/m²`
+        addZonePin(
+          `map-pin-estimate${zoneSel === id ? ' map-pin-zone-active' : ''}`,
+          c[0],
+          c[1],
+          text,
+          [0, -16],
+          () => openZoneSidebar(id),
+        )
+      }
+      if (d != null && (d.count ?? 0) > 0) {
+        // Count-пин: «N prodejů»/«N objektů» — под точкой (offset вниз).
+        const sale = activeZoneIds.has(id)
+        const text = `${d.count} ${countWord(d.count)}`
+        addZonePin(
+          `map-pin-zone-count${sale ? ' map-pin-zone-sale' : ''}${
+            zoneSel === id ? ' map-pin-zone-active' : ''
+          }`,
+          c[0],
+          c[1],
+          text,
+          [0, 16],
+          () => openZoneSidebar(id),
+        )
+      }
+    }
+    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mapZoom, areaGjV, activeZoneIds, zoneSel, state.deal_type, state.country, meta, locale, openZoneSidebar])
+
+  // PB-21: данные боковой панели — карточка зоны (статистика) + первый
+  // объект зоны (блок «Vlastnosti»: комнаты, тип). Ошибка выборки —
+  // панель скрывается (additive-слой, не критичный путь).
+  useEffect(() => {
+    if (zoneSel == null) {
+      setZoneCard(null)
+      setZoneObj(null)
+      return
+    }
+    let cancelled = false
+    void getZone(zoneSel)
+      .then((zc) => {
+        if (!cancelled) setZoneCard(zc)
+      })
+      .catch(() => {
+        if (!cancelled) setZoneCard(null)
+      })
+    void listObjects({ zone_id: zoneSel, per_page: 20 })
+      .then((p) => {
+        if (!cancelled) setZoneObj(p.objects[0] ?? null)
+      })
+      .catch(() => {
+        if (!cancelled) setZoneObj(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [zoneSel])
 
   useEffect(() => {
     if (highlightId && mapRef.current) {
@@ -1671,6 +1948,46 @@ export default function MapPage({
       min: formatNumberOnly(lo, cur, exp, locale),
       max: formatNumberOnly(hi, cur, exp, locale),
       unit: `${currencySymbol(cur)}/m²`,
+    }
+  })()
+
+  // PB-21: данные левой боковой панели свойств (статистика зоны +
+  // первый объект зоны). Пока карточка зоны не загружена (deep-link /
+  // быстрый клик) — панель скрыта; загрузка быстрая, панель появляется
+  // после ответа /api/zones/{id}.
+  const pb21 = (() => {
+    if (zoneSel == null || zoneCard == null) return null
+    const zc = zoneCard
+    const cur =
+      zc.currency ??
+      (state.country ? meta.market_currencies[state.country] : undefined) ??
+      'CZK'
+    const exp = expOf(cur)
+    const obj = zoneObj
+    const deal = state.deal_type
+    const countTxt = `${zc.n_objects} ${
+      deal === 'rent'
+        ? czPlural(zc.n_objects, 'pronájem', 'pronájmy', 'pronájmů')
+        : deal === 'sale'
+          ? czPlural(zc.n_objects, 'prodej', 'prodeje', 'prodejů')
+          : czPlural(zc.n_objects, 'objekt', 'objekty', 'objektů')
+    }`
+    return {
+      id: zoneSel,
+      title: zc.zone?.name ?? `Zóna ${zoneSel}`,
+      subtitle: obj?.address ?? '',
+      rooms: obj?.rooms != null ? String(obj.rooms) : '—',
+      ptype: obj?.property_type
+        ? t(`objects.type_${obj.property_type}`, { defaultValue: obj.property_type })
+        : '—',
+      median:
+        zc.median_price_minor != null ? formatMoney(zc.median_price_minor, cur, exp, locale) : '—',
+      ppsm:
+        zc.avg_ppsm_minor != null && zc.avg_ppsm_minor > 0
+          ? `Ø ${Math.round(zc.avg_ppsm_minor / 100 / 1000).toLocaleString(locale)} tis. ${currencySymbol(cur)}/m²`
+          : '—',
+      count: countTxt,
+      trend: zc.trend_down_share != null ? `↓ ${Math.round(zc.trend_down_share * 100)} %` : null,
     }
   })()
 
@@ -2003,6 +2320,72 @@ export default function MapPage({
               {grad.max} {grad.unit}
             </span>
           </div>
+        )}
+        {/* PB-21: левая боковая панель свойств зоны — additive к нижней
+            шторке (Valuo: сайдбар слева по клику на пин). Открывается
+            кликом по пину/зоне (z ≥ 16); Close — закрывает панель и
+            очищает URL-параметр zone=…; активный пин подсвечен.
+            Подписи — чешская лексика фиксирована вне локали (прецедент
+            PB-8: Koupě/Pronájem); значения (цена, комнаты) — i18n. */}
+        {pb21 && (
+          <aside
+            className="map-sidebar pointer-events-auto absolute left-3 top-[8rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-3 overflow-auto rounded-xl border border-border bg-card p-4 shadow-lg max-sm:top-[11.5rem]"
+            role="complementary"
+            aria-label="Vlastnosti zóny"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate text-base font-semibold text-foreground">{pb21.title}</div>
+                {pb21.subtitle && (
+                  <div className="mt-0.5 truncate text-[13px] text-muted-foreground">{pb21.subtitle}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Zavřít"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-foreground"
+                onClick={closeZoneSidebar}
+              >
+                <X className="size-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[13px] font-semibold tracking-wide text-muted-foreground">
+                Vlastnosti
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                <span className="text-muted-foreground">Místnosti</span>
+                <span className="text-foreground tabular-nums">{pb21.rooms}</span>
+                <span className="text-muted-foreground">Typ</span>
+                <span className="text-foreground">{pb21.ptype}</span>
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[13px] font-semibold tracking-wide text-muted-foreground">
+                Statistiky
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                <span className="text-muted-foreground">Medián</span>
+                <span className="text-foreground tabular-nums">{pb21.median}</span>
+                <span className="text-muted-foreground">Cena za m²</span>
+                <span className="text-foreground tabular-nums">{pb21.ppsm}</span>
+                <span className="text-muted-foreground">Objektů</span>
+                <span className="text-foreground tabular-nums">{pb21.count}</span>
+                {pb21.trend && (
+                  <>
+                    <span className="text-muted-foreground">Trend</span>
+                    <span className="text-foreground tabular-nums">{pb21.trend}</span>
+                  </>
+                )}
+              </div>
+            </div>
+            <a
+              className="flex min-h-touch cursor-pointer items-center text-sm font-medium text-foreground underline underline-offset-2"
+              href={`#/zones/${pb21.id}`}
+            >
+              Podrobnosti
+            </a>
+          </aside>
         )}
         {/* PB-4 (пункт 2): круглые icon-контролы правого края
             (locate / info / zoom+ / zoom−). Прямоугольные контролы под

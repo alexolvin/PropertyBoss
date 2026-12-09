@@ -362,6 +362,56 @@
   .map-pin-count {
     font-size: 0.6875rem;
   }
+
+  /* --- PB-21: пины зон на близком зуме (z ≥ 16) — additive к
+     choropleth и PB-11-маркерам (классы отделены от .map-pin):
+     estimate-пин — оливково-жёлтый круг «Ø Y tis. Kč/m²», count-пин —
+     розовый прямоугольник «N prodejů»/«N objektů». Цвета — визуализация
+     данных, не theme-токены (прецедент choropleth-палитры). */
+  .map-pin-estimate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 22px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: #b5b84a;
+    color: #fff;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  }
+  .map-pin-zone-count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: #e05a7a;
+    color: #fff;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  }
+  /* Красный акцент — зоны с активными объявлениями (Valuo). */
+  .map-pin-zone-sale {
+    background: #d92d4e;
+  }
+  /* Подсветка пина зоны, выбранной в боковой панели. */
+  .map-pin-zone-active {
+    outline: 3px solid rgba(17, 24, 39, 0.85);
+    outline-offset: 1px;
+  }
+
   .map-leg-item {
     display: inline-flex;
     align-items: center;
