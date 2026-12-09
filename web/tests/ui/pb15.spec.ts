@@ -73,24 +73,24 @@ const MIN_STYLE = {
 // радужная шкала green→yellow→orange→red-розовый (истинный Valuo;
 // hue-позиции из Valuo-рампы PB-6, верхний стоп — розово-красный).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [127, 209, 192], // C0 #7fd1c0 (PB-19: светлая мята/бирюзовый)
+  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
   [216, 230, 140], // C1 #d8e68c (PB-19: светло-жёлто-зелёный)
   [233, 167, 107], // C2 #e9a76b (PB-19: мягкий песочный оранжевый)
   [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
 ]
 // PB-16 (пункт 2) сохранён: nodata = C0 рампы — зоны count=0 неотличимы
-// от самых дешёвых (белых «дырок» нет); C0 — нижний стоп рампы (PB-19:
-// светлая мята).
-const NODATA_RGB: [number, number, number] = [127, 209, 192] // #7fd1c0
+// от самых дешёвых (белых «дырок» нет); C0 — нижний стоп рампы (PB-20:
+// светлый зелёно-lime).
+const NODATA_RGB: [number, number, number] = [178, 216, 160] // #b2d8a0
 
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND15 = {
-  c0: [156, 218, 206],
+  c0: [195, 223, 182],
   c1: [223, 234, 167],
   c2: [236, 187, 142],
   c3: [224, 121, 144],
-  nodata: [156, 218, 206],
+  nodata: [195, 223, 182],
 } as const
 
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп
@@ -400,8 +400,8 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
     // (case-враппер, без lerp): near с tol 4 (рендер-раундинг ±2).
     expect(near(b4, BLEND15.nodata, 4), 'полоса 4 (count=0) — CHORO_NODATA = C0').toBe(true)
     expect(near(b4, [244, 245, 247], 8), 'полоса 4 НЕ голый basemap (нет белой дырки)').toBe(false)
-    expect(hslH(b4), 'C0 hue — зелёный 130–170°').toBeGreaterThanOrEqual(130)
-    expect(hslH(b4)).toBeLessThanOrEqual(170)
+    expect(hslH(b4), 'C0 hue — зелёно-lime 90–115°').toBeGreaterThanOrEqual(90)
+    expect(hslH(b4)).toBeLessThanOrEqual(115)
   })
 
   // Пункт 3 (PB-17 пункт 2): лёгкое сглаживание (своё ×10) — соседние
@@ -442,8 +442,8 @@ test('PB15-1: legend-градиент = радужная рампа (4 стоп�
   })
   // Порядок радуги: green → yellow → orange → red-розовый.
   const hues = stops.map((s) => hslH(s))
-  expect(hues[0], `C0 hue ${hues[0]}° — зелёный 130–170°`).toBeGreaterThanOrEqual(130)
-  expect(hues[0]).toBeLessThanOrEqual(170)
+  expect(hues[0], `C0 hue ${hues[0]}° — зелёно-lime 90–115°`).toBeGreaterThanOrEqual(90)
+  expect(hues[0]).toBeLessThanOrEqual(115)
   // PB-19 (пункт 2): C1 — светло-жёлто-зелёный стоп (≈69°).
   expect(hues[1], `C1 hue ${hues[1]}° — жёлто-зелёный 60–80°`).toBeGreaterThanOrEqual(60)
   expect(hues[1]).toBeLessThanOrEqual(80)

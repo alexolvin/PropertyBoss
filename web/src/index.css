@@ -325,9 +325,10 @@
      green→yellow→orange→red-розовый (стопы = CHORO_COLORS MapPage);
      направление PB-15/16 (охлаждение палитры) откатано.
      PB-19 (пункт 2): мягкая пастельная гамма — стопы синхронизированы
-     с CHORO_COLORS MapPage (#7fd1c0/#d8e68c/#e9a76b/#d94f6e). */
+     с CHORO_COLORS MapPage; PB-20 (пункт 1): C0 — зелёно-lime
+     (#b2d8a0/#d8e68c/#e9a76b/#d94f6e). */
   .map-grad {
-    background: linear-gradient(90deg, #7fd1c0, #d8e68c, #e9a76b, #d94f6e);
+    background: linear-gradient(90deg, #b2d8a0, #d8e68c, #e9a76b, #d94f6e);
   }
 
   /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),

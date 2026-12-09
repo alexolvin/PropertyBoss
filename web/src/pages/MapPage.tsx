@@ -293,12 +293,15 @@ function rangeBad(min: string, max: string): boolean {
 // PB-16 (пункт 2) сохранён: count=0-зоны крашены C0 рампы — светлых
 // «дырок» внутри страны нет (C0 — теперь зелёный конец радуги).
 // PB-19 (пункт 2): мягкая палитра Valuo — пастельная зелёно-жёлтая
-// база (C0 светлый мятно-бирюзовый, C1 светло-жёлто-зелёный) + мягкий
+// база (C0 светлый зелёно-lime, C1 светло-жёлто-зелёный) + мягкий
 // песочный оранжевый (C2, насыщенность снижена против #ea580c) +
 // тёплое красное ядро (C3). Направление green→yellow→orange→red
 // сохранено (эталон Valuo — не холодная палитра PB-15/16). C0 —
 // одновременно nodata (PB-16, пункт 2: сплошное покрытие).
-const CHORO_COLORS = ['#7fd1c0', '#d8e68c', '#e9a76b', '#d94f6e'] as const
+// PB-20 (пункт 1): нижний стоп C0 сдвинут из бирюзы (#7fd1c0) в
+// зелёно-lime семейство (#b2d8a0) — низкие значения читаются как
+// зелёный; пастельность (sat/lum) сохранена; C1/C2/C3 — как в PB-19.
+const CHORO_COLORS = ['#b2d8a0', '#d8e68c', '#e9a76b', '#d94f6e'] as const
 const CHORO_NODATA = CHORO_COLORS[0]
 // PB-17/18: полупрозрачность municipal-уровня на близких зумах.
 // PB-19 (пункт 4): на зуме страны fill НЕПРОЗРАЧЕН (opacity 1) —
@@ -319,10 +322,11 @@ const CHORO_BORDER = '#9aa2ac'
 const CHORO_COUNTRY_ZOOM_MAX = 7.6
 // PB-18 (пункт 2): толстые серые границы уровня регионов (Valuo:
 // толстые тёмно-серые контуры; при агрегации линии крупнеют сами).
-// PB-19 (пункт 3): контур ещё толще и темнее — width 3 и тёмно-серый
-// #6b7280 (Valuo-эталон); municipal-уровень сохраняет #9aa2ac
-// width 1 (PB-17: на близких зумах принят).
-const CHORO_REGION_BORDER = '#6b7280'
+// PB-19 (пункт 3): контур ещё толще и темнее — width 3; PB-20
+// (пункт 2): тон границы — нейтрально-серый #757575 (без синего
+// оттенка #6b7280); municipal-уровень сохраняет #9aa2ac width 1
+// (PB-17: на близких зумах принят).
+const CHORO_REGION_BORDER = '#757575'
 const CHORO_REGION_BORDER_W = 3
 // PB-18 (пункт 3): крупные города Чехии — additive-подписи поверх
 // choropleth на зуме страны (Valuo: названия городов поверх полигонов).
@@ -352,6 +356,21 @@ const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
   { name: 'Cheb', lat: 50.081, lng: 12.374 },
   { name: 'Opava', lat: 49.938, lng: 18.292 },
   { name: 'Karviná', lat: 49.854, lng: 18.542 },
+  // PB-20 (пункт 3): состав расширен до 32 — плотность подписей на
+  // зуме страны выше (Valuo: крупнейшие города всех регионов);
+  // координаты — тот же справочник (Wikipedia).
+  { name: 'Zlín', lat: 49.2241, lng: 17.6628 },
+  { name: 'Teplice', lat: 50.6394, lng: 13.8231 },
+  { name: 'Prostějov', lat: 49.4724, lng: 17.1134 },
+  { name: 'Přerov', lat: 49.4544, lng: 17.4513 },
+  { name: 'Kolín', lat: 50.0273, lng: 15.204 },
+  { name: 'Příbram', lat: 49.6869, lng: 14.1417 },
+  { name: 'Trutnov', lat: 50.5632, lng: 15.9119 },
+  { name: 'Český Těšín', lat: 49.7467, lng: 18.6261 },
+  { name: 'Česká Lípa', lat: 50.7024, lng: 14.5439 },
+  { name: 'Břeclav', lat: 48.7574, lng: 16.8937 },
+  { name: 'Kroměříž', lat: 49.3045, lng: 17.3924 },
+  { name: 'Chomutov', lat: 50.4622, lng: 13.4177 },
 ]
 
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
@@ -1672,10 +1691,12 @@ export default function MapPage({
       <div className="absolute inset-0">
         <div ref={wrapRef} className="map-canvas h-full w-full" />
         {/* PB-17 (пункт 5a): подпись региона — на зуме всей ЧР;
-            pointer-events-none: клики карты проходят сквозь неё. */}
+            PB-20 (пункт 3): крупнее и жирнее базовых меток городов
+            (text-base font-extrabold); pointer-events-none: клики
+            карты проходят сквозь неё. */}
         {cesko && (
           <span
-            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-sm font-bold tracking-widest text-muted-foreground select-none"
+            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-base font-extrabold tracking-widest text-muted-foreground select-none"
             style={{ left: cesko.x, top: cesko.y }}
           >
             Česko
@@ -1683,11 +1704,14 @@ export default function MapPage({
         )}
         {/* PB-18 (пункт 3): подписи крупных городов — поверх choropleth
             на зуме страны (Valuo: названия городов поверх полигонов);
+            PB-20 (пункт 3): мельче и мягче по контрасту (10px, /70),
+            чтобы подписи не доминировали над полигонами; класс
+            map-city-label — hook для подсчёта плотности (pb20);
             pointer-events-none: клики карты проходят сквозь. */}
         {cityLabels?.map((c) => (
           <span
             key={c.name}
-            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground/90 select-none"
+            className="map-city-label pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground/70 select-none"
             style={{ left: c.x, top: c.y }}
           >
             {c.name}

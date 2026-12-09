@@ -10,8 +10,8 @@
 //    регион = C0 рампы);
 // 4. подписи крупных городов (Praha/Liberec) видны на зуме страны,
 //    скрыты на городском;
-// 5. обводки регионов толстые (линия width 3 → ≥2 CSS-ряда тёмно-
-//    серого #6b7280, PB-19 пункт 3; заливки по sides насыщенные).
+// 5. обводки регионов толстые (линия width 3 → ≥2 CSS-ряда
+//    нейтрально-серого #757575, PB-20 пункт 2; заливки насыщенные).
 // Пиксельные проверки — canvas-скриншот + минимальный PNG-декодер
 // (прецедент PB-6/PB-13/PB-15/PB-16/PB-17); проекция — эмпирическая
 // (z7, worldSize 512·2^z: 0.005493° lng/px, 0.003545° lat/px при
@@ -83,7 +83,7 @@ const MIN_STYLE = {
 // пастельная гамма PB-19, пункт 2; направление green→yellow→orange→
 // red сохранено).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [127, 209, 192], // C0 #7fd1c0
+  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
   [216, 230, 140], // C1 #d8e68c
   [233, 167, 107], // C2 #e9a76b
   [217, 79, 110], // C3 #d94f6e
@@ -93,7 +93,7 @@ const RAMP_RGB: Array<[number, number, number]> = [
 // зум PB-17/18) поверх фона #f4f5f7 (0.25). Зум страны — точные
 // стопы RAMP_RGB (PB-19, пункт 4: fill непрозрачен).
 const BLEND18 = {
-  c0: [156, 218, 206],
+  c0: [195, 223, 182],
   c1: [223, 234, 167],
   c2: [236, 187, 142],
   c3: [224, 121, 144],
@@ -101,9 +101,10 @@ const BLEND18 = {
 
 // PB-18 (пункт 2): серая граница municipal-уровня CHORO_BORDER
 // #9aa2ac (сохранена); PB-19 (пункт 3): граница регионов темнее и
-// толще — CHORO_REGION_BORDER #6b7280 width 3.
+// толще — CHORO_REGION_BORDER; PB-20 (пункт 2): тон — нейтрально-
+// серый #757575 width 3.
 const BORDER_RGB: [number, number, number] = [154, 162, 172]
-const REGION_BORDER_RGB: [number, number, number] = [107, 114, 128]
+const REGION_BORDER_RGB: [number, number, number] = [117, 117, 117]
 
 // --- Минимальный декодер PNG (прецедент PB-6..PB-17).
 function decodePNG(buf: Buffer): {
@@ -403,8 +404,8 @@ test.describe('PB-18 choropleth — агрегация до уровня рег�
   })
 
   // Пункт 5: обводки регионов толстые — граница региона 50.55
-  // (→ CSS y ≈ 216) даёт тёмно-серый кластер (width 3, PB-19),
-  // точный стоп #6b7280; заливки по sides (C1/C3) насыщенные.
+  // (→ CSS y ≈ 216) даёт серый кластер (width 3), точный стоп
+  // #757575 (PB-20); заливки по sides (C1/C3) насыщенные.
   test('PB18-5: обводки регионов толстые (серый контур)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
@@ -426,7 +427,7 @@ test.describe('PB-18 choropleth — агрегация до уровня рег�
         thickness++
       }
     }
-    expect(exact, 'пиксель границы — точный #6b7280').toBe(true)
+    expect(exact, 'пиксель границы — точный #757575').toBe(true)
     expect(thickness, 'толщина контура ≥2 CSS-ряда (Valuo: толстые)').toBeGreaterThanOrEqual(2)
     expect(hslS(shot.px(195, 210)), 'заливка above границы (C1) — насыщенная').toBeGreaterThan(0.3)
     expect(hslS(shot.px(195, 222)), 'заливка below границы (C3) — насыщенная').toBeGreaterThan(0.3)

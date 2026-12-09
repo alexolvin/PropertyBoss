@@ -83,7 +83,7 @@ const MIN_STYLE = {
 // мягкая пастельная гамма; направление green→yellow→orange→red
 // сохранено (эталон Valuo, ground truth).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [127, 209, 192], // C0 #7fd1c0 (светлая мята/бирюзовый)
+  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
   [216, 230, 140], // C1 #d8e68c (светло-жёлто-зелёный)
   [233, 167, 107], // C2 #e9a76b (мягкий песочный оранжевый)
   [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
@@ -92,7 +92,7 @@ const RAMP_RGB: Array<[number, number, number]> = [
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND17 = {
-  c0: [156, 218, 206],
+  c0: [195, 223, 182],
   c1: [223, 234, 167],
   c2: [236, 187, 142],
   c3: [224, 121, 144],
@@ -322,13 +322,13 @@ test.describe('PB-17 choropleth — истинный облик Valuo', () => {
     expect(hslH(b1), 'C3 hue — розово-красный 330–360°').toBeGreaterThanOrEqual(330)
     expect(hslH(b2), 'C2 hue — оранжевый 15–35°').toBeGreaterThanOrEqual(15)
     expect(hslH(b2)).toBeLessThanOrEqual(35)
-    // PB-19 (пункт 2): стопы смягчены — C1 жёлто-зелёный (≈69°),
-    // C0 мятно-бирюзовый (≈168°); диапазоны hue расширены под новые
-    // стопы (направление green→yellow→orange→red сохранено).
+    // PB-19 (пункт 2): стопы смягчены — C1 жёлто-зелёный (≈69°);
+    // PB-20 (пункт 1): C0 зелёно-lime (≈101°); диапазоны hue под
+    // текущие стопы (направление green→yellow→orange→red сохранено).
     expect(hslH(b3), 'C1 hue — жёлто-зелёный 60–80°').toBeGreaterThanOrEqual(60)
     expect(hslH(b3)).toBeLessThanOrEqual(80)
-    expect(hslH(b4), 'C0 hue — мятно-зелёный 130–175°').toBeGreaterThanOrEqual(130)
-    expect(hslH(b4)).toBeLessThanOrEqual(175)
+    expect(hslH(b4), 'C0 hue — зелёно-lime 90–115°').toBeGreaterThanOrEqual(90)
+    expect(hslH(b4)).toBeLessThanOrEqual(115)
   })
 
   // Пункт 2: покрытие сплошное — ни одного сэмпла в кадре не голый

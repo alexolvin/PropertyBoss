@@ -9,8 +9,8 @@
 // 2. палитра мягкая: C0/C1 светлые (luminance > 160), ядро C3 —
 //    затемнённое тёплое пятно (luminance < 160); направление
 //    green→yellow→orange→red сохранено;
-// 3. обводки регионов толстые тёмно-серые: width 3, точный стоп
-//    #6b7280 (≥2 CSS-ряда);
+// 3. обводки регионов толстые серые: width 3, точный стоп
+//    #757575 (PB-20 пункт 2: нейтрально-серый) (≥2 CSS-ряда);
 // 4. подписи: «Česko» виден на зуме страны и скрыт на городском;
 //    новые города (Děčín, Znojmo, Karviná) подписаны; на зуме страны
 //    под fill нет сторонних глифов (fill непрозрачен, PB-19 пункт 4);
@@ -84,7 +84,7 @@ const MIN_STYLE = {
 // Рампа PB-19 — как CHORO_COLORS/CHORO_NODATA в MapPage (мягкая
 // пастельная гамма; направление green→yellow→orange→red сохранено).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [127, 209, 192], // C0 #7fd1c0
+  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
   [216, 230, 140], // C1 #d8e68c
   [233, 167, 107], // C2 #e9a76b
   [217, 79, 110], // C3 #d94f6e
@@ -94,14 +94,15 @@ const RAMP_RGB: Array<[number, number, number]> = [
 // зум) поверх фона #f4f5f7 (0.25). Зум страны — точные стопы
 // RAMP_RGB (PB-19, пункт 4: fill непрозрачен).
 const BLEND19 = {
-  c0: [156, 218, 206],
+  c0: [195, 223, 182],
   c1: [223, 234, 167],
   c2: [236, 187, 142],
   c3: [224, 121, 144],
 } as const
 
-// PB-19 (пункт 3): граница регионов — тёмно-серый #6b7280 width 3.
-const REGION_BORDER_RGB: [number, number, number] = [107, 114, 128]
+// PB-19 (пункт 3) + PB-20 (пункт 2): граница регионов —
+// нейтрально-серый #757575 width 3.
+const REGION_BORDER_RGB: [number, number, number] = [117, 117, 117]
 
 // --- Минимальный декодер PNG (прецедент PB-6..PB-18).
 function decodePNG(buf: Buffer): {
@@ -369,10 +370,10 @@ test.describe('PB-19 choropleth — сжатое ядро + мягкая пал�
     expect(hslS(s3), 'ядро C3 тёплое насыщенное (sat > 0.4)').toBeGreaterThan(0.4)
   })
 
-  // Пункт 3: обводки регионов толстые тёмно-серые — граница региона
-  // 50.55 (→ CSS y ≈ 216) даёт кластер #6b7280 (width 3) ≥2 CSS-рядов,
+  // Пункт 3: обводки регионов толстые серые — граница региона
+  // 50.55 (→ CSS y ≈ 216) даёт кластер #757575 (width 3) ≥2 CSS-рядов,
   // точный стоп на границе.
-  test('PB19-3: обводки регионов толстые тёмно-серые (#6b7280 width 3)', async ({ page }, testInfo) => {
+  test('PB19-3: обводки регионов толстые серые (#757575 width 3)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
     let rows = 0
@@ -384,7 +385,7 @@ test.describe('PB-19 choropleth — сжатое ядро + мягкая пал�
         last = y
       }
     }
-    expect(rows, 'кластер тёмно-серой границы (width 3 → ≥2 ряда)').toBeGreaterThanOrEqual(1)
+    expect(rows, 'кластер серой границы (width 3 → ≥2 ряда)').toBeGreaterThanOrEqual(1)
     let thickness = 0
     for (let y = 208; y <= 224; y++) {
       if (near(shot.px(195, y), REGION_BORDER_RGB, 2)) thickness++
