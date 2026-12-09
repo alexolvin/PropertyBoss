@@ -41,6 +41,14 @@ async function enableSheet(page: Page) {
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
 }
 
+// PB-11 (пункт 1): маркеры — opt-in; включаем чекбоксом «Markery
+// objektů» в поповере «Vrstvy» перед сценариями с пинами.
+async function enableMarkers(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Markery objektů').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 // Цифры строки без разделителей: «8 500 000 Kč» → «8500000».
 // Совпадение с ожиданием доказывает и целость (галеры дали бы лишние
 // цифры: «8 500 000,41» → «850000041»).
@@ -364,6 +372,8 @@ test('C51.3/C51.1: карта — карточка шторки: цена+адр
   pinLocale(page, testInfo)
   mockMap(page)
   await page.goto('/')
+  // PB-11 (пункт 1): маркеры opt-in — включаем до ожидания пина.
+  await enableMarkers(page)
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
   // PB-10 (пункт 2): шторка opt-in — включаем до клика по метке.
   await enableSheet(page)

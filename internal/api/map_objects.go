@@ -53,6 +53,20 @@ type mapArea struct {
 	PpsmMinor *int64  `json:"ppsm_minor"`
 }
 
+// mapDistrict — PB-11 (пункт 1): district-агрегат — зона и метрики по
+// ВСЕМ объектам зоны в bbox (любой geo_confidence): количество, класс
+// большинства, цена за м² (sum price / sum area), средняя цена.
+// Additive-поле рядом с areas (не заменяет его — areas считаются
+// только по area-типам объектов).
+type mapDistrict struct {
+	ZoneID        int64   `json:"zone_id"`
+	Count         int64   `json:"count"`
+	DevClass      *string `json:"dev_class"`
+	Mixed         bool    `json:"mixed"`
+	PpsmMinor     *int64  `json:"ppsm_minor"`
+	AvgPriceMinor *int64  `json:"avg_price_minor"`
+}
+
 // devClassCount — (класс, количество) для подсчёта большинства.
 type devClassCount struct {
 	DevClass string `json:"dc"`
@@ -432,6 +446,90 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		areas[i].PpsmMinor = ppsmByZone[areas[i].ZoneID]
 	}
 
+	// PB-11 (пункт 1): district-level агрегаты для choropleth — зоны
+	// (районы) по ВСЕМ отфильтрованным объектам bbox (любой
+	// geo_confidence), а не только по area-типам (areas сохранены
+	// как есть — additive-only). Новая таблица/представление не
+	// нужны: полигоны уже в zones.geom, агрегаты считаются на лету
+	// тем же паттерном, что и ppsm по зонам (evidence в отчёте PB-11).
+	rowsD, err := s.Pool.Query(ctx,
+		"SELECT objects.zone_id, "+mapDevCase+" AS dc, count(*)"+
+			mapBaseFrom+
+			where+" AND objects.zone_id IS NOT NULL"+
+			" GROUP BY objects.zone_id, 2 ORDER BY objects.zone_id",
+		args...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsD.Close()
+	dByZone := map[int64][]devClassCount{}
+	var dOrder []int64
+	for rowsD.Next() {
+		var zoneID int64
+		var dc string
+		var n int64
+		if err := rowsD.Scan(&zoneID, &dc, &n); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if _, ok := dByZone[zoneID]; !ok {
+			dOrder = append(dOrder, zoneID)
+		}
+		dByZone[zoneID] = append(dByZone[zoneID], devClassCount{DevClass: dc, Count: n})
+	}
+	if err := rowsD.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	districts := []mapDistrict{}
+	for _, z := range dOrder {
+		cls := dByZone[z]
+		var sum int64
+		for _, c := range cls {
+			sum += c.Count
+		}
+		dc, mixed := majorityDev(cls)
+		districts = append(districts, mapDistrict{ZoneID: z, Count: sum, DevClass: dc, Mixed: mixed})
+	}
+
+	// PB-11 (пункт 1): цена за м² (sum price / sum area) и средняя
+	// цена района — тот же набор фильтров и тех же объектов.
+	ppsmDByZone := map[int64]*int64{}
+	avgByZone := map[int64]*int64{}
+	rowsDP, err := s.Pool.Query(ctx,
+		"SELECT objects.zone_id,"+
+			"(sum(objects.current_price_minor) FILTER (WHERE objects.area_sqm > 0)"+
+			" / NULLIF(sum(objects.area_sqm) FILTER (WHERE objects.area_sqm > 0), 0))::bigint,"+
+			"(round(avg(objects.current_price_minor) FILTER (WHERE objects.current_price_minor IS NOT NULL)))::bigint"+
+			mapBaseFrom+
+			where+" AND objects.zone_id IS NOT NULL"+
+			" GROUP BY objects.zone_id",
+		args...)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer rowsDP.Close()
+	for rowsDP.Next() {
+		var zoneID int64
+		var ppsm, avg *int64
+		if err := rowsDP.Scan(&zoneID, &ppsm, &avg); err != nil {
+			writeErr(w, err)
+			return
+		}
+		ppsmDByZone[zoneID] = ppsm
+		avgByZone[zoneID] = avg
+	}
+	if err := rowsDP.Err(); err != nil {
+		writeErr(w, err)
+		return
+	}
+	for i := range districts {
+		districts[i].PpsmMinor = ppsmDByZone[districts[i].ZoneID]
+		districts[i].AvgPriceMinor = avgByZone[districts[i].ZoneID]
+	}
+
 	mode := "points"
 	if total > 500 {
 		mode = "cells"
@@ -442,6 +540,9 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		"points": points,
 		"cells":  cells,
 		"areas":  areas,
+		// PB-11 (пункт 1): district-level агрегаты (choropleth
+		// по районам; additive-поле).
+		"districts": districts,
 		"ppsm_stats": map[string]any{
 			"n":              stN,
 			"avg_minor":      stAvg,

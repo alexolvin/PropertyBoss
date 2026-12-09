@@ -262,8 +262,9 @@ test('PB8-4: легенда отклонений — скрыта по умол�
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
   // PB-9 (пункт 2): в поповере также чекбоксы KPI-полосы и панели
-  // разделов; PB-10 (пункт 2): + чекбокс нижней панели — всего 7.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  // разделов; PB-10 (пункт 2): + чекбокс нижней панели; PB-11 (пункт 1):
+  // + чекбокс маркеров — всего 8.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
   const cb = panel.getByLabel('Legenda odchylek')
   await expect(cb).not.toBeChecked()
   await cb.check()

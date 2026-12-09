@@ -1,0 +1,223 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-09
+// PB-11 — приёмочные тесты обоих пунктов:
+// 1. map aggregation: district-level choropleth — choropleth заливается
+//    по ВСЕМ объектам зон bbox (districts), а не только по area-типам;
+//    номерные маркеры (pins) — opt-in чекбокс «Markery objektů» в
+//    поповере «Vrstvy» (дефолтный вид Valuo — choropleth без маркеров);
+//    функционал маркеров (попап, aria-label, шторка) сохранён полностью;
+// 2. полупрозрачность шапки: фон .map-header-panel — translucent
+//    (bg-card/70 + backdrop-blur-md, прецедент AppShell), вся
+//    функциональность шапки (вордмарк, поиск, сегмент, heart, Filtrovat)
+//    сохранена.
+// Additive-only: areas в ответе API не удалены, чекбоксы не удалены.
+import { test, expect, type Page, type TestInfo } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+
+if (!fs.existsSync(path.join(process.cwd(), 'playwright.config.ts'))) {
+  throw new Error('Playwright-тесты запускать из web/ (npm run test:ui)')
+}
+
+const isRu = (testInfo: TestInfo) => testInfo.project.name.endsWith('-ru')
+function pinLocale(page: Page, testInfo: TestInfo) {
+  page.addInitScript((l) => localStorage.setItem('pb.locale', l), isRu(testInfo) ? 'ru' : 'en')
+}
+
+const META = {
+  currencies: [{ code: 'CZK', exponent: 2 }],
+  countries: ['CZ'],
+  market_currencies: { CZ: 'CZK' },
+  deal_types: ['sale', 'rent'],
+  fx_last_rate_date: null,
+  map: {
+    style_url: 'https://tiles.openfreemap.org/styles/positron',
+    points_max: 500,
+    default_lng: 14.4,
+    default_lat: 50.05,
+    default_zoom: 11,
+    zone_color_min_n: 30,
+  },
+}
+
+const PPSM = {
+  n: 120,
+  avg_minor: 152000,
+  median_minor: 140000,
+  min_minor: 95000,
+  max_minor: 260000,
+  ppsm_p02_minor: 105000,
+  ppsm_p98_minor: 240000,
+  currency: 'CZK',
+}
+
+// District-фикстура: 2 зоны по ВСЕМ объектам bbox; areas намеренно
+// ПУСТЫ — choropleth-заливка и geojson-запрос должны идти только по
+// districts (доказательство переключения источника на PB-11).
+const DISTRICTS = [
+  { zone_id: 1, count: 5, dev_class: 'far_above', mixed: false, ppsm_minor: 900000, avg_price_minor: 9000000 },
+  { zone_id: 2, count: 6, dev_class: 'below', mixed: false, ppsm_minor: 100000, avg_price_minor: 5200000 },
+]
+
+const MAP = {
+  mode: 'points',
+  total: 1,
+  points: [
+    {
+      id: 1,
+      lat: 50.051,
+      lng: 14.441,
+      dev_class: 'below',
+      has_valuation: true,
+      price_minor: 850000000,
+      currency: 'CZK',
+      area_sqm: 54,
+      ppsm_minor: 15740741,
+    },
+  ],
+  cells: [],
+  areas: [],
+  districts: DISTRICTS,
+  ppsm_stats: PPSM,
+}
+
+const OBJ = {
+  id: 1,
+  country: 'CZ',
+  deal_type: 'sale',
+  zone_id: 1,
+  zone_name: 'Praha',
+  address: 'Test 1',
+  area_sqm: 54,
+  rooms: 2,
+  price_minor: 850000000,
+  currency: 'CZK',
+  price_display: null,
+  valuation: null,
+  not_modeled: false,
+  hazard: null,
+  status: 'active',
+  lat: 50.051,
+  lng: 14.441,
+  geom_kind: 'point',
+  geo_confidence: 'street',
+  first_seen_at: '2026-09-09T12:00:00Z',
+  last_seen_at: '2026-09-09T12:00:00Z',
+  delisted_at: null,
+  delisted_reason: null,
+  cover_photo: null,
+  attributes: { condition: 'good', floor: '3', year_built: '1998' },
+}
+
+const MIN_STYLE = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
+}
+
+function mockPB11(page: Page) {
+  void page.route('**/tiles.openfreemap.org/**', (route) => {
+    if (route.request().url().includes('/styles/')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MIN_STYLE) })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+  void page.route('**/api/**', (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/\/+$/, '')
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (p.endsWith('/api/meta')) return json(META)
+    if (p.endsWith('/api/objects/map')) return json(MAP)
+    if (/\/api\/objects\/\d+$/.test(p)) return json(OBJ)
+    if (p.endsWith('/api/objects')) {
+      return json({ total: 1, page: 1, per_page: 50, objects: [OBJ] })
+    }
+    if (p.includes('/api/zones/geojson')) {
+      return json({ type: 'FeatureCollection', features: [] })
+    }
+    return route.fulfill({ status: 404, body: 'no' })
+  })
+}
+
+// --- Пункт 1: дефолтный вид — choropleth по districts, маркеров нет.
+
+test('PB11-1: дефолтный вид — choropleth по districts, маркеров нет', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB11(page)
+  // Route перехвата регистрируется ПОСЛЕ mockPB11: Playwright диспатчит
+  // первым последним зарегистрированным роутом — geojson уходит сюда.
+  const ids: number[] = []
+  void page.route('**/api/zones/geojson*', (route) => {
+    ids.push(...new URL(route.request().url()).searchParams.get('ids')!.split(',').map(Number))
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ type: 'FeatureCollection', features: [] }),
+    })
+  })
+  await page.goto('/')
+  await page.waitForSelector('.map-canvas', { timeout: 20_000 })
+  // Choropleth-источник — districts: geojson запрошен по зонам districts
+  // (areas пусты — если бы choropleth читал areas, запроса не было бы).
+  await expect.poll(() => ids.length, { timeout: 10_000 }).toBeGreaterThan(0)
+  expect([...ids].sort((a, b) => a - b)).toEqual([1, 2])
+  // Дефолтный вид Valuo: номерных маркеров на карте НЕТ (opt-in PB-11).
+  await expect(page.locator('.map-pin')).toHaveCount(0)
+})
+
+// --- Пункт 1: маркеры opt-in — 8-й чекбокс «Markery objektů», по
+// умолчанию выключен; включение возвращает пины, выключение скрывает.
+
+test('PB11-2: маркеры opt-in — чекбокс включает и скрывает пины', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB11(page)
+  await page.goto('/')
+  await page.waitForSelector('.map-page', { timeout: 20_000 })
+  // По умолчанию маркеров нет; в поповере 8 чекбоксов, 8-й — маркеры.
+  await expect(page.locator('.map-pin')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  const panel = page.locator('.map-layers')
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
+  const cb = panel.getByLabel('Markery objektů')
+  await expect(cb).not.toBeChecked()
+  // Включение — пины появляются (функционал сохранён: режим points).
+  await cb.check()
+  await expect(page.locator('.map-pin')).toHaveCount(1, { timeout: 10_000 })
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  // Выключение — пины снова скрыты (обратимость, additive-only).
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await cb.uncheck()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await expect(page.locator('.map-pin')).toHaveCount(0, { timeout: 10_000 })
+})
+
+// --- Пункт 2: шапка полупрозрачна (Valuo) и функциональность цела.
+
+test('PB11-3: шапка translucent (bg-card/70 + blur), функциональность цела', async ({ page }, testInfo) => {
+  pinLocale(page, testInfo)
+  mockPB11(page)
+  await page.goto('/')
+  await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
+  const header = page.locator('.map-header-panel')
+  // Полупрозрачность: фон с альфой 0.7 (bg-card/70; Chrome сериализует
+  // color-mix как rgba()/oklab()/color(srgb …) — утверждаем хвост «0.7)»)
+  // и применённый backdrop-blur.
+  const styles = await header.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      bg: cs.backgroundColor,
+      blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
+    }
+  })
+  expect(styles.bg, `backgroundColor должен быть полупрозрачным (альфа 0.7), получено ${styles.bg}`).toMatch(/0\.7\)$/)
+  expect(styles.blur).toContain('blur')
+  // Функциональность сохранена: вордмарк, поиск, сегмент, heart, Filtrovat.
+  await expect(header.locator('text=propertyboss')).toBeVisible()
+  await expect(header.locator('.map-search input')).toBeVisible()
+  const rent = header.getByRole('button', { name: 'Pronájem', exact: true })
+  await expect(rent).toBeVisible()
+  await rent.click()
+  await expect(rent).toHaveAttribute('aria-pressed', 'true')
+  await expect(header.locator('.map-heart')).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
+})

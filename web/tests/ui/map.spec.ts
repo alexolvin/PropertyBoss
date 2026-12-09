@@ -22,6 +22,14 @@ async function enableSheet(page: Page) {
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
 }
 
+// PB-11 (пункт 1): маркеры — opt-in; включаем чекбоксом «Markery
+// objektů» в поповере «Vrstvy» перед сценариями с пинами.
+async function enableMarkers(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Markery objektů').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -142,6 +150,8 @@ test('U35: метка → лист mid с карточкой', async ({ page }, 
   pinLocale(page, testInfo)
   mockMap(page)
   await page.goto('/')
+  // PB-11 (пункт 1): маркеры opt-in — включаем до ожидания пина.
+  await enableMarkers(page)
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
   // PB-10 (пункт 2): шторка opt-in — включаем до клика по метке.
   await enableSheet(page)
@@ -219,6 +229,9 @@ test('D-1: 250 зон — geojson режется на чанки ≤200', async 
     total: 250,
     points: [],
     areas: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
+    // PB-11 (пункт 1): choropleth читает districts — фикстура дублирует
+    // areas (те же 250 зон) для проверки чанковки geojson.
+    districts: Array.from({ length: 250 }, (_, i) => ({ zone_id: i + 1, count: 5, dev_class: 'near', mixed: false })),
   }
   void page.route('**/tiles.openfreemap.org/**', (route) => {
     if (route.request().url().includes('/styles/')) {
@@ -256,6 +269,8 @@ test('D-1: ошибка geojson — сообщение и кнопка «Пов�
     ...MAP,
     points: [],
     areas: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
+    // PB-11 (пункт 1): choropleth читает districts — та же зона.
+    districts: [{ zone_id: 1, count: 5, dev_class: 'near', mixed: false }],
   }
   void page.route('**/tiles.openfreemap.org/**', (route) => {
     if (route.request().url().includes('/styles/')) {

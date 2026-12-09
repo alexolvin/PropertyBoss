@@ -28,6 +28,15 @@ async function enableSheet(page: Page) {
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
 }
 
+// PB-11 (пункт 1): маркеры — opt-in; включаем чекбоксом «Markery
+// objektů» в поповере «Vrstvy» перед сценариями с пинами (попап,
+// aria-label, клик).
+async function enableMarkers(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Markery objektů').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -462,8 +471,8 @@ test('PB1-5: слои — включение, запрос кадастра и �
   await expect(panel).toBeVisible()
   // PB-8 (пункт 2): 4-й чекбокс — легенда отклонений (opt-in слой).
   // PB-9 (пункт 2): чекбоксы KPI-полосы и панели разделов; PB-10 (пункт 2):
-  // чекбокс нижней панели — всего 7.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  // чекбокс нижней панели; PB-11 (пункт 1): чекбокс маркеров — всего 8.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
   await panel.getByLabel('Katastr (ČÚZK)').check()
   await expect.poll(() => m.cadastralHits(), { timeout: 10_000 }).toBeGreaterThan(0)
   await expect.poll(() => decodedHash(page)).toContain('layers=base,cadastral')
@@ -494,6 +503,8 @@ test('PB1-6: попап пина — карточка, aria-label пина и п
   // PB-10 (пункт 2): шторка opt-in — включаем (collapseSheet работает
   // только с существующей ручкой).
   await enableSheet(page)
+  // PB-11 (пункт 1): маркеры opt-in — включаем до ожидания пина.
+  await enableMarkers(page)
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
   const pin = page.locator('.map-pin').first()
   // Осмысленный aria-label: класс отклонения + цена (символ валюты
@@ -585,11 +596,15 @@ test('PB1-7: KPI — без агрегатов сервера строка ск�
   pinRu(page)
   mockPB1(page, { mapBody: { ...MAP, ppsm_stats: null } })
   await page.goto('/')
+  // PB-11 (пункт 1): маркеры opt-in — включаем вместе с KPI в одной
+  // сессии поповера; пин служит сигналом загрузки карты.
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Markery objektů').check()
+  await page.locator('.map-layers').getByLabel('Panel statistik').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
   // PB-9 (пункт 2): KPI opt-in — включаем; без агрегатов сервера
   // строка по-прежнему скрыта.
-  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
-  await page.getByLabel('Panel statistik').check()
   await expect(page.locator('.map-kpi')).toHaveCount(0)
 })
 

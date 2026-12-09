@@ -26,6 +26,14 @@ async function enableSheet(page: Page) {
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
 }
 
+// PB-11 (пункт 1): маркеры — opt-in; включаем чекбоксом «Markery
+// objektů» в поповере «Vrstvy» перед сценариями с номерными маркерами.
+async function enableMarkers(page: Page) {
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+  await page.locator('.map-layers').getByLabel('Markery objektů').check()
+  await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
+}
+
 const META = {
   currencies: [{ code: 'CZK', exponent: 2 }],
   countries: ['CZ'],
@@ -68,6 +76,8 @@ const MAP = {
   points: [],
   cells: CELLS,
   areas: AREAS,
+  // PB-11 (пункт 1): choropleth читает districts — та же фикстура зон.
+  districts: AREAS,
   ppsm_stats: {
     n: 120,
     avg_minor: 152000,
@@ -197,6 +207,8 @@ test('PB7-2: функционал поиска и сегмент-pill целы (
 // expanded — поведение cells-маркера PB-1 сохранено).
 test('PB7-3: номерные маркеры приглушены, но видимы и кликабельны', async ({ page }) => {
   await page.goto('/')
+  // PB-11 (пункт 1): маркеры opt-in — включаем до ожидания маркеров.
+  await enableMarkers(page)
   await page.waitForSelector('.map-pin-count', { timeout: 20_000 })
   const pins = page.locator('.map-pin-count')
   expect(await pins.count()).toBe(CELLS.length)
@@ -237,6 +249,8 @@ test.describe('choropleth-навигация', () => {
 
   test('PB7-4: клик по полигону зоны — #/zones/{id} (маркеры не мешают)', async ({ page }) => {
     await page.goto('/')
+    // PB-11 (пункт 1): маркеры opt-in — сценарий «живые маркеры» включает.
+    await enableMarkers(page)
     await page.waitForSelector('.map-pin-count', { timeout: 20_000 })
     await page.waitForTimeout(1500)
     // Южная полоса (green, zone 4): точка клика вне номерных маркеров.

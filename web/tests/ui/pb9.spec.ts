@@ -145,8 +145,9 @@ test('PB9-1: карта по умолчанию — KPI и панель разд
   // PB-10 (пункт 1): подписи chrome карты фиксированы вне локали — чешские.
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
-  // PB-10 (пункт 2): + чекбокс нижней панели — всего 7.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  // PB-10 (пункт 2): + чекбокс нижней панели; PB-11 (пункт 1): + чекбокс
+  // маркеров — всего 8.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
   const kpiCb = panel.getByLabel('Panel statistik')
   const tabCb = panel.getByLabel('Panely sekcí')
   await expect(kpiCb).not.toBeChecked()

@@ -63,6 +63,8 @@ const MAP = {
   points: [],
   cells: [],
   areas: AREAS,
+  // PB-11 (пункт 1): choropleth читает districts — та же фикстура зон.
+  districts: AREAS,
   ppsm_stats: {
     n: 120,
     avg_minor: 152000,

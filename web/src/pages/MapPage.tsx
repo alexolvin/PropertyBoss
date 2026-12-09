@@ -14,7 +14,7 @@ import {
   listObjects,
   type DevClass,
   type GeocodeResult,
-  type MapArea,
+  type MapDistrict,
   type MapPoint,
   type MapResponse,
   type Meta,
@@ -516,6 +516,11 @@ export default function MapPage({
   // чекбокс в поповере «Vrstvy»; состояние шторки/сортировка/список
   // сохранены полностью — чекбокс включает обратно.
   const [sheetOn, setSheetOn] = useState(false)
+  // PB-11 (пункт 1): маркеры объектов/количества — opt-in (дефолтный
+  // вид Valuo — district-choropleth без маркеров): по умолчанию ВЫКЛ,
+  // чекбокс «Markery objektů» в поповере «Vrstvy»; пины/ячейки, их
+  // aria и клики сохранены полностью — чекбокс включает обратно.
+  const [markersOn, setMarkersOn] = useState(false)
   // PB-4 (пункт 2): поповер «О карте» у круглого info-контрола.
   const [aboutOpen, setAboutOpen] = useState(false)
   // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
@@ -843,52 +848,59 @@ export default function MapPage({
       markersRef.current.push(mk)
     }
 
-    if (data.mode === 'points') {
-      for (const p of data.points) {
-        // PB-1 (пункт 6): осмысленный aria-label — класс отклонения +
-        // цена; клик открывает попап-карточку и шторку.
-        const priceTxt =
-          p.price_minor != null && p.currency
-            ? formatMoney(p.price_minor, p.currency, expOf(p.currency), locale)
-            : t('objects.no_price')
-        addPin(
-          p.lng,
-          p.lat,
-          p.dev_class,
-          () => {
-            void getObject(p.id).then((o) => {
-              setSelected(o)
-              setSheet('mid')
-              openPopup(p, o)
-            })
-          },
-          undefined,
-          `${t(`map.class_${p.dev_class}`)}, ${priceTxt}`,
-        )
-      }
-    } else {
-      for (const c of data.cells) {
-        const cls = (c.mixed ? 'none' : c.dev_class) ?? 'none'
-        // PB-7 (пункт 2): номерные маркеры количества поверх choropleth —
-        // вторичный слой: приглушены (opacity 0.7 через Marker API + меньший
-        // шрифт map-pin-count), кликабельность цела.
-        addPin(
-          c.lng,
-          c.lat,
-          cls,
-          () => setSheet('expanded'),
-          String(c.count),
-          `${t(`map.class_${cls}`)}, ${c.count} ${t('objects.count_word', { count: c.count })}`,
-          'map-pin-count',
-          0.7,
-        )
+    // PB-11 (пункт 1): маркеры — opt-in; по умолчанию OFF (дефолтный
+    // вид Valuo — district-choropleth без номерных маркеров).
+    if (markersOn) {
+      if (data.mode === 'points') {
+        for (const p of data.points) {
+          // PB-1 (пункт 6): осмысленный aria-label — класс отклонения +
+          // цена; клик открывает попап-карточку и шторку.
+          const priceTxt =
+            p.price_minor != null && p.currency
+              ? formatMoney(p.price_minor, p.currency, expOf(p.currency), locale)
+              : t('objects.no_price')
+          addPin(
+            p.lng,
+            p.lat,
+            p.dev_class,
+            () => {
+              void getObject(p.id).then((o) => {
+                setSelected(o)
+                setSheet('mid')
+                openPopup(p, o)
+              })
+            },
+            undefined,
+            `${t(`map.class_${p.dev_class}`)}, ${priceTxt}`,
+          )
+        }
+      } else {
+        for (const c of data.cells) {
+          const cls = (c.mixed ? 'none' : c.dev_class) ?? 'none'
+          // PB-7 (пункт 2): номерные маркеры количества поверх choropleth —
+          // вторичный слой: приглушены (opacity 0.7 через Marker API + меньший
+          // шрифт map-pin-count), кликабельность цела.
+          addPin(
+            c.lng,
+            c.lat,
+            cls,
+            () => setSheet('expanded'),
+            String(c.count),
+            `${t(`map.class_${cls}`)}, ${c.count} ${t('objects.count_word', { count: c.count })}`,
+            'map-pin-count',
+            0.7,
+          )
+        }
       }
     }
 
     // PB-1 (пункт 5): вес тепловой карты обновляется вместе с данными.
     ensureHeatLayer(map, data, stateRef.current.layers.includes('heat'))
 
-    const ids = data.areas.map((a) => a.zone_id)
+    // PB-11 (пункт 1): choropleth по районам — зоны (районы) по ВСЕМ
+    // объектам bbox (любой geo_confidence), а не только по area-типам
+    // (districts — additive-рядом с areas; полигоны те же zones.geom).
+    const ids = (data.districts ?? []).map((d) => d.zone_id)
     setZoneError(null)
     if (ids.length === 0) {
       areaGjRef.current = null
@@ -899,8 +911,8 @@ export default function MapPage({
     }
     void getZonesGeoJSON(ids)
       .then((fc) => {
-        const byId = new Map<number, MapArea>()
-        for (const a of data.areas) byId.set(a.zone_id, a)
+        const byId = new Map<number, MapDistrict>()
+        for (const d of data.districts ?? []) byId.set(d.zone_id, d)
         const features = fc.features.map((f) => ({
           ...f,
           properties: {
@@ -909,6 +921,7 @@ export default function MapPage({
             mixed: byId.get(f.properties.id)?.mixed ?? false,
             dev_class: byId.get(f.properties.id)?.dev_class ?? 'none',
             // PB-6 (пункт 1): цена за м² зоны для choropleth.
+            // PB-11 (пункт 1): теперь по districts (все объекты зоны).
             ppsm_minor: byId.get(f.properties.id)?.ppsm_minor ?? null,
           },
         }))
@@ -931,7 +944,7 @@ export default function MapPage({
         }
       })
     // eslint-disable-line react-hooks/exhaustive-deps
-  }, [data, zonesRetry])
+  }, [data, zonesRetry, markersOn])
 
   useEffect(() => {
     if (highlightId && mapRef.current) {
@@ -1253,7 +1266,7 @@ export default function MapPage({
               .map-search остаётся в DOM и интерактивен для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
-          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-3 py-2 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
+          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card/70 px-3 py-2 backdrop-blur-md lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
             {/* PB-4 (пункт 1) + PB-6 (пункт 3): вордмарк, сегмент-пилюди
                 существующего фильтра deal_type, heart, Filtrovat — внутри
                 единой панели шапки (раньше — отдельные full-width блоки).
@@ -1679,6 +1692,17 @@ export default function MapPage({
                 onChange={(e) => setSheetOn(e.target.checked)}
               />
               Panel seznamu
+            </label>
+            {/* PB-11 (пункт 1): маркеры точек/ячеек — opt-in (дефолтный
+                вид Valuo — choropleth по районам без маркеров); pin-логика
+                и попапы сохранены полностью — чекбокс включает обратно. */}
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={markersOn}
+                onChange={(e) => setMarkersOn(e.target.checked)}
+              />
+              Markery objektů
             </label>
             {cadastralError && (
               <div className="mt-1 text-[13px] text-destructive">{cadastralError}</div>

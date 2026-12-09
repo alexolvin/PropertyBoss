@@ -446,6 +446,22 @@ export interface MapArea {
 }
 
 /**
+ * PB-11 (пункт 1): district-агрегат — зона и метрики по ВСЕМ объектам
+ * зоны (любой geo_confidence): количество, класс большинства, цена
+ * за м² (sum/sum), средняя цена. Опционально в MapResponse: старые
+ * мок-фикстуры и серверы до PB-11 его не содержат (choropleth
+ * использует areas — прежнее поведение PB-6).
+ */
+export interface MapDistrict {
+  zone_id: number
+  count: number
+  dev_class: DevClass | null
+  mixed: boolean
+  ppsm_minor?: number | null
+  avg_price_minor?: number | null
+}
+
+/**
  * PB-1 (пункт 7): KPI области — агрегаты цены за м² по всему
  * отфильтрованному множеству (не по отображаемым точкам). При n = 0
  * агрегаты null; валюта — мода по множеству.
@@ -470,6 +486,9 @@ export interface MapResponse {
   points: MapPoint[]
   cells: MapCell[]
   areas: MapArea[]
+  // PB-11 (пункт 1): district-агрегаты (choropleth по районам);
+  // опционально — старые мок-фикстуры остаются валидными.
+  districts?: MapDistrict[]
   // PB-1: присутствует в ответах сервера с KPI области; опционально,
   // чтобы старые мок-фикстуры тестов оставались валидными.
   ppsm_stats?: PpsmStats | null

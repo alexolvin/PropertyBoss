@@ -143,9 +143,10 @@ test('PB10-1: нижняя панель opt-in — скрыта по умолч�
   // Valuo нижней панели не имеет — по умолчанию её нет.
   await expect(page.locator('.map-sheet')).toHaveCount(0)
   // Opt-in чекбоксом в поповере «Vrstvy»: 7-й, по умолчанию выключен.
+  // PB-11 (пункт 1): + чекбокс маркеров — всего 8.
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(7)
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
   const cb = panel.getByLabel('Panel seznamu')
   await expect(cb).not.toBeChecked()
   await cb.check()
@@ -204,6 +205,8 @@ test('PB10-3: типографика — в chrome карты нет кирил�
   await panel.getByLabel('Legenda odchylek').check()
   await panel.getByLabel('Panel statistik').check()
   await panel.getByLabel('Panel seznamu').check()
+  // PB-11 (пункт 1): маркеры opt-in — включаем для проверки попапа пина.
+  await panel.getByLabel('Markery objektů').check()
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   // Попап пина: ключи — чешские; значения (комнаты/состояние) — i18n.
   await page.locator('.map-pin').first().click()
