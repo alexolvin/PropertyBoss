@@ -1,10 +1,11 @@
-// PB-23 (пункт 3) — per-object estimate-пины z16 + object-сайдбар
-// (data-gap per-object цен; .map-pin-round CSS — заготовка PB-22 §2).
+// PB-23 (пункт 3) — per-object estimate-пины z16 + object-сайдбар.
+// PB-25: пер-объектный пин с ценой — Valuo pink-rect .map-pin-object
+// (js-pin-flat: house-иконка + лейбл «X,X mil. Kč»); без цены —
+// round-fallback .map-pin-round-active (inner red-light #FF7585;
+// решение владельца 10.12: только активные).
 // Приёмка:
-// 1. На z16 видны круглые пер-объектные пины .map-pin-round
-//    (.map-pin-round-active — inner red-light #FF7585; решение
-//    владельца 10.12: только активные); white-кольцо 40×40; без
-//    текста — цена и точный адрес в aria-label (Valuo);
+// 1. На z16 видны пер-объектные пины .map-pin-object (pink-rect +
+//    цена в лейбле); цена и точный адрес — также в aria-label;
 // 2. Порог зума: при z < 16 (meta default_zoom 15) пер-объектных
 //    пинов нет (ряд object_points непуст в моке — гейт на фронте);
 // 3. Клик по пину — object-сайдбар: шторка открывается (setSheetOn,
@@ -133,8 +134,8 @@ const ZONE11 = {
     source: 'test',
   },
   n_objects: 120,
-  median_price_minor: 75000000,
-  avg_price_minor: 90000000,
+  median_price_minor: 7500000000,
+  avg_price_minor: 9000000000,
   avg_ppsm_minor: 15000000,
   currency: 'CZK',
   trend_down_share: 0.25,
@@ -150,30 +151,30 @@ const OBJ_POINTS = [
     id: 201,
     lat: 50.081,
     lng: 14.43,
-    price_minor: 7500000,
+    price_minor: 750000000,
     currency: 'CZK',
     area_sqm: 62,
-    ppsm_minor: 120968,
+    ppsm_minor: 12096800,
     address: 'Výstaviště 391, Praha 7 - Bubeneč',
   },
   {
     id: 202,
     lat: 50.076,
     lng: 14.428,
-    price_minor: 12500000,
+    price_minor: 1250000000,
     currency: 'CZK',
     area_sqm: 88,
-    ppsm_minor: 142045,
+    ppsm_minor: 14204500,
     address: 'Milotická 12, Praha 6',
   },
   {
     id: 203,
     lat: 50.084,
     lng: 14.432,
-    price_minor: 4200000,
+    price_minor: 420000000,
     currency: 'CZK',
     area_sqm: 45,
-    ppsm_minor: 93333,
+    ppsm_minor: 9333300,
     address: 'Litovolská 3, Praha 5',
   },
 ]
@@ -304,27 +305,26 @@ async function cssOf(page: Page, selector: string, prop: string): Promise<string
 }
 
 test.describe('PB-23 — per-object estimate-пины z16 + object-сайдбар', () => {
-  // Пункт 3 (пины): на z16 видны круглые пер-объектные маркеры —
-  // white-кольцо + inner red-light (активные); цена и адрес — в
-  // aria-label; без текста в DOM.
-  test('PB26-1: per-object пины видны на z16 — red-light и aria-адрес', async ({ page }, testInfo) => {
+  // Пункт 3 (пины): на z16 видны пер-объектные маркеры Valuo
+  // pink-rect (js-pin-flat): house-иконка + цена «X,X mil. Kč» в
+  // лейбле; цена и адрес — также в aria-label.
+  test('PB26-1: per-object пины видны на z16 — pink-rect и цена', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
-    await expect(page.locator('.map-pin-round')).toHaveCount(3, { timeout: 20_000 })
-    // White-кольцо 40×40 + inner red-light #FF7585 (активные — решение
-    // владельца 10.12: только active).
-    expect(await cssOf(page, '.map-pin-round', 'width')).toBe('40px')
-    expect(await cssOf(page, '.map-pin-round', 'height')).toBe('40px')
-    expect(await cssOf(page, '.map-pin-round', 'background-color')).toBe('rgb(255, 255, 255)')
-    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'background-color')).toBe(
-      'rgb(255, 117, 133)',
-    )
-    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'width')).toBe('32px')
-    // Без текста (Valuo: цена/адрес — не в DOM пина).
-    await expect(page.locator('.map-pin-round').first()).toHaveText('')
-    // aria-label: цена + точный адрес ( Valuo: идентифицирует объект).
+    await expect(page.locator('.map-pin-object')).toHaveCount(3, { timeout: 20_000 })
+    // Pink-rect (Valuo js-pin-flat): фон --valuo-pink #F0A3B5,
+    // rounded 8px; chip 22×22 с house-иконкой; лейбл — цена formatMil.
+    expect(await cssOf(page, '.map-pin-object', 'background-color')).toBe('rgb(240, 163, 181)')
+    expect(await cssOf(page, '.map-pin-object', 'border-radius')).toBe('8px')
+    expect(await cssOf(page, '.map-pin-object .map-pin-chip', 'width')).toBe('22px')
+    expect(await cssOf(page, '.map-pin-object .map-pin-chip', 'height')).toBe('22px')
+    await expect(page.locator('.map-pin-object .map-pin-chip svg')).toHaveCount(3)
+    // Цена: формат «7,50 mil. Kč» (en: «7.50 mil. Kč») — formatMil.
+    const label = await page.locator('.map-pin-object .map-pin-label').first().textContent()
+    expect(label).toMatch(/^7[.,]50 mil\. Kč$/)
+    // aria-label: цена + точный адрес (Valuo: идентифицирует объект).
     // Валюта — код «CZK» в обеих локалях (formatMoney → Intl currency
     // style; «Kč» — только путь currencySymbol, здесь не используется).
-    const aria = await page.locator('.map-pin-round').first().getAttribute('aria-label')
+    const aria = await page.locator('.map-pin-object').first().getAttribute('aria-label')
     expect(aria).toContain('Výstaviště 391, Praha 7 - Bubeneč')
     expect(aria).toContain('CZK')
   })
@@ -335,6 +335,7 @@ test.describe('PB-23 — per-object estimate-пины z16 + object-сайдба�
   test('PB26-2: при z15 пер-объектных пинов нет (порог зума)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META15)
     await expect(page.locator('.map-pin-round')).toHaveCount(0)
+    await expect(page.locator('.map-pin-object')).toHaveCount(0)
     // Зоны при z15 тоже скрыты (существующий порог — регресс-гейт).
     await expect(page.locator('.map-pin-estimate')).toHaveCount(0)
   })
@@ -344,8 +345,8 @@ test.describe('PB-23 — per-object estimate-пины z16 + object-сайдба�
   // адрес объекта (getObject).
   test('PB26-3: клик по пину — object-сайдбар с ценой и адресом', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
-    await expect(page.locator('.map-pin-round')).toHaveCount(3, { timeout: 20_000 })
-    await page.locator('.map-pin-round').first().click()
+    await expect(page.locator('.map-pin-object')).toHaveCount(3, { timeout: 20_000 })
+    await page.locator('.map-pin-object').first().click()
     // Шторка раскрыта (setSheetOn + sheet='mid') и карточка на месте.
     await expect(page.locator('.map-sheet')).toBeVisible({ timeout: 10_000 })
     const card = page.locator('.sheet-card')

@@ -88,6 +88,10 @@
   --valuo-ink: #0f2830;
   --valuo-dark-teal: #014751;
   --valuo-white: #ffffff;
+  /* PB-25: палитра Valuo close-zoom — оливковый estimate-круг и
+     розовый sale-rect ( Valuo js-pin-estimate / js-pin-flat). */
+  --valuo-olive: #a5b635;
+  --valuo-pink: #f0a3b5;
   /* Data-viz (choropleth + слои карты) — theme-инвариантны; единственный
      источник для MapPage (choroColors/choroBorder/…) и .map-grad. */
   --pb-choro-c0: #b2d8a0;
@@ -472,9 +476,16 @@
     /* Valuo: rounded-md */
     border-radius: 6px;
   }
+  /* PB-25: estimate-чип := Valuo olive-КРУГ (js-pin-estimate):
+     круг 26×26 + star-иконка white (вместо violet-квадрата PB-22 —
+     директива владельца 10.12 «рендер в стиле Valuo»). */
   .map-pin-estimate .map-pin-chip {
-    background: var(--valuo-violet); /* violet (Valuo §4) */
+    background: var(--valuo-olive);
     color: var(--valuo-white);
+    width: 26px;
+    height: 26px;
+    margin-right: 6px;
+    border-radius: 9999px;
   }
   .map-pin-zone-count .map-pin-chip {
     background: var(--valuo-grey-light); /* grey-light */
@@ -531,6 +542,64 @@
   .map-pin-round-sold .map-pin-round-inner {
     background: var(--valuo-yellow-light); /* yellow-light */
     color: var(--valuo-ink); /* ink на светлом фоне */
+  }
+
+  /* --- PB-25: per-object sale-пин := Valuo pink-rect (js-pin-flat):
+     розовый rect + white house-иконка + цена «X,X mil. Kč» в лейбле.
+     Fallback без цены — round-маркер выше (не регресс). */
+  .map-pin-object {
+    display: flex;
+    align-items: center;
+    padding: 3px 10px 3px 3px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--valuo-pink);
+    box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
+    font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--valuo-white);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .map-pin-object .map-pin-chip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.25);
+    color: var(--valuo-white);
+  }
+  .map-pin-object .map-pin-label {
+    color: var(--valuo-white);
+  }
+  .map-pin-object .map-pin-chip svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* --- PB-25: odhad-карточка сайдбара (Valuo «Valuo® cenový odhad»:
+     «Aktuální odhad» + крупное значение violet + цена за м²). */
+  .map-sidebar-odhad-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--valuo-grey-green);
+  }
+  .map-sidebar-odhad-val {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    color: var(--valuo-violet);
+  }
+  .map-sidebar-odhad-pps {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--valuo-ink);
   }
 
   /* --- PB-22 §3: сайдбар := Valuo object-структура (секции а–ж):

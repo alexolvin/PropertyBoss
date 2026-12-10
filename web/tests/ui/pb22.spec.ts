@@ -1,10 +1,11 @@
 // Last modified: 2026-12-10
 // PB-22 §2 — дизайн-унификация пинов: composite Valuo (white-card +
-// цветной chip 22×22 + лейбл Helvetica/Arial 12px #0F2830 weight 400,
+// цветной chip + лейбл Helvetica/Arial 12px #0F2830 weight 400,
 // НЕ Montserrat) вместо плоских пилюль PB-21. Приёмка:
 // 1. estimate-пин — composite: white-card (rounded-lg, shadow), chip
-//    22×22 rounded-md violet #6E57B2 + white house-svg, лейбл
-//    «Ø Y tis. Kč/m²» Helvetica/Arial 12px/400 #0F2830;
+//    (PB-25: Valuo olive-круг 26×26 + white star-svg — директива
+//    владельца 10.12), лейбл «Ø Y tis. Kč/m²» Helvetica/Arial
+//    12px/400 #0F2830;
 // 2. count-пин — composite с той же card; chip: red-light #FF7585
 //    (зона с активными объявлениями, .map-pin-zone-sale) | grey-light
 //    #E5EBF2 + dark-teal #014751 иконка (остальные);
@@ -242,7 +243,7 @@ async function cssOf(page: Page, selector: string, prop: string): Promise<string
 
 test.describe('PB-22 §2 — composite-пины Valuo (card+chip+label)', () => {
   // Пункт 1: estimate-пин = composite: white-card rounded-lg + chip
-  // 22×22 rounded-md violet #6E57B2 + white svg-иконка + лейбл
+  // (PB-25: Valuo olive-круг 26×26 + white star-svg) + лейбл
   // Helvetica/Arial 12px/400 #0F2830 (не Montserrat).
   test('PB22-1: estimate-пин — composite card+chip+label', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
@@ -253,11 +254,12 @@ test.describe('PB-22 §2 — composite-пины Valuo (card+chip+label)', () => 
     // Card: white, rounded-lg 8px.
     expect(await cssOf(page, '.map-pin-estimate', 'background-color')).toBe('rgb(255, 255, 255)')
     expect(await cssOf(page, '.map-pin-estimate', 'border-radius')).toBe('8px')
-    // Chip: 22×22, rounded-md 6px, violet #6E57B2.
-    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'width')).toBe('22px')
-    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'height')).toBe('22px')
-    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'border-radius')).toBe('6px')
-    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'background-color')).toBe('rgb(110, 87, 178)')
+    // Chip: PB-25 — Valuo olive-КРУГ 26×26 (js-pin-estimate),
+    // rounded-full, olive #A5B635 (директива владельца 10.12).
+    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'width')).toBe('26px')
+    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'height')).toBe('26px')
+    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'border-radius')).toBe('9999px')
+    expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'background-color')).toBe('rgb(165, 182, 53)')
     // Иконка white на chip'е.
     expect(await cssOf(page, '.map-pin-estimate .map-pin-chip', 'color')).toBe('rgb(255, 255, 255)')
     // Лейбл: Helvetica/Arial 12px/400 #0F2830 — НЕ Montserrat.

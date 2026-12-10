@@ -67,6 +67,21 @@ export function formatNumberOnly(
   return new Intl.NumberFormat(locale, opts).format(value)
 }
 
+// PB-25: цена в миллионах (Valuo: «9,35 mil. Kč») — sale-пины и odhad-
+// карточка панели. Знаков после запятой — 2 (Valuo-формат); валюта —
+// через currencySymbol («Kč» для CZK, прецедент PB-8).
+export function formatMil(
+  minor: number | null,
+  currency: string | null,
+  exponent: number,
+  locale: string,
+): string {
+  if (minor === null || currency === null) return '—'
+  const value = minor / 10 ** exponent / 1_000_000
+  const opts = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+  return `${new Intl.NumberFormat(locale, opts).format(value)} mil. ${currencySymbol(currency)}`
+}
+
 export function formatDate(iso: string | null, locale: string): string {
   if (!iso) return '—'
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso))

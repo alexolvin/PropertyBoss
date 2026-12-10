@@ -24,6 +24,7 @@ import {
 } from '../api'
 import {
   currencySymbol,
+  formatMil,
   formatMoney,
   formatMoneySymbol,
   formatNumberOnly,
@@ -84,6 +85,9 @@ const SIDEBAR_ATTR_KEYS: Array<[string, string]> = [
   ['floors', 'Počet podlaží'],
   ['energy_class', 'Energ. náročnost'],
   ['has_elevator', 'Výtah'],
+  // PB-25: Valuo-атрибут «Sklep» — строка рендерится только при наличии
+  // данных (live SQL 10.12: sklep_key=0 — скрыта; не фабрикуем).
+  ['sklep', 'Sklep'],
 ]
 
 type SheetPos = 'collapsed' | 'mid' | 'expanded'
@@ -452,6 +456,10 @@ const PIN_ICON_HOUSE =
   '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 2 2.5 8.5V10h2v8H9v-5h2v5h4.5v-8h2V8.5Z"/></svg>'
 const PIN_ICON_TAG =
   '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9.6 2.4H3.9a1.5 1.5 0 0 0-1.5 1.5v5.7c0 .4.16.78.44 1.06l6.4 6.4a1.5 1.5 0 0 0 2.12 0l5.7-5.7a1.5 1.5 0 0 0 0-2.12l-6.4-6.4a1.5 1.5 0 0 0-1.06-.44Z"/><circle cx="6.6" cy="6.6" r="1.4" fill="currentColor" stroke="none"/></svg>'
+// PB-25: star-иконка estimate-чипа (Valuo js-pin-estimate: оливковый
+// круг + white star — директива владельца 10.12).
+const PIN_ICON_STAR =
+  '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 1.8l2.35 4.9 5.3.72-3.9 3.72.98 5.26L10 13.9l-4.73 2.5.98-5.26-3.9-3.72 5.3-.72Z"/></svg>'
 
 // Центроид полигона зоны (позиция пинов зоны): внешнее кольцо первого
 // полигона — средняя вершина (bounding-box центроид Municipal-границ).
@@ -1700,7 +1708,7 @@ export default function MapPage({
           c[0],
           c[1],
           text,
-          PIN_ICON_HOUSE,
+          PIN_ICON_STAR,
           [0, -18],
           () => openZoneSidebar(id),
         )
@@ -1754,17 +1762,32 @@ export default function MapPage({
           : (priceTxt ?? op.address ?? t('map.no_value'))
       const el = document.createElement('button')
       el.type = 'button'
-      el.className = 'map-pin-round map-pin-round-active'
+      // PB-25: с ценой — Valuo pink-rect (js-pin-flat): house-иконка +
+      // «X,X mil. Kč» в лейбле; без цены — round-маркер PB-22/23
+      // (fallback, не регресс).
+      const hasPrice = op.price_minor != null && cur != null
+      el.className = hasPrice ? 'map-pin-object' : 'map-pin-round map-pin-round-active'
       el.setAttribute('aria-label', aria)
-      // PB-22 §2: round-маркер = white-кольцо + inner цветной круг
-      // (red-light — активные, .map-pin-round-active) с white
-      // house-иконкой; текст — только в aria-label (служебный DOM не
-      // ловится allTextContents()).
-      const inner = document.createElement('span')
-      inner.className = 'map-pin-round-inner'
-      inner.setAttribute('aria-hidden', 'true')
-      inner.innerHTML = PIN_ICON_HOUSE
-      el.append(inner)
+      if (hasPrice) {
+        const chipEl = document.createElement('span')
+        chipEl.className = 'map-pin-chip'
+        chipEl.setAttribute('aria-hidden', 'true')
+        chipEl.innerHTML = PIN_ICON_HOUSE
+        const labelEl = document.createElement('span')
+        labelEl.className = 'map-pin-label'
+        labelEl.textContent = formatMil(op.price_minor, cur, expOf(cur), locale)
+        el.append(chipEl, labelEl)
+      } else {
+        // PB-22 §2: round-маркер = white-кольцо + inner цветной круг
+        // (red-light — активные, .map-pin-round-active) с white
+        // house-иконкой; текст — только в aria-label (служебный DOM не
+        // ловится allTextContents()).
+        const inner = document.createElement('span')
+        inner.className = 'map-pin-round-inner'
+        inner.setAttribute('aria-hidden', 'true')
+        inner.innerHTML = PIN_ICON_HOUSE
+        el.append(inner)
+      }
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
         void getObject(op.id).then((o) => {
@@ -2146,6 +2169,14 @@ export default function MapPage({
         zc.avg_ppsm_minor != null && zc.avg_ppsm_minor > 0
           ? `Ø ${Math.round(zc.avg_ppsm_minor / 100 / 1000).toLocaleString(locale)} tis. ${currencySymbol(cur)}/m²`
           : '—',
+      // PB-25: odhad-карточка (Valuo «cenový odhad») — реальные данные
+      // зоны: медиана цены в «mil. Kč» + цена за м².
+      odhad:
+        zc.median_price_minor != null ? formatMil(zc.median_price_minor, cur, exp, locale) : null,
+      odhadPpsm:
+        zc.avg_ppsm_minor != null && zc.avg_ppsm_minor > 0
+          ? formatMoneySymbol(zc.avg_ppsm_minor, cur, exp, locale)
+          : null,
       count: countTxt,
       trend: zc.trend_down_share != null ? `↓ ${Math.round(zc.trend_down_share * 100)} %` : null,
       // PB-22 §3: секция «Počet aktivních nabídek» (счёт active из
@@ -2551,6 +2582,21 @@ export default function MapPage({
                   <h4 className="map-sidebar-title truncate">{pb21.title}</h4>
                   {pb21.subtitle && <p className="map-sidebar-address">{pb21.subtitle}</p>}
                 </section>
+                {/* PB-25: odhad-карточка (Valuo «Valuo® cenový odhad»:
+                    «Aktuální odhad» + крупное violet-значение + цена за
+                    м²) — реальные данные зоны (медиана + avg ppsm);
+                    без медианы секция скрыта (не фабрикуем). */}
+                {pb21.odhad != null && (
+                  <section className="map-sidebar-card flex flex-col gap-1">
+                    <span className="map-sidebar-odhad-label">Aktuální odhad</span>
+                    <span className="map-sidebar-odhad-val tabular-nums">{pb21.odhad}</span>
+                    {pb21.odhadPpsm != null && (
+                      <span className="map-sidebar-odhad-pps tabular-nums">
+                        Cena za m²: {pb21.odhadPpsm}
+                      </span>
+                    )}
+                  </section>
+                )}
                 {/* в — активные объявления (Valuo: red chip + h5) */}
                 <section>
                   <div className="map-sidebar-head">
