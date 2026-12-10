@@ -363,53 +363,105 @@
     font-size: 0.6875rem;
   }
 
-  /* --- PB-21: пины зон на близком зуме (z ≥ 16) — additive к
-     choropleth и PB-11-маркерам (классы отделены от .map-pin):
-     estimate-пин — оливково-жёлтый круг «Ø Y tis. Kč/m²», count-пин —
-     розовый прямоугольник «N prodejů»/«N objektů». Цвета — визуализация
-     данных, не theme-токены (прецедент choropleth-палитры). */
-  .map-pin-estimate {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 22px;
-    padding: 2px 8px;
-    border: 0;
-    border-radius: 999px;
-    background: #b5b84a;
-    color: #fff;
-    font-size: 0.6875rem;
-    font-weight: 600;
-    line-height: 1.2;
-    white-space: nowrap;
-    cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-  }
+  /* --- PB-21/PB-22 §2: пины зон на близком зуме (z ≥ 16) — additive к
+     choropleth и PB-11-маркерам (классы отделены от .map-pin).
+     PB-22 §2: composite Valuo — white-card (rounded-lg 8px + shadow)
+     с цветным chip 22×22 rounded-md (svg-иконка, mr-2) + лейбл
+     Helvetica Neue/Arial 12px #0F2830 weight 400 (НЕ Montserrat).
+     estimate — violet-семейство (chip #6E57B2, white house-icon);
+     count — grey-light chip (#E5EBF2, dark-teal иконка), red-light
+     (#FF7585) для зон с активными объявлениями (.map-pin-zone-sale;
+     Valuo: красный = сейчас на продаже). Цвета — визуализация данных,
+     не theme-токены (прецедент choropleth-палитры + палитра Valuo §4). */
+  .map-pin-estimate,
   .map-pin-zone-count {
     display: flex;
     align-items: center;
-    justify-content: center;
-    min-height: 24px;
-    padding: 2px 8px;
+    /* Valuo: p-[3px] pr-2 */
+    padding: 3px 8px 3px 3px;
     border: 0;
-    border-radius: 6px;
-    background: #e05a7a;
-    color: #fff;
-    font-size: 0.6875rem;
-    font-weight: 600;
+    /* Valuo: rounded-lg */
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
+    font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    font-weight: 400;
     line-height: 1.2;
+    color: #0f2830;
     white-space: nowrap;
     cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   }
-  /* Красный акцент — зоны с активными объявлениями (Valuo). */
-  .map-pin-zone-sale {
-    background: #d92d4e;
+  .map-pin-estimate .map-pin-chip,
+  .map-pin-zone-count .map-pin-chip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: 8px; /* Valuo: mr-2 */
+    /* Valuo: rounded-md */
+    border-radius: 6px;
+  }
+  .map-pin-estimate .map-pin-chip {
+    background: #6e57b2; /* violet (Valuo §4) */
+    color: #fff;
+  }
+  .map-pin-zone-count .map-pin-chip {
+    background: #e5ebf2; /* grey-light */
+    color: #014751; /* dark-teal */
+  }
+  /* Красный акцент — зоны с активными объявлениями (Valuo: red-light). */
+  .map-pin-zone-count.map-pin-zone-sale .map-pin-chip {
+    background: #ff7585; /* red-light */
+    color: #fff;
+  }
+  .map-pin-chip svg {
+    width: 14px; /* Valuo: w-3.5 */
+    height: 14px;
   }
   /* Подсветка пина зоны, выбранной в боковой панели. */
   .map-pin-zone-active {
     outline: 3px solid rgba(17, 24, 39, 0.85);
     outline-offset: 1px;
+  }
+  /* --- PB-22 §2: круглые per-object маркеры (Valuo 84× на z16):
+     white-кольцо 40×40 rounded-full + shadow, inner цветной круг
+     32×32 (red-light — активные объявления | yellow-light — история
+     продаж) + white svg-иконка, без текста; hover scale-105.
+     Рендер — после обогащения данных (per-object price/area — data-gap
+     ТЗ §2: zone-median — временная замена); CSS готов additive. */
+  .map-pin-round {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
+    cursor: pointer;
+    transition: transform 0.3s ease-out;
+  }
+  .map-pin-round:hover {
+    transform: scale(1.05);
+  }
+  .map-pin-round .map-pin-round-inner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 9999px;
+    color: #fff;
+  }
+  .map-pin-round-active .map-pin-round-inner {
+    background: #ff7585; /* red-light */
+  }
+  .map-pin-round-sold .map-pin-round-inner {
+    background: #ffeeb4; /* yellow-light */
+    color: #0f2830; /* ink на светлом фоне */
   }
 
   .map-leg-item {

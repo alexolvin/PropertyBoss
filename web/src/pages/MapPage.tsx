@@ -393,9 +393,18 @@ const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
 // (≤ 7.6) их нет вовсе (Valuo: country-вид чистый).
 const ZONE_PIN_MIN_ZOOM = 16
 // Палитра пинов — в index.css (.map-pin-estimate/.map-pin-zone-count/
-// .map-pin-zone-sale): оливково-жёлтое семейство estimate, розовое
-// count, красный акцент активных продаж (данные-визуализация, не
-// theme-токены — прецедент choropleth-палитры).
+// .map-pin-zone-sale). PB-22 §2: composite Valuo — white-card + цветной
+// chip 22×22 + лейбл Helvetica/Arial 12px #0F2830 (не Montserrat):
+// estimate — violet-семейство, count — grey-light / red-light (активные
+// продажи; данные-визуализация, не theme-токены — прецедент
+// choropleth-палитры + палитра Valuo §4).
+
+// PB-22 §2: иконки chip'ей (Valuo: svg внутри цветного chip'а/круглого
+// маркера — white на цветном фоне). house — estimate-пин, tag — count-пин.
+const PIN_ICON_HOUSE =
+  '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 2 2.5 8.5V10h2v8H9v-5h2v5h4.5v-8h2V8.5Z"/></svg>'
+const PIN_ICON_TAG =
+  '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9.6 2.4H3.9a1.5 1.5 0 0 0-1.5 1.5v5.7c0 .4.16.78.44 1.06l6.4 6.4a1.5 1.5 0 0 0 2.12 0l5.7-5.7a1.5 1.5 0 0 0 0-2.12l-6.4-6.4a1.5 1.5 0 0 0-1.06-.44Z"/><circle cx="6.6" cy="6.6" r="1.4" fill="currentColor" stroke="none"/></svg>'
 
 // Центроид полигона зоны (позиция пинов зоны): внешнее кольцо первого
 // полигона — средняя вершина (bounding-box центроид Municipal-границ).
@@ -1539,13 +1548,14 @@ export default function MapPage({
     }
   }, [mapZoom, data])
 
-  // PB-21: пины зон (z ≥ 16) — additive к choropleth, не трогают
-  // PB-11-маркеры (отдельный ref/классы):
-  //  • estimate-пин — оливково-жёлтый круг «Ø Y tis. Kč/m²» (цена за м²
-  //    зоны в тысячах, districts ppsm_minor);
-  //  • count-пин — розовый прямоугольник «N prodejů»/«N objektů»
-  //    (districts count); красный акцент, если в зоне есть active-
-  //    объекты (красный акцент Valuo).
+  // PB-21/PB-22 §2: пины зон (z ≥ 16) — additive к choropleth, не
+  // трогают PB-11-маркеры (отдельный ref/классы). PB-22 §2: composite
+  // Valuo (white-card + chip 22×22 + лейбл Helvetica/Arial 12px):
+  //  • estimate-пин — «Ø Y tis. Kč/m²» (цена за м² зоны в тысячах,
+  //    districts ppsm_minor), chip violet + house-иконка;
+  //  • count-пин — «N prodejů»/«N objektů» (districts count), chip
+  //    tag-иконка; red-light, если в зоне есть active-объекты
+  //    (Valuo: красный = активные объявления).
   // Позиция — центроид полигона зоны (municipal-геометрия). На зуме
   // страны (z < 16) пины полностью скрыты (Valuo: на виде страны пинов нет).
   useEffect(() => {
@@ -1573,14 +1583,25 @@ export default function MapPage({
       lng: number,
       lat: number,
       text: string,
+      icon: string,
       offset: [number, number],
       onClick: () => void,
     ) => {
       const el = document.createElement('button')
       el.type = 'button'
       el.className = cls
-      el.textContent = text
       el.setAttribute('aria-label', text)
+      // PB-22 §2: composite Valuo — белый card с цветным chip 22×22
+      // (svg-иконка) + лейбл (span.map-pin-label; текст пина — только
+      // в лейбле, чтобы allTextContents() не ловил служебный DOM).
+      const chipEl = document.createElement('span')
+      chipEl.className = 'map-pin-chip'
+      chipEl.setAttribute('aria-hidden', 'true')
+      chipEl.innerHTML = icon
+      const labelEl = document.createElement('span')
+      labelEl.className = 'map-pin-label'
+      labelEl.textContent = text
+      el.append(chipEl, labelEl)
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
         onClick()
@@ -1608,7 +1629,8 @@ export default function MapPage({
           c[0],
           c[1],
           text,
-          [0, -16],
+          PIN_ICON_HOUSE,
+          [0, -18],
           () => openZoneSidebar(id),
         )
       }
@@ -1623,7 +1645,8 @@ export default function MapPage({
           c[0],
           c[1],
           text,
-          [0, 16],
+          PIN_ICON_TAG,
+          [0, 18],
           () => openZoneSidebar(id),
         )
       }

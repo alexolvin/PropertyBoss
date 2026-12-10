@@ -2,9 +2,10 @@
 // Last modified: 2026-12-09
 // PB-21 — приёмочные тесты deep-parity с Valuo (близкий зум):
 // 1. пины зон видны ТОЛЬКО на городском зуме (z ≥ 16): estimate-пины
-//    (оливково-жёлтые круги «Ø Y tis. Kč/m²» из zone-stats ppsm) и
-//    count-пины (розовые прямоугольники «N prodejů»/«N objektů» из
-//    n_objects/count; красный акцент — зоны с active-объектами);
+//    («Ø Y tis. Kč/m²» из zone-stats ppsm) и count-пины
+//    («N prodejů»/«N objektů» из n_objects/count; красный акцент —
+//    зоны с active-объектами). PB-22 §2: структура — composite Valuo
+//    (card+chip+label; классы и тексты не менялись);
 // 2. на зуме страны (z7) пинов нет вовсе (Valuo: country-вид чистый),
 //    choropleth/chrome PB-20 не задеты;
 // 3. клик по пину открывает левую боковую панель (~416px, additive к
@@ -265,9 +266,9 @@ async function openMap(page: Page, testInfo: TestInfo, meta: typeof META16): Pro
 }
 
 test.describe('PB-21 deep-parity — пины зон и боковая панель', () => {
-  // Пункт 1: z16 — пины зон видны: estimate (оливково-жёлтые круги с
-  // «Ø Y tis. Kč/m²») + count (розовые прямоугольники «N prodejů»/
-  // «N objektů»); красный акцент — зона с active-объектами (11).
+  // Пункт 1: z16 — пины зон видны: estimate («Ø Y tis. Kč/m²») +
+  // count («N prodejů»/«N objektů»); красный акцент — зона с
+  // active-объектами (11). PB-22 §2: composite-структура (см. pb22).
   test('PB21-1: пины зон видны на городском зуме (z16)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
