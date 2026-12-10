@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-10
 
 package config
 
@@ -537,6 +537,12 @@ func TestLoadMapValidation(t *testing.T) {
 		{"max_deg_negative", "  map:\n    max_bbox_deg: -5\n    min_zoom_wide: 10", "dashboard.map.max_bbox_deg"},
 		{"min_zoom_zero", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 0", "dashboard.map.min_zoom_wide"},
 		{"min_zoom_negative", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: -1", "dashboard.map.min_zoom_wide"},
+		// PB-22 §1: style_url — self-hosted root-relative путь или http(s).
+		{"style_url_relative", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10\n    style_url: \"/valuo-map-style.json\"", ""},
+		{"style_url_https", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10\n    style_url: \"https://tiles.openfreemap.org/styles/positron\"", ""},
+		{"style_url_bare_relative", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10\n    style_url: \"valuo-map-style.json\"", "dashboard.map.style_url"},
+		{"style_url_protocol_relative", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10\n    style_url: \"//evil.example/x.json\"", "dashboard.map.style_url"},
+		{"style_url_non_http_scheme", "  map:\n    max_bbox_deg: 20\n    min_zoom_wide: 10\n    style_url: \"ftp://tiles.example/x.json\"", "dashboard.map.style_url"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

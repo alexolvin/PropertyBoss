@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-10
 
 // Package config — загрузка конфигурации из YAML.
 //
@@ -593,8 +593,12 @@ func Load(path string) (*Config, error) {
 		m.SimplifyDeg = 0.001
 	}
 	if m.StyleURL != "" {
-		if u, err := url.Parse(m.StyleURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return nil, fmt.Errorf("config: dashboard.map.style_url должен быть http(s) URL, задано %q", m.StyleURL)
+		// PB-22 §1: root-relative путь (self-hosted style из web/public)
+		// или абсолютный http(s) URL; "//" — protocol-relative, запрещён.
+		if !strings.HasPrefix(m.StyleURL, "/") || strings.HasPrefix(m.StyleURL, "//") {
+			if u, err := url.Parse(m.StyleURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return nil, fmt.Errorf("config: dashboard.map.style_url должен быть http(s) URL или root-relative путём, задано %q", m.StyleURL)
+			}
 		}
 	}
 	for _, country := range c.Dashboard.Countries {

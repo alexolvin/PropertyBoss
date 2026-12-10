@@ -3,6 +3,16 @@
 PropertyBoss — сторонние активы с собственной лицензией
 (DESIGN.md §5.4: upstream-лицензия хранится здесь).
 
+## Valuo map style (valuo-map-central-europe)
+
+- Источник: Valuo — https://tiles.valuo.cz/styles/valuo-map-central-europe/style.json
+  (Mapbox GL style spec v8, 42 слоя; вектор-тайлы и glyphs — tiles.valuo.cz)
+- Расположение: `web/public/valuo-map-style.json` — дословная копия (PB-22 §1,
+  дизайн-унификация по директиве владельца 10.12.2026)
+- Основано на OpenMapTiles — https://openmaptiles.org
+- Тайлы и glyphs остаются удалёнными (tiles.valuo.cz, CORS `*`); сам файл
+  стиля — сторонний актив, copyright Valuo
+
 ## Montserrat (variable, woff2)
 
 - Источник: Google Fonts — https://fonts.google.com/specimen/Montserrat

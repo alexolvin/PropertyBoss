@@ -31,9 +31,11 @@ dashboard:
     NL: EUR
   deal_types: [sale, rent]
   # Карта (TZ UI v5 U31, Р5): светлая векторная подложка. Ключ поставщика
-  # не хранится в репозитории; OpenFreeMap — без ключа.
+  # не хранится в репозитории. PB-22 §1: стиль Valuo — локальная копия
+  # web/public/valuo-map-style.json; source/glyphs → tiles.valuo.cz
+  # (remote tilejson, maxzoom=14). Допустим и абсолютный http(s) URL.
   map:
-    style_url: "https://tiles.openfreemap.org/styles/positron"
+    style_url: "/valuo-map-style.json"
     points_max: 500          # Р4: total ≤ → точки, иначе ячейки
     max_bbox_deg: 20         # U30: шире — 400 при низком zoom
     min_zoom_wide: 10
