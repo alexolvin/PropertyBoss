@@ -32,6 +32,22 @@ type mapPoint struct {
 	PpsmMinor  *int64   `json:"ppsm_minor"`
 }
 
+// mapObjectPoint — PB-23: per-object-ряд слоя close-zoom (z ≥ 16):
+// point-пригодный объект (building/street) с ценой и точным адресом
+// для object-карточки. Additive-ряд рядом с points/cells/areas —
+// режимы points/cells и areas не изменены (решение владельца 10.12:
+// пины — активные объявления).
+type mapObjectPoint struct {
+	ID         int64    `json:"id"`
+	Lat        float64  `json:"lat"`
+	Lng        float64  `json:"lng"`
+	PriceMinor *int64   `json:"price_minor"`
+	Currency   *string  `json:"currency"`
+	AreaSqM    *float64 `json:"area_sqm"`
+	PpsmMinor  *int64   `json:"ppsm_minor"`
+	Address    *string  `json:"address"`
+}
+
 // mapCell — агрегированная ячейка point-объектов (ST_SnapToGrid), режим cells.
 type mapCell struct {
 	Lat      float64 `json:"lat"`
@@ -175,6 +191,13 @@ func parseZoom(raw string) (int, error) {
 func cellSize(zoom int) float64 {
 	return 360.0 / math.Pow(2, float64(zoom)) / 8
 }
+
+// PB-23: per-object-ряд отдаётся только на близком зуме (тот же порог,
+// что у фронтового ZONE_PIN_MIN_ZOOM — пины видимы лишь на z ≥ 16);
+// потолок ряда — как pointsMax режима points (dense-вьюпорт не
+// выгружается целиком; решение задокументировано в отчёте PB-23).
+const objectPointsMinZoom = 16
+const objectPointsMax = 500
 
 // majorityDev — класс большинства; при равенстве максимумов — (nil, true):
 // mixed = true, dev_class = null (контракт U30).
@@ -740,6 +763,45 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// PB-23 (пункт 3): per-object-ряд слоя close-zoom — point-пригодные
+	// объекты (building/street) с ценой и площадью под текущим фильтром
+	// при zoom ≥ 16; только активные (решение владельца 10.12: delisted
+	// не пилим). Additive-ряд рядом с points/cells/areas — режимы не
+	// тронуты; потолок objectPointsMax, как у points-режима.
+	objectPoints := []mapObjectPoint{}
+	if zoom >= objectPointsMinZoom {
+		opArgs := append(append([]any{}, args...), objectPointsMax)
+		rowsOP, err := s.Pool.Query(ctx,
+			"SELECT objects.id, ST_Y(objects.geom::geometry), ST_X(objects.geom::geometry),"+
+				" objects.current_price_minor, objects.currency, objects.area_sqm,"+
+				" round(objects.current_price_minor::numeric / NULLIF(objects.area_sqm, 0))::bigint,"+
+				" objects.address"+
+				mapBaseFrom+where+
+				" AND objects.geo_confidence IN ('building', 'street')"+
+				" AND objects.status = 'active'"+
+				" AND objects.current_price_minor IS NOT NULL AND objects.area_sqm > 0"+
+				" ORDER BY objects.id LIMIT $"+strconv.Itoa(len(opArgs)),
+			opArgs...)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		defer rowsOP.Close()
+		for rowsOP.Next() {
+			var p mapObjectPoint
+			if err := rowsOP.Scan(&p.ID, &p.Lat, &p.Lng,
+				&p.PriceMinor, &p.Currency, &p.AreaSqM, &p.PpsmMinor, &p.Address); err != nil {
+				writeErr(w, err)
+				return
+			}
+			objectPoints = append(objectPoints, p)
+		}
+		if err := rowsOP.Err(); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	mode := "points"
 	if total > 500 {
 		mode = "cells"
@@ -762,6 +824,9 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		// PB-18 (пункт 1): все CZ-регионы с geom (additive-поле;
 		// ids для региональной геометрии, значения — из regions).
 		"regions_all": regionsAll,
+		// PB-23 (пункт 3): per-object-ряд close-zoom (additive-поле;
+		// пуст при zoom < 16 — фронт не рисует объектные пины).
+		"object_points": objectPoints,
 		"ppsm_stats": map[string]any{
 			"n":              stN,
 			"avg_minor":      stAvg,

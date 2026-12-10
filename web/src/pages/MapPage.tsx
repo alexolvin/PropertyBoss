@@ -973,6 +973,9 @@ export default function MapPage({
   // markersRef — PB-11-маркеры не трогаем).
   const [areaGjV, setAreaGjV] = useState(0)
   const zonePinMarkersRef = useRef<maplibregl.Marker[]>([])
+  // PB-23 (пункт 3): ref маркеров per-object round-пинов (отдельно от
+  // zonePinMarkersRef — пины зон не трогаем).
+  const objectPointMarkersRef = useRef<maplibregl.Marker[]>([])
   const [data, setData] = useState<MapResponse | null>(null)
   const [moved, setMoved] = useState(false)
   const [q, setQ] = useState('')
@@ -1714,6 +1717,63 @@ export default function MapPage({
     }
     // eslint-disable-line react-hooks/exhaustive-deps
   }, [mapZoom, areaGjV, activeZoneIds, zoneSel, state.deal_type, state.country, meta, locale, openZoneSidebar])
+
+  // PB-23 (пункт 3): per-object estimate-пины на z ≥ 16 (Valuo: круглый
+  // маркер — white-кольцо + цветной круг с house-иконкой; только active —
+  // решение владельца 10.12). Additive к пирам зон: отдельный ref/классы.
+  // Ряд object_points API (active building/street с ценой и площадью;
+  // пуст при z < 16). Клик — полная карточка объекта (SheetCard) в
+  // средней шторке: точный адрес + цена.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    for (const m of objectPointMarkersRef.current) m.remove()
+    objectPointMarkersRef.current = []
+    if (mapZoom < ZONE_PIN_MIN_ZOOM) return
+    const ops = data?.object_points
+    if (!ops || ops.length === 0) return
+    const countryCur = stateRef.current.country
+      ? meta.market_currencies[stateRef.current.country]
+      : null
+    for (const op of ops) {
+      const cur = op.currency ?? countryCur
+      const priceTxt =
+        op.price_minor != null && cur
+          ? formatMoney(op.price_minor, cur, expOf(cur), locale)
+          : null
+      const aria =
+        priceTxt != null && op.address
+          ? `${priceTxt}, ${op.address}`
+          : (priceTxt ?? op.address ?? t('map.no_value'))
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.className = 'map-pin-round map-pin-round-active'
+      el.setAttribute('aria-label', aria)
+      // PB-22 §2: round-маркер = white-кольцо + inner цветной круг
+      // (red-light — активные, .map-pin-round-active) с white
+      // house-иконкой; текст — только в aria-label (служебный DOM не
+      // ловится allTextContents()).
+      const inner = document.createElement('span')
+      inner.className = 'map-pin-round-inner'
+      inner.setAttribute('aria-hidden', 'true')
+      inner.innerHTML = PIN_ICON_HOUSE
+      el.append(inner)
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        void getObject(op.id).then((o) => {
+          setSelected(o)
+          setSheet('mid')
+          // PB-23: шторка — opt-in (PB-10, дефолт ВЫКЛ); клик по
+          // per-object-пину раскрывает её сам — object-сайдбар виден
+          // без ручного включения панели (явное действие пользователя).
+          setSheetOn(true)
+        })
+      })
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([op.lng, op.lat]).addTo(map)
+      objectPointMarkersRef.current.push(mk)
+    }
+    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mapZoom, data, meta, locale, state.country])
 
   // PB-21: данные боковой панели — карточка зоны (статистика) + первый
   // объект зоны (блок «Vlastnosti»: комнаты, тип). Ошибка выборки —

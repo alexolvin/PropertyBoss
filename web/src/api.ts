@@ -427,6 +427,23 @@ export interface MapPoint {
   ppsm_minor?: number | null
 }
 
+/**
+ * PB-23 (пункт 3): per-object-ряд слоя close-zoom (z ≥ 16) — объект
+ * с ценой, площадью и точным адресом для object-карточки (pin +
+ * сайдбар). Additive-ряд рядом с points/cells: опционально — старые
+ * мок-фикстуры и серверы до PB-23 его не содержат.
+ */
+export interface MapObjectPoint {
+  id: number
+  lat: number
+  lng: number
+  price_minor: number | null
+  currency?: string | null
+  area_sqm?: number | null
+  ppsm_minor?: number | null
+  address?: string | null
+}
+
 export interface MapCell {
   lat: number
   lng: number
@@ -506,6 +523,9 @@ export interface MapResponse {
   // белых «дырок», паттерн districts_all из PB-15); опционально —
   // старые мок-фикстуры и серверы до PB-18 остаются валидными.
   regions_all?: MapDistrict[]
+  // PB-23 (пункт 3): per-object-ряд close-zoom (пуст при zoom < 16);
+  // опционально — старые мок-фикстуры остаются валидными.
+  object_points?: MapObjectPoint[]
   // PB-1: присутствует в ответах сервера с KPI области; опционально,
   // чтобы старые мок-фикстуры тестов оставались валидными.
   ppsm_stats?: PpsmStats | null

@@ -242,12 +242,27 @@ type mapAreaT struct {
 	Mixed    bool    `json:"mixed"`
 }
 
+// mapObjectPointT — PB-23: per-object-ряд close-zoom (зеркало
+// api.mapObjectPoint; price/area/ppsm/address — для object-карточки).
+type mapObjectPointT struct {
+	ID         int64    `json:"id"`
+	Lat        float64  `json:"lat"`
+	Lng        float64  `json:"lng"`
+	PriceMinor *int64   `json:"price_minor"`
+	Currency   *string  `json:"currency"`
+	AreaSqM    *float64 `json:"area_sqm"`
+	PpsmMinor  *int64   `json:"ppsm_minor"`
+	Address    *string  `json:"address"`
+}
+
 type mapRespT struct {
 	Mode   string      `json:"mode"`
 	Total  int         `json:"total"`
 	Points []mapPointT `json:"points"`
 	Cells  []mapCellT  `json:"cells"`
 	Areas  []mapAreaT  `json:"areas"`
+	// PB-23 (пункт 3): additive-ряд object_points (пуст при zoom < 16).
+	ObjectPoints []mapObjectPointT `json:"object_points"`
 }
 
 func doGet(t *testing.T, u string) (*http.Response, string) {
@@ -573,6 +588,56 @@ func TestWave3Live(t *testing.T) {
 		}
 		if p6, ok := byID[6]; !ok || p6.DevClass != "none" || p6.HasValuation {
 			t.Errorf("point id=6: dev_class/has_valuation = %v, ждём none/false", p6)
+		}
+
+		// PB-23: delisted-фикстура внутри special-bbox — вставляется
+		// здесь, после zoom=14-проверок, чтобы не менять total/points
+		// выше (решение владельца 10.12: per-object-ряд — только active).
+		if _, err := pool.Exec(context.Background(),
+			`INSERT INTO objects
+				(id, country, deal_type, geom, address, area_sqm, current_price_minor,
+				 geo_confidence, status, first_seen_at, last_seen_at)
+			 VALUES
+				(30001, 'CZ', 'sale', ST_SetSRID(ST_MakePoint(14.361, 50.061), 4326)::geography,
+				 'PB23 Delisted', 50, 90000, 'building', 'delisted', now(), now())`); err != nil {
+			t.Fatalf("seed PB23 delisted: %v", err)
+		}
+
+		// zoom=14 — per-object-ряд пуст (порог objectPointsMinZoom = 16).
+		code, mr, body = getMap(t, "bbox=14.2,49.9,14.6,50.3&zoom=14")
+		if code != 200 || len(mr.ObjectPoints) != 0 {
+			t.Errorf("zoom=14 object_points: code=%d len=%d (%s), ждём 200/0", code, len(mr.ObjectPoints), body)
+		}
+
+		// zoom=16 — 9 point-пригодных активных (id 1-6, 8-10): id 7 (нет
+		// цены/площади), 11 (zone), 12 (нет geom), 30001 (delisted) — нет.
+		code, mr, body = getMap(t, "bbox=14.2,49.9,14.6,50.3&zoom=16")
+		if code != 200 {
+			t.Fatalf("object_points: %d: %s", code, body)
+		}
+		opByID := map[int64]mapObjectPointT{}
+		for _, op := range mr.ObjectPoints {
+			opByID[op.ID] = op
+		}
+		if len(mr.ObjectPoints) != 9 {
+			t.Errorf("object_points=%d, ждём 9", len(mr.ObjectPoints))
+		}
+		for _, id := range []int64{1, 2, 3, 4, 5, 6, 8, 9, 10} {
+			if _, ok := opByID[id]; !ok {
+				t.Errorf("object_points: нет id %d", id)
+			}
+		}
+		for _, id := range []int64{7, 11, 12, 30001} {
+			if _, ok := opByID[id]; ok {
+				t.Errorf("object_points: лишний id %d", id)
+			}
+		}
+		if op1, ok := opByID[1]; !ok ||
+			op1.PriceMinor == nil || *op1.PriceMinor != 10000 ||
+			op1.AreaSqM == nil || *op1.AreaSqM != 50 ||
+			op1.PpsmMinor == nil || *op1.PpsmMinor != 200 ||
+			op1.Address == nil || *op1.Address != "Special Street 1" {
+			t.Errorf("object_points id=1: %+v — цена/площадь/ppsm/адрес не совпадают", op1)
 		}
 
 		// cells: 5000 bulk в bbox (total = 5000 > 500).
