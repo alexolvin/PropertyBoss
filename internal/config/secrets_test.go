@@ -111,13 +111,13 @@ func TestLoadSecretsAPIKeys(t *testing.T) {
 translate:
   base_url: "https://api.openai.com/v1"
   model: "m-translate"
-  budget_tokens_per_day: 600000
+  max_concurrency: 1
 extract:
   base_url: "https://api.openai.com/v1"
   model: "m-extract"
   max_confidence: 0.9
   attr_list_version: "cz-test-v1"
-  budget_tokens_per_day: 600000
+  max_concurrency: 1
 `
 	cfgPath := writeBase(t, dir, base)
 	writeSecrets(t, cfgPath, `

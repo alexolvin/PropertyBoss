@@ -159,7 +159,7 @@ func extractConfigOf(cfg *config.Config) *extract.Config {
 		MaxConfidence:       cfg.Extract.MaxConfidence,
 		AttrListVersion:     cfg.Extract.AttrListVersion,
 		MaxChars:            cfg.Extract.MaxChars,
-		BudgetTokens:        cfg.Extract.BudgetTokens,
+		MaxConcurrency:      cfg.Extract.MaxConcurrency,
 		MinedMinOccurrences: cfg.Rules.MinMinedOccurrences,
 		MinedConfidenceMax:  cfg.Rules.MinedConfidenceMax,
 		MinedExampleObjects: cfg.Rules.ExampleObjects,

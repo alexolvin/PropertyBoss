@@ -256,7 +256,7 @@ func TestLiveSampleRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run sample: %v", err)
 	}
-	if rep.Candidates != 3 || rep.Extracted != 3 || rep.Valid != 3 || rep.BudgetHit {
+	if rep.Candidates != 3 || rep.Extracted != 3 || rep.Valid != 3 {
 		t.Fatalf("отчёт: %+v", rep)
 	}
 	mu.Lock()

@@ -117,14 +117,7 @@ func TestHashDescription(t *testing.T) {
 
 // --- LLM-клиент -----------------------------------------------------------
 
-// zeroLLMRetries — паузы ретрая в ноль: тесты не ждут секунды.
-func zeroLLMRetries(t *testing.T) {
-	t.Helper()
-	saved := llmRetryWait
-	llmRetryWait = []time.Duration{0, 0}
-	t.Cleanup(func() { llmRetryWait = saved })
-}
-
+// mockLLMServer — OpenAI-совместимый mock с счётчиком запросов.
 func mockLLMServer(t *testing.T, handler func(w http.ResponseWriter, r *http.Request, i int)) (*httptest.Server, *int32) {
 	t.Helper()
 	var n int32
@@ -160,7 +153,6 @@ func llmOKBody(text, model string, tokens int) map[string]any {
 }
 
 func TestLLMTranslateSuccess(t *testing.T) {
-	zeroLLMRetries(t)
 	var gotPath, gotAuth string
 	var req struct {
 		Model    string `json:"model"`
@@ -216,7 +208,6 @@ func TestLLMTranslateSuccess(t *testing.T) {
 }
 
 func TestLLMTranslateUsageFallback(t *testing.T) {
-	zeroLLMRetries(t)
 	srv, _ := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
 		writeJSON(t, w, http.StatusOK, llmOKBody("text", "m", 0))
 	})
@@ -231,7 +222,6 @@ func TestLLMTranslateUsageFallback(t *testing.T) {
 }
 
 func TestLLMTranslateModelFallback(t *testing.T) {
-	zeroLLMRetries(t)
 	srv, _ := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
 		writeJSON(t, w, http.StatusOK, map[string]any{
 			"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": "text"}}},
@@ -248,10 +238,26 @@ func TestLLMTranslateModelFallback(t *testing.T) {
 	}
 }
 
+// TestBackoff — C54: экспоненциальная пауза 1, 2, 4…60 с (n — 1-based
+// номер повтора; потолок 60 с).
+func TestBackoff(t *testing.T) {
+	want := []time.Duration{
+		time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		16 * time.Second, 32 * time.Second, 60 * time.Second, 60 * time.Second,
+	}
+	for i, w := range want {
+		if got := backoff(i + 1); got != w {
+			t.Errorf("backoff(%d) = %v, ждали %v", i+1, got, w)
+		}
+	}
+	if got := backoff(0); got != time.Second {
+		t.Errorf("backoff(0) = %v, ждали %v (нумерация с 1)", got, time.Second)
+	}
+}
+
 // TestLLMTranslatePermanent — прочие 4xx: ретраем не лечится, один
 // запрос, тип *ErrPermanent (прогон останавливается).
 func TestLLMTranslatePermanent(t *testing.T) {
-	zeroLLMRetries(t)
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
 		writeJSON(t, w, http.StatusBadRequest, map[string]any{
 			"error": map[string]any{"message": "invalid api key", "type": "auth"}})
@@ -273,13 +279,12 @@ func TestLLMTranslatePermanent(t *testing.T) {
 	}
 }
 
-// TestLLMTranslateRateLimit — 429: пауза retry_after, повтор, успех.
+// TestLLMTranslateRateLimit — 429: пауза backoff(1)=1s, повтор, успех
+// (C54: экспоненциальная пауза, объект не пропускается).
 func TestLLMTranslateRateLimit(t *testing.T) {
-	zeroLLMRetries(t)
 	var slept []time.Duration
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, i int) {
 		if i == 1 {
-			w.Header().Set("Retry-After", "1")
 			writeJSON(t, w, http.StatusTooManyRequests, map[string]any{
 				"error": map[string]any{"message": "rate limited"}})
 			return
@@ -295,19 +300,43 @@ func TestLLMTranslateRateLimit(t *testing.T) {
 		t.Errorf("Text=%q запросов=%d, ждали ok/2", res.Text, *n)
 	}
 	if len(slept) != 1 || slept[0] != time.Second {
-		t.Errorf("паузы %v, ждали [1s] (Retry-After: 1)", slept)
+		t.Errorf("паузы %v, ждали [1s] (backoff(1))", slept)
 	}
 }
 
-// TestLLMTranslateRateLimitExhausted — 429 до конца попыток: мягкая
-// ошибка *ErrRateLimit (прогон остановится до следующего cron).
+// TestLLMTranslate503 — 503: тот же класс пауз, что и 429; повтор — успех.
+func TestLLMTranslate503(t *testing.T) {
+	var slept []time.Duration
+	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, i int) {
+		if i == 1 {
+			writeJSON(t, w, http.StatusServiceUnavailable, map[string]any{
+				"error": map[string]any{"message": "unavailable"}})
+			return
+		}
+		writeJSON(t, w, http.StatusOK, llmOKBody("ok", "m", 8))
+	})
+	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
+	res, err := cl.Translate(context.Background(), "x", "ru")
+	if err != nil {
+		t.Fatalf("Translate после 503: %v", err)
+	}
+	if res.Text != "ok" || *n != 2 {
+		t.Errorf("Text=%q запросов=%d, ждали ok/2", res.Text, *n)
+	}
+	if len(slept) != 1 || slept[0] != time.Second {
+		t.Errorf("паузы %v, ждали [1s] (backoff(1))", slept)
+	}
+}
+
+// TestLLMTranslateRateLimitExhausted — 429 до конца попыток: 8 запросов
+// с паузами 1,2,4,8,16,32,60 с, затем мягкая ошибка *ErrRateLimit
+// (прогон остановится до следующего cron; объект остаётся в очереди).
 func TestLLMTranslateRateLimitExhausted(t *testing.T) {
-	zeroLLMRetries(t)
+	var slept []time.Duration
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
-		w.Header().Set("Retry-After", "0")
 		writeJSON(t, w, http.StatusTooManyRequests, nil)
 	})
-	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(time.Duration) {}}
+	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
 	_, err := cl.Translate(context.Background(), "x", "ru")
 	if err == nil {
 		t.Fatal("ждали ошибку после исчерпания 429")
@@ -316,14 +345,25 @@ func TestLLMTranslateRateLimitExhausted(t *testing.T) {
 	if !errors.As(err, &rl) {
 		t.Fatalf("ошибка %T %v, ждали *ErrRateLimit", err, err)
 	}
-	if *n != maxTranslateAttempts {
-		t.Errorf("запросов %d, ждали %d", *n, maxTranslateAttempts)
+	if *n != rateLimitTries {
+		t.Errorf("запросов %d, ждали %d", *n, rateLimitTries)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		16 * time.Second, 32 * time.Second, 60 * time.Second}
+	if len(slept) != len(want) {
+		t.Fatalf("пауз %d, ждали %d: %v", len(slept), len(want), slept)
+	}
+	for i := range want {
+		if slept[i] != want[i] {
+			t.Errorf("пауза %d = %v, ждали %v", i, slept[i], want[i])
+		}
 	}
 }
 
-// TestLLMTranslateRetryable — 5xx: ретраится; 500/200 — успех на второй.
+// TestLLMTranslateRetryable — прочие 5xx: ретраится с паузой backoff(1);
+// 500/200 — успех на второй.
 func TestLLMTranslateRetryable(t *testing.T) {
-	zeroLLMRetries(t)
+	var slept []time.Duration
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, i int) {
 		if i == 1 {
 			writeJSON(t, w, http.StatusInternalServerError, map[string]any{
@@ -332,7 +372,7 @@ func TestLLMTranslateRetryable(t *testing.T) {
 		}
 		writeJSON(t, w, http.StatusOK, llmOKBody("ok", "m", 9))
 	})
-	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m"}
+	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
 	res, err := cl.Translate(context.Background(), "x", "ru")
 	if err != nil {
 		t.Fatalf("Translate (500→200): %v", err)
@@ -340,27 +380,64 @@ func TestLLMTranslateRetryable(t *testing.T) {
 	if res.Text != "ok" || *n != 2 {
 		t.Errorf("Text=%q запросов=%d, ждали ok/2", res.Text, *n)
 	}
+	if len(slept) != 1 || slept[0] != time.Second {
+		t.Errorf("паузы %v, ждали [1s] (backoff(1))", slept)
+	}
 }
 
-// TestLLMTranslate5xxExhausted — 500 трижды: ошибка (не перманентная),
-// запросов ровно maxTranslateAttempts.
+// TestLLMTranslate5xxExhausted — 500 трижды (transientTries): обычная
+// ошибка (не перманентная, не ErrRateLimit); объект остаётся в очереди —
+// следующий cron повторит.
 func TestLLMTranslate5xxExhausted(t *testing.T) {
-	zeroLLMRetries(t)
+	var slept []time.Duration
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
 		writeJSON(t, w, http.StatusInternalServerError, map[string]any{
 			"error": map[string]any{"message": "down"}})
 	})
-	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m"}
+	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
 	_, err := cl.Translate(context.Background(), "x", "ru")
 	if err == nil {
 		t.Fatal("ждали ошибку после исчерпания 5xx")
 	}
 	var perm *ErrPermanent
-	if errors.As(err, &perm) {
-		t.Fatalf("5xx не перманентная ошибка: %v", err)
+	var rl *ErrRateLimit
+	if errors.As(err, &perm) || errors.As(err, &rl) {
+		t.Fatalf("5xx — обычная ошибка, получено %T: %v", err, err)
 	}
-	if *n != maxTranslateAttempts {
-		t.Errorf("запросов %d, ждали %d", *n, maxTranslateAttempts)
+	if *n != transientTries {
+		t.Errorf("запросов %d, ждали %d", *n, transientTries)
+	}
+	if len(slept) != 2 || slept[0] != time.Second || slept[1] != 2*time.Second {
+		t.Errorf("паузы %v, ждали [1s 2s]", slept)
+	}
+}
+
+// TestLLMTranslateTimeout — таймаут/сетевой сбой: класс transient
+// (3 попытки, паузы 1,2 с), затем ошибка; объект остаётся в очереди.
+func TestLLMTranslateTimeout(t *testing.T) {
+	var slept []time.Duration
+	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+		time.Sleep(50 * time.Millisecond)
+		writeJSON(t, w, http.StatusOK, llmOKBody("ok", "m", 1))
+	})
+	cl := &Client{
+		BaseURL: srv.URL, APIKey: "k", Model: "m",
+		HTTP:  &http.Client{Timeout: 10 * time.Millisecond},
+		Sleep: func(d time.Duration) { slept = append(slept, d) },
+	}
+	_, err := cl.Translate(context.Background(), "x", "ru")
+	if err == nil {
+		t.Fatal("таймаут: ждали ошибку")
+	}
+	var rl *ErrRateLimit
+	if errors.As(err, &rl) {
+		t.Fatalf("таймаут — не класс 429/503: %v", err)
+	}
+	if *n != transientTries {
+		t.Errorf("запросов %d, ждали %d", *n, transientTries)
+	}
+	if len(slept) != 2 {
+		t.Errorf("пауз %d, ждали 2: %v", len(slept), slept)
 	}
 }
 
@@ -368,22 +445,20 @@ func TestLLMTranslate5xxExhausted(t *testing.T) {
 // лечится (API мог сбойнуть), но не сохраняется (ТЗ §11: псевдоперевод
 // запрещён).
 func TestLLMTranslateEmpty(t *testing.T) {
-	zeroLLMRetries(t)
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
 		writeJSON(t, w, http.StatusOK, llmOKBody("   ", "m", 5))
 	})
-	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m"}
+	cl := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(time.Duration) {}}
 	_, err := cl.Translate(context.Background(), "x", "ru")
 	if err == nil {
 		t.Fatal("пустой перевод: ждали ошибку")
 	}
-	if *n != maxTranslateAttempts {
-		t.Errorf("запросов %d, ждали %d (пустой ответ ретраится)", *n, maxTranslateAttempts)
+	if *n != transientTries {
+		t.Errorf("запросов %d, ждали %d (пустой ответ ретраится)", *n, transientTries)
 	}
 }
 
 func TestLLMTranslateConfig(t *testing.T) {
-	zeroLLMRetries(t)
 	cl := &Client{BaseURL: "http://127.0.0.1:1", Model: "m"}
 	if _, err := cl.Translate(context.Background(), "x", "ru"); err == nil || !strings.Contains(err.Error(), "API-ключ") {
 		t.Errorf("без API-ключа: err=%v, ждали явную про api_key", err)
@@ -397,7 +472,6 @@ func TestLLMTranslateConfig(t *testing.T) {
 }
 
 func TestLLMTranslateCancel(t *testing.T) {
-	zeroLLMRetries(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	srv, n := mockLLMServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {

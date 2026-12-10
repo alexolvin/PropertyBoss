@@ -23,13 +23,13 @@
 // ответом: повторный вызов по той же тройке бесполезен, а без записи
 // объект стал бы «ядовитым» (бесконечный расход токенов).
 //
-// Бюджет: расход — SUM(llm_extractions.tokens); при исчерпании
-// budget_tokens прогон останавливается, необработанные задачи
-// остаются в очереди (кандидаты не помечаются выполненными —
-// llm_extractions-строка не пишется). Дневной бюджет (ТЗ-R1 C48.4):
-// budget_tokens_per_day — потолок расхода за текущий день
-// (extracted_at >= now()::date); вчерашний расход в дневное окно не
-// попадает и сегодняшний прогон не ограничивает.
+// C54 (владелец отзывает суточный бюджет токенов C48.4, 10.12.2026):
+// для локальной модели через RunPilot ограничивается одновременность,
+// а не объём. Одновременность — extract.max_concurrency (число
+// параллельных воркеров прогона = число запросов шлюзу в полёт; 1 —
+// последовательный прогон). Объём становится наблюдаемым, а не
+// запрещённым: метрики — internal/llmstats (pb doctor INFO llm,
+// часовой прогон очередей).
 package extract
 
 import (
@@ -43,6 +43,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -51,6 +52,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"propertyboss/internal/attrules"
+	"propertyboss/internal/llmstats"
 	"propertyboss/internal/money"
 )
 
@@ -64,11 +66,11 @@ type Config struct {
 	MaxConfidence   float64
 	AttrListVersion string
 	MaxChars        int
-	BudgetTokens    int // 0 — без лимита
-	// BudgetTokensPerDay — дневной бюджет токенов (ТЗ-R1 C48.4): потолок
-	// расхода за текущий день (extracted_at >= now()::date); 0 — без
-	// дневного лимита (config.Load гарантирует > 0 для заданного блока).
-	BudgetTokensPerDay int
+	// MaxConcurrency — потолок одновременных запросов к LLM-шлюзу
+	// (C54; extract.max_concurrency в конфиге). 1 — последовательный
+	// прогон; ключ обязателен для заданного блока (config.Load:
+	// ошибка при отсутствии или < 1).
+	MaxConcurrency int
 	// MaxTokens — потолок completion. 0 → 1024 (эмпирика 2026-09-11:
 	// объект 23141 без лимита оборвал JSON, total_tokens=1227).
 	MaxTokens int
@@ -112,8 +114,7 @@ type Report struct {
 	// на момент записи — LLM-значение не записано (fill-only, решение
 	// владельца 09.12); восстановимо из llm_extractions.raw_response.
 	FillSkipped int
-	Tokens      int  // токенов потрачено этим прогоном
-	BudgetHit   bool // бюджет исчерпан — прогон остановлен
+	Tokens      int // токенов потрачено этим прогоном
 	// Мининг: шаблонов создано/усилено; значений без доказательной цитаты
 	// (не минятся); candidate → active в конце прогона (только если
 	// авто-промоушн включён); готово к промоушну, ждёт ревизии (если удержан).
@@ -194,29 +195,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 	}
 	rep := &Report{}
 
-	// Бюджет (ТЗ v4 §4.3): расход за всё время — SUM(llm_extractions.tokens).
-	var spent int64
-	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions`).Scan(&spent); err != nil {
-		return nil, fmt.Errorf("extract: бюджет: %w", err)
-	}
-	if c.BudgetTokens > 0 && int(spent) >= c.BudgetTokens {
-		rep.BudgetHit = true
-		return rep, nil
-	}
-	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день
-	// (extracted_at >= now()::date); вчерашний расход сегодняшний прогон
-	// не ограничивает. Останов до выборки кандидатов.
-	var spentDay int
-	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spentDay); err != nil {
-		return nil, fmt.Errorf("extract: дневной бюджет: %w", err)
-	}
-	if c.BudgetTokensPerDay > 0 && spentDay >= c.BudgetTokensPerDay {
-		rep.BudgetHit = true
-		log.Printf("extract: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokensPerDay, spentDay)
-		return rep, nil
-	}
-
 	client := newClient(c)
+	client.Observe = llmstats.Observer(ctx, pool, "extract")
 
 	var cands []candObj
 	var err error
@@ -232,8 +212,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 	if len(cands) == 0 {
 		// Теневой контроль (C8) — независимо от извлекательской очереди:
 		// теневые строки ставят проходы enrich и rules, а не extract.
-		remaining := budgetRemaining(c.BudgetTokens, spent, c.BudgetTokensPerDay, spentDay, 0)
-		if err := shadowInto(rep, ctx, pool, client, c, remaining); err != nil {
+		if err := shadowInto(rep, ctx, pool, client, c); err != nil {
 			return nil, err
 		}
 		return rep, nil
@@ -252,40 +231,92 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 		return nil, err
 	}
 
-	for i, o := range cands {
-		if ctx.Err() != nil {
-			return rep, ctx.Err()
+	// Воркер-пул (C54): MaxConcurrency одновременных запросов к шлюзу;
+	// 1 — последовательный прогон (порядок кандидатов сохраняется).
+	// Отчёт воркера — свой; счётчики прогресса и первая ошибка — под
+	// мьютексом; слияние отчётов — после wg.Wait.
+	n := c.MaxConcurrency
+	if n < 1 {
+		n = 1
+	}
+	jobs := make(chan candObj)
+	workerReps := make([]*Report, n)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var firstErr error
+	var done, extracted, valid, dropped, tokens int
+	for w := 0; w < n; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			wr := &Report{}
+			workerReps[w] = wr
+			for o := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				mu.Lock()
+				fe := firstErr
+				mu.Unlock()
+				if fe != nil {
+					return
+				}
+				prev := *wr
+				err := extractOne(ctx, pool, client, c, o, reg[o.country], avKeys[o.id], wr)
+				mu.Lock()
+				done++
+				extracted += wr.Extracted - prev.Extracted
+				valid += wr.Valid - prev.Valid
+				dropped += wr.Dropped - prev.Dropped
+				tokens += wr.Tokens - prev.Tokens
+				d := done
+				mu.Unlock()
+				if d%50 == 0 {
+					log.Printf("extract: %d/%d (вызовов %d, значений %d, отброшено %d, токенов %d)",
+						d, len(cands), extracted, valid, dropped, tokens)
+				}
+				if err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+					return
+				}
+			}
+		}(w)
+	}
+	// Фидер — отдельная горутина: воркеры выходят досрочно (первая
+	// ошибка / отмена) и канал не вычитывают; отправка из основного
+	// цикла висла бы навсегда (C54).
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(jobs)
+		for i := range cands {
+			select {
+			case jobs <- cands[i]:
+			case <-feedDone:
+				return
+			}
 		}
-		specs := reg[o.country]
-		if err := extractOne(ctx, pool, client, c, o, specs, avKeys[o.id], rep); err != nil {
-			return rep, err
-		}
-		if (i+1)%50 == 0 {
-			log.Printf("extract: %d/%d (вызовов %d, значений %d, отброшено %d, токенов %d)",
-				i+1, len(cands), rep.Extracted, rep.Valid, rep.Dropped, rep.Tokens)
-		}
-		// Бюджет в полёте: исчерпан — задачи остаются в очереди.
-		if c.BudgetTokens > 0 && int(spent)+rep.Tokens >= c.BudgetTokens {
-			rep.BudgetHit = true
-			log.Printf("extract: суммарный бюджет %d токенов исчерпан — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokens)
-			break
-		}
-		if c.BudgetTokensPerDay > 0 && spentDay+rep.Tokens >= c.BudgetTokensPerDay {
-			rep.BudgetHit = true
-			log.Printf("extract: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — прогон остановлен, необработанные задачи остаются в очереди", c.BudgetTokensPerDay, spentDay+rep.Tokens)
-			break
+	}()
+	wg.Wait()
+	close(feedDone)
+	for _, wr := range workerReps {
+		if wr != nil {
+			rep.merge(wr)
 		}
 	}
+	if firstErr != nil {
+		return rep, firstErr
+	}
+	if ctx.Err() != nil {
+		return rep, ctx.Err()
+	}
 	// Теневой контроль (C8) — до промоушна: pending-строки очереди —
-	// реальные LLM-вызовы; расхождение — авто-демоушн шаблона. Токены
-	// считаются в бюджет прогона (но не пишутся в llm_extractions:
-	// это не извлечение, а проверка — PK там (object_id, model,
-	// attr_list_version, source_hash) был бы занят основным прогоном).
-	{
-		remaining := budgetRemaining(c.BudgetTokens, spent, c.BudgetTokensPerDay, spentDay, rep.Tokens)
-		if err := shadowInto(rep, ctx, pool, client, c, remaining); err != nil {
-			return nil, err
-		}
+	// реальные LLM-вызовы; расхождение — авто-демоушн шаблона.
+	if err := shadowInto(rep, ctx, pool, client, c); err != nil {
+		return nil, err
 	}
 	// Промоушн (конец прогона). По умолчанию (rules.auto_promote=false)
 	// держать до ревизии: mined-кандидаты НЕ применяются к корпусу, пока
@@ -315,28 +346,33 @@ func Run(ctx context.Context, pool *pgxpool.Pool, c *Config, limit int, country 
 	return rep, nil
 }
 
-// budgetRemaining — остаток бюджета на оставшуюся часть прогона: минимум
-// потолков (суммарный и дневной, ТЗ-R1 C48.4). spentRun — токены,
-// потраченные этим прогоном (rep.Tokens): вычитаются из обоих потолков.
-// 0 — оба бюджета не заданы (без лимита); < 0 — бюджет исчерпан (теневой
-// контроль останавливается, строки остаются pending).
-func budgetRemaining(budgetTokens int, spent int64, budgetPerDay int, spentDay int, spentRun int) int {
-	if budgetTokens <= 0 && budgetPerDay <= 0 {
-		return 0
-	}
-	rem := 0
-	first := true
-	if budgetTokens > 0 {
-		rem = budgetTokens - int(spent) - spentRun
-		first = false
-	}
-	if budgetPerDay > 0 {
-		r := budgetPerDay - spentDay - spentRun
-		if first || r < rem {
-			rem = r
-		}
-	}
-	return rem
+// merge — слияние отчёта воркера в общий (C54: прогон многопоточный;
+// каждый воркер пишет свой отчёт, общий — сумма).
+func (r *Report) merge(o *Report) {
+	r.Candidates += o.Candidates
+	r.Extracted += o.Extracted
+	r.Skipped += o.Skipped
+	r.TooLong += o.TooLong
+	r.NoMissing += o.NoMissing
+	r.CallErrors += o.CallErrors
+	r.ParseFailed += o.ParseFailed
+	r.Valid += o.Valid
+	r.Dropped += o.Dropped
+	r.QuoteMissing += o.QuoteMissing
+	r.QuoteMismatch += o.QuoteMismatch
+	r.RentDup += o.RentDup
+	r.LevelMismatch += o.LevelMismatch
+	r.FillSkipped += o.FillSkipped
+	r.Tokens += o.Tokens
+	r.Mined += o.Mined
+	r.NoQuote += o.NoQuote
+	r.Promoted += o.Promoted
+	r.Ready += o.Ready
+	r.ShadowDone += o.ShadowDone
+	r.ShadowMismatch += o.ShadowMismatch
+	r.ShadowPending += o.ShadowPending
+	r.ShadowErrors += o.ShadowErrors
+	r.MirrorFilled += o.MirrorFilled
 }
 
 // candObj — кандидат: объект с полным текстом объявления.
@@ -468,25 +504,8 @@ func newClient(c *Config) *Client {
 // промоушна (это хвост пакетного `pb extract run`).
 func ProcessObject(ctx context.Context, pool *pgxpool.Pool, c *Config, objectID int64) (*Report, error) {
 	rep := &Report{}
-	var spent int64
-	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions`).Scan(&spent); err != nil {
-		return nil, fmt.Errorf("extract: бюджет: %w", err)
-	}
-	if c.BudgetTokens > 0 && int(spent) >= c.BudgetTokens {
-		rep.BudgetHit = true
-		return rep, nil
-	}
-	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день — до вызова
-	// модели; исчерпан — объект остаётся в очереди.
-	var spentDay int
-	if err := pool.QueryRow(ctx, `SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spentDay); err != nil {
-		return nil, fmt.Errorf("extract: дневной бюджет: %w", err)
-	}
-	if c.BudgetTokensPerDay > 0 && spentDay >= c.BudgetTokensPerDay {
-		rep.BudgetHit = true
-		log.Printf("extract: дневной бюджет %d токенов исчерпан (сегодня потрачено %d) — объект остаётся в очереди", c.BudgetTokensPerDay, spentDay)
-		return rep, nil
-	}
+	client := newClient(c)
+	client.Observe = llmstats.Observer(ctx, pool, "extract")
 	o, err := loadObject(ctx, pool, objectID)
 	if err != nil {
 		return nil, err
@@ -506,7 +525,7 @@ func ProcessObject(ctx context.Context, pool *pgxpool.Pool, c *Config, objectID 
 	if err != nil {
 		return nil, err
 	}
-	if err := extractOne(ctx, pool, newClient(c), c, o, reg[o.country], avKeys[o.id], rep); err != nil {
+	if err := extractOne(ctx, pool, client, c, o, reg[o.country], avKeys[o.id], rep); err != nil {
 		return rep, err
 	}
 	return rep, nil

@@ -117,6 +117,9 @@ func echoLLM(w http.ResponseWriter, r *http.Request) {
 }
 
 func llmClient(srvURL string, sleep func(time.Duration)) *Client {
+	if sleep == nil {
+		sleep = func(time.Duration) {} // тесты не ждут паузы backoff
+	}
 	return &Client{
 		BaseURL: srvURL,
 		APIKey:  "test-key",
@@ -129,7 +132,6 @@ func llmClient(srvURL string, sleep func(time.Duration)) *Client {
 // с хешом, моделью и стоимостью; язык не меняется (cs подтверждён);
 // статус: pending −1, строк +2, переведённых объектов +1.
 func TestLiveTranslateFlow(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -213,7 +215,6 @@ func TestLiveTranslateFlow(t *testing.T) {
 // объектов в кандидатах, 0 обращений к LLM (ТЗ §11: повторный перевод
 // того же текста не выполняется).
 func TestLiveTranslateIdempotent(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -240,7 +241,6 @@ func TestLiveTranslateIdempotent(t *testing.T) {
 // переиспользуется, без обращения к LLM (ТЗ §11; индекс
 // translations_hash_idx).
 func TestLiveTranslateReuse(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -272,7 +272,6 @@ func TestLiveTranslateReuse(t *testing.T) {
 // удаляются, текст переводится заново (хеш другой), новые строки — по
 // новому хешу.
 func TestLiveTranslateStale(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -320,7 +319,6 @@ func TestLiveTranslateStale(t *testing.T) {
 // сайте: language_original уточняется детектором («cs» → «ru»),
 // переводится только en (ru не переводится в ru).
 func TestLiveTranslateLanguageDetection(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -358,7 +356,6 @@ func TestLiveTranslateLanguageDetection(t *testing.T) {
 // TestLiveTranslateTooLong — описание длиннее max_chars: не переводится
 // (перевод остаётся NULL), в кандидатах не висит, в статусе видно.
 func TestLiveTranslateTooLong(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -391,7 +388,6 @@ func TestLiveTranslateTooLong(t *testing.T) {
 // TestLiveTranslateLLM500 — 5xx: объект не переведён (NULL, строки нет),
 // прогон не останавливается, ошибки прогона нет — повторит следующий cron.
 func TestLiveTranslateLLM500(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -407,8 +403,8 @@ func TestLiveTranslateLLM500(t *testing.T) {
 	if rep.Translated != 0 || rep.Failed != 2 {
 		t.Fatalf("отчёт %+v, ждали translated=0 failed=2 (ru и en)", rep)
 	}
-	if *n != 2*maxTranslateAttempts {
-		t.Errorf("LLM-запросов %d, ждали %d (по 3 на язык)", *n, 2*maxTranslateAttempts)
+	if *n != 2*transientTries {
+		t.Errorf("LLM-запросов %d, ждали %d (по %d на язык)", *n, 2*transientTries, transientTries)
 	}
 	var nRows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM object_translations WHERE object_id = $1`, id).Scan(&nRows); err != nil {
@@ -423,7 +419,6 @@ func TestLiveTranslateLLM500(t *testing.T) {
 // ОСТАНАВЛИВАЕТСЯ (дальше — та же ошибка), ошибка *ErrPermanent,
 // переводы не пишутся.
 func TestLiveTranslateLLM400(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -459,10 +454,9 @@ func TestLiveTranslateLLM400(t *testing.T) {
 	}
 }
 
-// TestLiveTranslateRateLimit — 429: пауза retry_after, повтор, прогон
+// TestLiveTranslateRateLimit — 429: пауза backoff(1)=1s, повтор, прогон
 // завершается УСПЕШНО (мягкий останов срабатывает только при исчерпании).
 func TestLiveTranslateRateLimit(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 
@@ -470,7 +464,6 @@ func TestLiveTranslateRateLimit(t *testing.T) {
 	var slept []time.Duration
 	srv, n := mockLLM(t, func(w http.ResponseWriter, r *http.Request, i int) {
 		if i == 1 {
-			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"error":{"message":"rate limited"}}`))
 			return
@@ -478,7 +471,7 @@ func TestLiveTranslateRateLimit(t *testing.T) {
 		echoLLM(w, r)
 	})
 	cl := llmClient(srv.URL, func(d time.Duration) { slept = append(slept, d) })
-	rep, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ", 0)
+	rep, err := Run(ctx, pool, cl, NewDetector(), 4000, 0, "QQ", 1)
 	if err != nil {
 		t.Fatalf("Run после 429+успех: %v", err)
 	}
@@ -486,7 +479,7 @@ func TestLiveTranslateRateLimit(t *testing.T) {
 		t.Fatalf("отчёт %+v, запросов %d, ждали translated=2 и 3 запроса (429 + 2)", rep, *n)
 	}
 	if len(slept) != 1 || slept[0] != time.Second {
-		t.Errorf("паузы %v, ждали [1s] (Retry-After: 1)", slept)
+		t.Errorf("паузы %v, ждали [1s] (backoff(1))", slept)
 	}
 	var nRows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM object_translations WHERE object_id = $1`, id).Scan(&nRows); err != nil {
@@ -500,7 +493,6 @@ func TestLiveTranslateRateLimit(t *testing.T) {
 // TestLiveTranslateLimit — limit=1: за прогон один объект (по id),
 // остальные остаются кандидатами для следующего прогона.
 func TestLiveTranslateLimit(t *testing.T) {
-	zeroLLMRetries(t)
 	pool := translatePool(t)
 	ctx := context.Background()
 

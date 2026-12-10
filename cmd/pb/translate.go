@@ -23,6 +23,7 @@ import (
 	"propertyboss/internal/config"
 	"propertyboss/internal/db"
 	"propertyboss/internal/extract"
+	"propertyboss/internal/llmstats"
 	"propertyboss/internal/translate"
 )
 
@@ -78,16 +79,14 @@ func runTranslateRun(ctx context.Context, cfg *config.Config, args []string) err
 		return err
 	}
 	defer pool.Close()
+	cl.Observe = llmstats.Observer(ctx, pool, "translate")
 
-	rep, err := translate.Run(ctx, pool, cl, translate.NewDetector(), cfg.Translate.MaxChars, *limit, *country, cfg.Translate.BudgetTokensPerDay)
+	rep, err := translate.Run(ctx, pool, cl, translate.NewDetector(), cfg.Translate.MaxChars, *limit, *country, cfg.Translate.MaxConcurrency)
 	if err != nil {
 		return err
 	}
 	log.Printf("translate run: объектов %d, переведено %d, переиспользовано %d, пропущено (уже свеж.) %d, не переведено %d, language_original уточнено %d, токенов %d",
 		rep.Objects, rep.Translated, rep.Reused, rep.Skipped, rep.Failed, rep.LanguageUpdated, rep.Tokens)
-	if rep.BudgetHit {
-		log.Printf("translate: дневной бюджет %d токенов исчерпан — необработанные объекты остаются в очереди", cfg.Translate.BudgetTokensPerDay)
-	}
 	return nil
 }
 
@@ -116,19 +115,6 @@ func runTranslateStatus(ctx context.Context, cfg *config.Config, args []string) 
 		last = st.LastTranslated.UTC().Format("2006-01-02 15:04")
 	}
 	log.Printf("translate status: последний перевод %s", last)
-	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день и остаток.
-	if cfg.Translate.BudgetTokensPerDay > 0 {
-		var spentDay int
-		if err := pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(token_cost), 0) FROM object_translations WHERE translated_at >= now()::date`).Scan(&spentDay); err != nil {
-			return fmt.Errorf("translate status: дневной бюджет: %w", err)
-		}
-		rest := cfg.Translate.BudgetTokensPerDay - spentDay
-		if rest < 0 {
-			rest = 0
-		}
-		log.Printf("translate status: дневной бюджет %d (сегодня потрачено %d, остаток %d)", cfg.Translate.BudgetTokensPerDay, spentDay, rest)
-	}
 	if cfg.Translate.APIKey == "" {
 		log.Printf("translate status: переводчик НЕ настроен (translate.api_key пуст) — run не будет выполнять переводы")
 	}

@@ -13,7 +13,7 @@
 //		пропорционально случайной выборке по источникам (калибровка),
 //		требует --limit
 //	status [--country XX]           состояние: вызовы, расход токенов,
-//		бюджет, кандидаты в очереди
+//		кандидаты в очереди
 //
 // Ключ не задан — явная ошибка, а не заглушка (ТЗ §0.4, §12.6):
 // значения шагов 1–2 при этом не затрагиваются.
@@ -54,15 +54,14 @@ func extractConfig(cfg *config.Config) (*extract.Config, error) {
 		return nil, fmt.Errorf("extract.model в конфиге пуст: извлечение не выполняется без имени модели")
 	}
 	return &extract.Config{
-		BaseURL:            cfg.Extract.BaseURL,
-		APIKey:             cfg.Extract.APIKey,
-		Model:              cfg.Extract.Model,
-		TimeoutSec:         cfg.Extract.TimeoutSec,
-		MaxConfidence:      cfg.Extract.MaxConfidence,
-		AttrListVersion:    cfg.Extract.AttrListVersion,
-		MaxChars:           cfg.Extract.MaxChars,
-		BudgetTokens:       cfg.Extract.BudgetTokens,
-		BudgetTokensPerDay: cfg.Extract.BudgetTokensPerDay,
+		BaseURL:         cfg.Extract.BaseURL,
+		APIKey:          cfg.Extract.APIKey,
+		Model:           cfg.Extract.Model,
+		TimeoutSec:      cfg.Extract.TimeoutSec,
+		MaxConfidence:   cfg.Extract.MaxConfidence,
+		AttrListVersion: cfg.Extract.AttrListVersion,
+		MaxChars:        cfg.Extract.MaxChars,
+		MaxConcurrency:  cfg.Extract.MaxConcurrency,
 		// Мининг (ТЗ v4 §4.3, гибридное извлечение): пороги из rules.*.
 		MinedMinOccurrences: cfg.Rules.MinMinedOccurrences,
 		MinedConfidenceMax:  cfg.Rules.MinedConfidenceMax,
@@ -122,10 +121,6 @@ func runExtractRun(ctx context.Context, cfg *config.Config, args []string) error
 		log.Printf("extract: теневой контроль: совпало %d, расхождений %d, pending %d, ошибок %d",
 			rep.ShadowDone, rep.ShadowMismatch, rep.ShadowPending, rep.ShadowErrors)
 	}
-	if rep.BudgetHit {
-		log.Printf("extract: бюджет исчерпан (суммарный %d, дневной %d) — необработанные задачи остаются в очереди",
-			cfg.Extract.BudgetTokens, cfg.Extract.BudgetTokensPerDay)
-	}
 	return nil
 }
 
@@ -153,28 +148,7 @@ func runExtractStatus(ctx context.Context, cfg *config.Config, args []string) er
 	if err != nil {
 		return fmt.Errorf("extract status: %w", err)
 	}
-	msg := fmt.Sprintf("extract status: вызовов %d, токенов %d", calls, tokens)
-	if cfg.Extract.BudgetTokens > 0 {
-		rest := cfg.Extract.BudgetTokens - int(tokens)
-		if rest < 0 {
-			rest = 0
-		}
-		msg += fmt.Sprintf(", бюджет %d (остаток %d)", cfg.Extract.BudgetTokens, rest)
-	}
-	// Дневной бюджет (ТЗ-R1 C48.4): расход за текущий день и остаток.
-	var spentDay int
-	if err := pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spentDay); err != nil {
-		return fmt.Errorf("extract status: дневной бюджет: %w", err)
-	}
-	if cfg.Extract.BudgetTokensPerDay > 0 {
-		restDay := cfg.Extract.BudgetTokensPerDay - spentDay
-		if restDay < 0 {
-			restDay = 0
-		}
-		msg += fmt.Sprintf(", дневной бюджет %d (сегодня %d, остаток %d)", cfg.Extract.BudgetTokensPerDay, spentDay, restDay)
-	}
-	log.Print(msg)
+	log.Printf("extract status: вызовов %d, токенов %d", calls, tokens)
 	for rows.Next() {
 		var model string
 		var n int

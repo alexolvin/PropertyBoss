@@ -35,7 +35,9 @@ import (
 
 	"propertyboss/internal/config"
 	"propertyboss/internal/extract"
+	"propertyboss/internal/llmstats"
 	"propertyboss/internal/ratelimit"
+	"propertyboss/internal/translate"
 )
 
 // Status — результат чека. FAIL — нарушен инвариант (exit 1).
@@ -129,12 +131,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, country st
 	// Десятый и одиннадцатый чеки — бэкап и тест восстановления (ТЗ-R1 R0.3, R0.4).
 	checkBackup(rep, cfg)
 	checkRestore(rep, cfg)
-	// Двенадцатый чек — доступность LLM-сервера (ТЗ-R1 R1.5).
-	checkLLM(ctx, rep, cfg)
-	// Шестнадцатый чек — дневной бюджет LLM (ТЗ-R1 C48.4): бюджет/день,
-	// расход за текущий день и остаток для extract и translate. INFO:
-	// состояние расхода читают люди, это не нарушение инварианта.
-	if err := checkLLMBudget(ctx, pool, rep, cfg); err != nil {
+	// Двенадцатый чек — доступность LLM-сервера и метрики шлюза (ТЗ-R1
+	// R1.5, C54). INFO: состояние читают люди, это не нарушение
+	// инварианта.
+	if err := checkLLM(ctx, rep, cfg, pool); err != nil {
 		return rep, err
 	}
 	// Тринадцатый чек — статус systemd-юнитов (ТЗ-R1 R2 предусловие):
@@ -598,64 +598,61 @@ func checkRestore(rep *Report, cfg *config.Config) {
 	rep.add("restore", OK, fmt.Sprintf("пройден %.1f ч назад, проверено таблиц: %d", age.Hours(), len(st.Counts)))
 }
 
-// checkLLM — доступность LLM-сервера (ТЗ-R1 R1.5).
-// GET {extract.base_url}/models, таймаут 5 с.
-// Недоступность — INFO со временем начала недоступности, не FAIL: Выпуск 1 не зависит от LLM.
-func checkLLM(ctx context.Context, rep *Report, cfg *config.Config) {
+// checkLLM — доступность LLM-сервера и метрики шлюза (ТЗ-R1 R1.5, C54).
+// GET {extract.base_url}/models, таймаут 5 с; затем расход и очередь:
+// вызовы и токены за последние 24 ч (llm_extractions / object_translations),
+// длины очередей extract и translate, средняя задержка ответа шлюза за
+// последний час (llm_gateway_calls, миграция 0054). INFO: состояние читают
+// люди, это не нарушение инварианта.
+//
+// C54 (владелец отзывает суточный бюджет 10.12.2026): суточного бюджета
+// больше нет — для локальной модели через RunPilot ограничивается
+// одновременность (extract/translate max_concurrency), а объём
+// наблюдаем, а не запрещён. Недоступность шлюза — INFO со временем
+// начала недоступности, не FAIL: Выпуск 1 не зависит от LLM.
+func checkLLM(ctx context.Context, rep *Report, cfg *config.Config, pool *pgxpool.Pool) error {
 	baseURL := cfg.Extract.BaseURL
 	if baseURL == "" {
 		rep.add("llm", INFO, "extract.base_url не настроен")
-		return
+		return nil
 	}
 	ok, st, err := extract.CheckHealth(ctx, baseURL)
-	if ok {
-		rep.add("llm", OK, fmt.Sprintf("доступен (%s)", baseURL))
-		return
-	}
-	sinceStr := ""
-	if st != nil && st.UnavailableSince != nil {
-		sinceStr = fmt.Sprintf(" с %s", st.UnavailableSince.Format("02.01.2006 15:04"))
-	}
-	rep.add("llm", INFO, fmt.Sprintf("недоступен%s (%s: %v)", sinceStr, baseURL, err))
-}
-
-// checkLLMBudget — состояние дневного бюджета LLM (ТЗ-R1 C48.4):
-// бюджет/день, расход за текущий день (extracted_at / translated_at
-// >= now()::date) и остаток — для extract и translate. INFO: состояние
-// расхода читают люди, это не нарушение инварианта.
-func checkLLMBudget(ctx context.Context, pool *pgxpool.Pool, rep *Report, cfg *config.Config) error {
 	var parts []string
-	if cfg.Extract.BudgetTokensPerDay > 0 {
-		var spent int
-		if err := pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(tokens), 0) FROM llm_extractions WHERE extracted_at >= now()::date`).Scan(&spent); err != nil {
-			return err
-		}
-		rest := cfg.Extract.BudgetTokensPerDay - spent
-		if rest < 0 {
-			rest = 0
-		}
-		parts = append(parts, fmt.Sprintf("extract: бюджет/день %d, сегодня потрачено %d, остаток %d",
-			cfg.Extract.BudgetTokensPerDay, spent, rest))
+	if ok {
+		parts = append(parts, fmt.Sprintf("доступен (%s)", baseURL))
 	} else {
-		parts = append(parts, "extract: дневной бюджет не задан (блок не настроен)")
+		sinceStr := ""
+		if st != nil && st.UnavailableSince != nil {
+			sinceStr = fmt.Sprintf(" с %s", st.UnavailableSince.Format("02.01.2006 15:04"))
+		}
+		parts = append(parts, fmt.Sprintf("недоступен%s (%s: %v)", sinceStr, baseURL, err))
 	}
-	if cfg.Translate.BudgetTokensPerDay > 0 {
-		var spent int
-		if err := pool.QueryRow(ctx, `
-			SELECT COALESCE(SUM(token_cost), 0) FROM object_translations WHERE translated_at >= now()::date`).Scan(&spent); err != nil {
-			return err
-		}
-		rest := cfg.Translate.BudgetTokensPerDay - spent
-		if rest < 0 {
-			rest = 0
-		}
-		parts = append(parts, fmt.Sprintf("translate: бюджет/день %d, сегодня потрачено %d, остаток %d",
-			cfg.Translate.BudgetTokensPerDay, spent, rest))
+	u, err := llmstats.Usage24h(ctx, pool)
+	if err != nil {
+		return err
+	}
+	parts = append(parts, fmt.Sprintf("24 ч: extract вызовов %d, токенов %d; translate вызовов %d, токенов %d",
+		u.ExtractCalls, u.ExtractTokens, u.TranslateCalls, u.TranslateTokens))
+	qe, err := extract.CountCandidates(ctx, pool, "")
+	if err != nil {
+		return err
+	}
+	qt, err := translate.Status(ctx, pool, cfg.Translate.MaxChars)
+	if err != nil {
+		return err
+	}
+	parts = append(parts, fmt.Sprintf("очереди: extract кандидатов %d, translate pending %d", qe, qt.Pending))
+	l, err := llmstats.LatencyHour(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if l.AllN > 0 {
+		parts = append(parts, fmt.Sprintf("задержка шлюза за 1 ч: средняя %.0f мс (n=%d), extract %.0f мс (n=%d), translate %.0f мс (n=%d)",
+			l.AllMs, l.AllN, l.ExtractMs, l.ExtractN, l.TransMs, l.TransN))
 	} else {
-		parts = append(parts, "translate: дневной бюджет не задан (блок не настроен)")
+		parts = append(parts, "задержка шлюза за 1 ч: обращений не было")
 	}
-	rep.add("llm_budget", INFO, strings.Join(parts, "; "))
+	rep.add("llm", INFO, strings.Join(parts, "; "))
 	return nil
 }
 

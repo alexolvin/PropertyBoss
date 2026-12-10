@@ -17,18 +17,39 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
 
-// maxTranslateAttempts — попыток на одно обращение: 429/5xx/сеть
-// ретраятся, прочие 4xx — сразу ErrPermanent (ретраем не лечится).
-const maxTranslateAttempts = 3
+// C54 (владелец отзывает суточный бюджет токенов, 10.12.2026):
+// повторы при 429/503 и прочих сбоях — экспоненциальная пауза
+// 1, 2, 4… до 60 с. 429/503 — rateLimitTries попыток, при исчерпании
+// ErrRateLimit: объект НЕ пропускается, остаётся в очереди (прогон
+// останавливается мягко); прочие 5xx/сеть/таймаут — transientTries
+// попыток, затем объект остаётся в очереди (следующий прогон повторит).
+// Прочие 4xx — сразу ErrPermanent.
+const (
+	retryBase      = time.Second
+	retryCap       = 60 * time.Second
+	rateLimitTries = 8
+	transientTries = 3
+)
 
-// llmRetryWait — паузы между повторами на 5xx/сетевом сбое, с.
-// Тестовый хук: в тестах подменяется нулями.
-var llmRetryWait = []time.Duration{time.Second, 2 * time.Second}
+// backoff — экспоненциальная пауза 1, 2, 4…60 с (n — 1-based номер
+// повтора).
+func backoff(n int) time.Duration {
+	if n < 1 {
+		n = 1
+	}
+	d := retryBase
+	for i := 1; i < n && d < retryCap; i++ {
+		d *= 2
+	}
+	if d > retryCap {
+		d = retryCap
+	}
+	return d
+}
 
 // ErrPermanent — ошибка, которую ретраем не исправить (неверный API-ключ,
 // чат/модель не найдены — прочие 4xx). Прогон `pb translate run`
@@ -38,12 +59,12 @@ type ErrPermanent struct{ Msg string }
 
 func (e *ErrPermanent) Error() string { return "translate: " + e.Msg }
 
-// ErrRateLimit — API вернул 429 и исчерпаны попытки: сервер просит ждать.
-// Прогон останавливается (дальше — тот же лимит) и продолжится следующим
-// cron. Не ошибка конфигурации: объект просто не переведён в этот раз.
+// ErrRateLimit — 429/503 и попытки исчерпаны: шлюз перегружен. Прогон
+// останавливается мягко (дальше — тот же лимит) и продолжится
+// следующим cron. Не ошибка конфигурации: объект просто не переведён
+// в этот раз и остаётся в очереди.
 type ErrRateLimit struct {
 	Msg string
-	d   time.Duration
 }
 
 func (e *ErrRateLimit) Error() string { return "translate: " + e.Msg }
@@ -61,9 +82,12 @@ type Client struct {
 	APIKey  string
 	Model   string
 	HTTP    *http.Client
-	// Sleep — пауза при 429 (retry_after). По умолчанию time.Sleep;
+	// Sleep — пауза между повторами. По умолчанию time.Sleep;
 	// в тестах — no-op.
 	Sleep func(time.Duration)
+	// Observe — хук метрик шлюза (C54): задержка и HTTP-статус каждого
+	// обращения (llm_gateway_calls). nil — метрики не собираются.
+	Observe func(time.Duration, int)
 }
 
 func (c *Client) defaultClient() {
@@ -148,16 +172,8 @@ func (c *Client) Translate(ctx context.Context, text, lang string) (Result, erro
 		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
 	})
 
-	var lastErr error
-	for attempt := 0; attempt < maxTranslateAttempts; attempt++ {
-		if attempt > 0 {
-			d := llmRetryWait[min(attempt-1, len(llmRetryWait)-1)]
-			select {
-			case <-ctx.Done():
-				return Result{}, ctx.Err()
-			case <-time.After(d):
-			}
-		}
+	rl, tr := 0, 0
+	for {
 		res, err := c.translateOnce(ctx, body)
 		if err == nil {
 			return res, nil
@@ -166,13 +182,36 @@ func (c *Client) Translate(ctx context.Context, text, lang string) (Result, erro
 		if errors.As(err, &perm) {
 			return Result{}, err
 		}
-		var rl *ErrRateLimit
-		if errors.As(err, &rl) {
-			c.Sleep(rl.d)
+		var rlErr *ErrRateLimit
+		if errors.As(err, &rlErr) {
+			rl++
+			if rl >= rateLimitTries {
+				return Result{}, &ErrRateLimit{Msg: fmt.Sprintf("429/503: попытки исчерпаны (%d): %v", rl, rlErr)}
+			}
+			if err := c.pause(ctx, backoff(rl)); err != nil {
+				return Result{}, err
+			}
+			continue
 		}
-		lastErr = err
+		tr++
+		if tr >= transientTries {
+			return Result{}, err
+		}
+		if err := c.pause(ctx, backoff(tr)); err != nil {
+			return Result{}, err
+		}
 	}
-	return Result{}, lastErr
+}
+
+// pause — пауза между повторами (hook для тестов); ctx — отмена.
+func (c *Client) pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	c.Sleep(d)
+	return nil
 }
 
 // translateOnce — один запрос. Ошибка nil / *ErrPermanent / *ErrRateLimit
@@ -185,27 +224,23 @@ func (c *Client) translateOnce(ctx context.Context, body []byte) (Result, error)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	start := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		c.observe(time.Since(start), 0)
 		return Result{}, fmt.Errorf("translate: сеть: %w", err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	c.observe(time.Since(start), resp.StatusCode)
 	if err != nil {
 		return Result{}, fmt.Errorf("translate: чтение ответа: %w", err)
 	}
 
-	// 429 — отдельный путь: пауза retry_after и повтор (ТЗ §13-дух:
-	// сохранить доступ, не долбить API).
-	if resp.StatusCode == http.StatusTooManyRequests {
-		d := 3 * time.Second
-		if pa, ok := retryAfter(resp.Header.Get("Retry-After")); ok {
-			d = pa
-		}
-		if d > 60*time.Second {
-			d = 60 * time.Second
-		}
-		return Result{}, &ErrRateLimit{Msg: fmt.Sprintf("API 429, пауза %v", d), d: d}
+	// C54: 429/503 — класс пауз с экспоненциальным backoff (паузы в
+	// Translate); объект не пропускается.
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		return Result{}, &ErrRateLimit{Msg: fmt.Sprintf("API HTTP %d", resp.StatusCode)}
 	}
 
 	var cr chatResp
@@ -251,13 +286,11 @@ func (c *Client) translateOnce(ctx context.Context, body []byte) (Result, error)
 	}
 }
 
-// retryAfter — заголовок Retry-After: секунды.
-func retryAfter(h string) (time.Duration, bool) {
-	s, err := strconv.Atoi(h)
-	if err != nil || s < 0 {
-		return 0, false
+// observe — метрика шлюза (C54): задержка и статус каждого обращения.
+func (c *Client) observe(latency time.Duration, status int) {
+	if c.Observe != nil {
+		c.Observe(latency, status)
 	}
-	return time.Duration(s) * time.Second, true
 }
 
 // truncate — обрезка для сообщений об ошибке (не тащим тело ответа в лог).

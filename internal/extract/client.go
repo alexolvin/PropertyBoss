@@ -3,9 +3,12 @@
 
 // client.go — OpenAI-совместимый LLM-клиент извлекателя атрибутов
 // (ТЗ v4 §4.3). Протокол тот же, что у переводчика
-// (internal/translate/llm.go): POST {base_url}/chat/completions;
-// поведение при 429/5xx/4xx — то же (пауза retry_after, ретраи,
-// ErrPermanent на 4xx — прогон дальше по той же выборке бессмыслен).
+// (internal/translate/llm.go): POST {base_url}/chat/completions.
+// C54 (владелец отзывает суточный бюджет, 10.12.2026): 429/503 —
+// экспоненциальный backoff 1, 2, 4…60 с без пропуска объекта;
+// прочие 5xx/сеть — 3 попытки, затем объект остаётся в очереди;
+// прочие 4xx — ErrPermanent (прогон дальше по той же выборке
+// бессмыслен). Каждое обращение наблюдает метрику шлюза (Observe).
 package extract
 
 import (
@@ -16,16 +19,38 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 )
 
-// maxAttempts — попыток на одно обращение: 429/5xx/сеть ретраятся,
-// прочие 4xx — сразу ErrPermanent.
-const maxAttempts = 3
+// C54 (владелец отзывает суточный бюджет токенов, 10.12.2026):
+// повторы при 429/503 и прочих сбоях — экспоненциальная пауза
+// 1, 2, 4… до 60 с. 429/503 — rateLimitTries попыток, при исчерпании
+// ErrRateLimit: объект НЕ пропускается, остаётся в очереди (прогон
+// останавливается мягко); прочие 5xx/сеть/таймаут — transientTries
+// попыток, затем вызов считается ошибкой, объект остаётся в очереди
+// (следующий прогон повторит). Прочие 4xx — сразу ErrPermanent.
+const (
+	retryBase      = time.Second
+	retryCap       = 60 * time.Second
+	rateLimitTries = 8
+	transientTries = 3
+)
 
-// retryWaits — паузы между повторами на 5xx/сетевом сбое, с.
-var retryWaits = []time.Duration{time.Second, 2 * time.Second}
+// backoff — экспоненциальная пауза 1, 2, 4…60 с (n — 1-based номер
+// повтора).
+func backoff(n int) time.Duration {
+	if n < 1 {
+		n = 1
+	}
+	d := retryBase
+	for i := 1; i < n && d < retryCap; i++ {
+		d *= 2
+	}
+	if d > retryCap {
+		d = retryCap
+	}
+	return d
+}
 
 // ErrPermanent — ошибку ретраем не исправить (неверный API-ключ,
 // модель не найдена — прочие 4xx): прогон останавливается.
@@ -33,14 +58,24 @@ type ErrPermanent struct{ Msg string }
 
 func (e *ErrPermanent) Error() string { return "extract: " + e.Msg }
 
+// ErrRateLimit — 429/503 и попытки исчерпаны: шлюз перегружен. Прогон
+// останавливается мягко (без ошибки): объект остаётся в очереди, не
+// пропускается; продолжит следующий прогон.
+type ErrRateLimit struct{ Msg string }
+
+func (e *ErrRateLimit) Error() string { return "extract: " + e.Msg }
+
 // Client — OpenAI-совместимый клиент. HTTP подменяется в тестах.
 type Client struct {
 	BaseURL   string
 	APIKey    string
 	Model     string
 	HTTP      *http.Client
-	Sleep     func(time.Duration) // пауза при 429; в тестах — no-op
+	Sleep     func(time.Duration) // пауза между повторами; в тестах — no-op
 	MaxTokens int                 // 0 — поле не отправляется (тесты)
+	// Observe — хук метрик шлюза (C54): задержка и HTTP-статус каждого
+	// обращения (llm_gateway_calls). nil — метрики не собираются.
+	Observe func(time.Duration, int)
 }
 
 func (c *Client) defaultClient() {
@@ -100,16 +135,8 @@ func (c *Client) Complete(ctx context.Context, system, user string) (text, model
 		MaxTokens:          c.MaxTokens,
 	})
 
-	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		if attempt > 0 {
-			d := retryWaits[min(attempt-1, len(retryWaits)-1)]
-			select {
-			case <-ctx.Done():
-				return "", "", 0, ctx.Err()
-			case <-time.After(d):
-			}
-		}
+	rl, tr := 0, 0
+	for {
 		text, model, tokens, err = c.completeOnce(ctx, body)
 		if err == nil {
 			return text, model, tokens, nil
@@ -118,9 +145,36 @@ func (c *Client) Complete(ctx context.Context, system, user string) (text, model
 		if errors.As(err, &perm) {
 			return "", "", 0, err
 		}
-		lastErr = err
+		var rlErr *ErrRateLimit
+		if errors.As(err, &rlErr) {
+			rl++
+			if rl >= rateLimitTries {
+				return "", "", 0, &ErrRateLimit{Msg: fmt.Sprintf("429/503: попытки исчерпаны (%d): %v", rl, rlErr)}
+			}
+			if err := c.pause(ctx, backoff(rl)); err != nil {
+				return "", "", 0, err
+			}
+			continue
+		}
+		tr++
+		if tr >= transientTries {
+			return "", "", 0, err
+		}
+		if err := c.pause(ctx, backoff(tr)); err != nil {
+			return "", "", 0, err
+		}
 	}
-	return "", "", 0, lastErr
+}
+
+// pause — пауза между повторами (hook для тестов); ctx — отмена.
+func (c *Client) pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	c.Sleep(d)
+	return nil
 }
 
 func (c *Client) completeOnce(ctx context.Context, body []byte) (string, string, int, error) {
@@ -130,26 +184,23 @@ func (c *Client) completeOnce(ctx context.Context, body []byte) (string, string,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	start := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		c.observe(time.Since(start), 0)
 		return "", "", 0, fmt.Errorf("extract: сеть: %w", err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	c.observe(time.Since(start), resp.StatusCode)
 	if err != nil {
 		return "", "", 0, fmt.Errorf("extract: чтение ответа: %w", err)
 	}
 
-	if resp.StatusCode == http.StatusTooManyRequests {
-		d := 3 * time.Second
-		if pa, ok := retryAfterSeconds(resp.Header.Get("Retry-After")); ok {
-			d = pa
-		}
-		if d > 60*time.Second {
-			d = 60 * time.Second
-		}
-		c.Sleep(d)
-		return "", "", 0, fmt.Errorf("extract: API 429, пауза %v", d)
+	// C54: 429/503 — класс пауз с экспоненциальным backoff (паузы в
+	// Complete); объект не пропускается.
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		return "", "", 0, &ErrRateLimit{Msg: fmt.Sprintf("API HTTP %d", resp.StatusCode)}
 	}
 
 	var cr chatResp
@@ -186,10 +237,9 @@ func (c *Client) completeOnce(ctx context.Context, body []byte) (string, string,
 	}
 }
 
-func retryAfterSeconds(h string) (time.Duration, bool) {
-	s, err := strconv.Atoi(h)
-	if err != nil || s < 0 {
-		return 0, false
+// observe — метрика шлюза (C54): задержка и статус каждого обращения.
+func (c *Client) observe(latency time.Duration, status int) {
+	if c.Observe != nil {
+		c.Observe(latency, status)
 	}
-	return time.Duration(s) * time.Second, true
 }

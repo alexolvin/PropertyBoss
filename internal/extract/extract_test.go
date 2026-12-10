@@ -494,26 +494,157 @@ func TestClientRetriesThenSuccess(t *testing.T) {
 	}
 }
 
+// TestBackoff — C54: экспоненциальная пауза 1, 2, 4…60 с (n — 1-based
+// номер повтора; потолок 60 с).
+func TestBackoff(t *testing.T) {
+	want := []time.Duration{
+		time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		16 * time.Second, 32 * time.Second, 60 * time.Second, 60 * time.Second,
+	}
+	for i, w := range want {
+		if got := backoff(i + 1); got != w {
+			t.Errorf("backoff(%d) = %v, ждали %v", i+1, got, w)
+		}
+	}
+	if got := backoff(0); got != time.Second {
+		t.Errorf("backoff(0) = %v, ждали %v (нумерация с 1)", got, time.Second)
+	}
+}
+
 func TestClient429(t *testing.T) {
 	var n int
-	var slept time.Duration
+	var slept []time.Duration
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n++
 		if n == 1 {
-			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"total_tokens":7}}`)
 	}))
 	defer srv.Close()
-	c := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = d }}
+	c := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
 	_, _, tokens, err := c.Complete(context.Background(), "s", "u")
 	if err != nil || tokens != 7 {
 		t.Fatalf("429: %v tokens=%d", err, tokens)
 	}
-	if n != 2 || slept != time.Second {
-		t.Fatalf("retry-after: запросов %d, пауза %v", n, slept)
+	if n != 2 || len(slept) != 1 || slept[0] != time.Second {
+		t.Fatalf("C54: запросов %d, паузы %v — ждали 2 и [1s] (backoff(1))", n, slept)
+	}
+}
+
+// TestClient429Exhausted — 429 до конца попыток: 8 запросов с паузами
+// 1,2,4,8,16,32,60 с, затем *ErrRateLimit (объект остаётся в очереди).
+func TestClient429Exhausted(t *testing.T) {
+	var n int
+	var slept []time.Duration
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
+	_, _, _, err := c.Complete(context.Background(), "s", "u")
+	var rl *ErrRateLimit
+	if !errors.As(err, &rl) {
+		t.Fatalf("ошибка %T %v, ждали *ErrRateLimit", err, err)
+	}
+	if n != rateLimitTries {
+		t.Errorf("запросов %d, ждали %d", n, rateLimitTries)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		16 * time.Second, 32 * time.Second, 60 * time.Second}
+	if len(slept) != len(want) {
+		t.Fatalf("пауз %d, ждали %d: %v", len(slept), len(want), slept)
+	}
+	for i := range want {
+		if slept[i] != want[i] {
+			t.Errorf("пауза %d = %v, ждали %v", i, slept[i], want[i])
+		}
+	}
+}
+
+// TestClient503 — 503: тот же класс пауз, что и 429; повтор — успех.
+func TestClient503(t *testing.T) {
+	var n int
+	var slept []time.Duration
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		if n == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"total_tokens":3}}`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
+	_, _, tokens, err := c.Complete(context.Background(), "s", "u")
+	if err != nil || tokens != 3 {
+		t.Fatalf("503: %v tokens=%d", err, tokens)
+	}
+	if n != 2 || len(slept) != 1 || slept[0] != time.Second {
+		t.Errorf("запросов %d, паузы %v — ждали 2 и [1s]", n, slept)
+	}
+}
+
+// TestClient5xxExhausted — прочие 5xx: 3 попытки с паузами 1,2 с,
+// затем обычная ошибка (не ErrRateLimit): объект остаётся в очереди.
+func TestClient5xxExhausted(t *testing.T) {
+	var n int
+	var slept []time.Duration
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, `{"error":{"message":"down"}}`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, APIKey: "k", Model: "m", Sleep: func(d time.Duration) { slept = append(slept, d) }}
+	_, _, _, err := c.Complete(context.Background(), "s", "u")
+	if err == nil {
+		t.Fatal("ждали ошибку после исчерпания 5xx")
+	}
+	var rl *ErrRateLimit
+	var perm *ErrPermanent
+	if errors.As(err, &rl) || errors.As(err, &perm) {
+		t.Fatalf("5xx — обычная ошибка, получено %T: %v", err, err)
+	}
+	if n != transientTries {
+		t.Errorf("запросов %d, ждали %d", n, transientTries)
+	}
+	if len(slept) != 2 || slept[0] != time.Second || slept[1] != 2*time.Second {
+		t.Errorf("паузы %v, ждали [1s 2s]", slept)
+	}
+}
+
+// TestClientTimeout — таймаут/сетевой сбой: класс transient (3 попытки,
+// паузы 1,2 с), затем ошибка; объект остаётся в очереди.
+func TestClientTimeout(t *testing.T) {
+	var n int
+	var slept []time.Duration
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		time.Sleep(50 * time.Millisecond)
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"total_tokens":1}}`)
+	}))
+	defer srv.Close()
+	c := &Client{
+		BaseURL: srv.URL, APIKey: "k", Model: "m",
+		HTTP:  &http.Client{Timeout: 10 * time.Millisecond},
+		Sleep: func(d time.Duration) { slept = append(slept, d) },
+	}
+	_, _, _, err := c.Complete(context.Background(), "s", "u")
+	if err == nil {
+		t.Fatal("таймаут: ждали ошибку")
+	}
+	var rl *ErrRateLimit
+	if errors.As(err, &rl) {
+		t.Fatalf("таймаут — не класс 429/503: %v", err)
+	}
+	if n != transientTries {
+		t.Errorf("запросов %d, ждали %d", n, transientTries)
+	}
+	if len(slept) != 2 {
+		t.Errorf("пауз %d, ждали 2: %v", len(slept), slept)
 	}
 }
 
@@ -565,7 +696,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 // TestLiveRun — полный прогон по песочной стране VX: кандидаты,
 // промпт, вызов mock-LLM, валидация по реестру, запись, идемпотентность,
-// «слишком длинное», бюджет.
+// «слишком длинное».
 func TestLiveRun(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -611,7 +742,9 @@ func TestLiveRun(t *testing.T) {
 	})
 
 	// Mock-LLM: нормальный JSON-ответ; на описании с BADJSON — не JSON.
-	modelResp := `{"rooms":{"value":2,"confidence":0.9},"has_garden":{"value":true,"confidence":0.8},"condition":{"value":"GOOD","confidence":0.7},"plot_area":{"value":1,"confidence":0.9}}`
+	// quote/pattern — дословные из описания objA (evidenceGuards C49 B1:
+	// без цитаты значение отбраковывается — фикстура старше гвардов).
+	modelResp := `{"rooms":{"value":2,"confidence":0.9,"quote":"2 rooms","pattern":"2 rooms"},"has_garden":{"value":true,"confidence":0.8,"quote":"garden","pattern":"garden"},"condition":{"value":"GOOD","confidence":0.7,"quote":"good condition","pattern":"good condition"},"plot_area":{"value":1,"confidence":0.9}}`
 	respBody, _ := json.Marshal(modelResp)
 	okBody := `{"model":"mock-model","choices":[{"message":{"role":"assistant","content":` + string(respBody) + `}}],"usage":{"total_tokens":100}}`
 	badContent, _ := json.Marshal("not a json")
@@ -651,6 +784,7 @@ func TestLiveRun(t *testing.T) {
 		MaxConfidence:   0.9,
 		AttrListVersion: "v1",
 		MaxChars:        4000,
+		MaxConcurrency:  1,
 	}
 
 	// Фаза 1: A — значения записаны; B — ответ не JSON; C — слишком длинное.
@@ -659,8 +793,7 @@ func TestLiveRun(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 	if rep.Candidates != 3 || rep.Extracted != 2 || rep.TooLong != 1 ||
-		rep.ParseFailed != 1 || rep.Valid != 3 || rep.Dropped != 1 || rep.Tokens != 200 ||
-		rep.BudgetHit {
+		rep.ParseFailed != 1 || rep.Valid != 3 || rep.Dropped != 1 || rep.Tokens != 200 {
 		t.Fatalf("фаза 1: %+v", rep)
 	}
 	mu.Lock()
@@ -759,16 +892,6 @@ func TestLiveRun(t *testing.T) {
 		t.Fatalf("фаза 2: новых вызовов к mock (всего %d)", calls)
 	}
 	mu.Unlock()
-
-	// Фаза 3: бюджет: расход 200 ≥ 50 — прогон остановлен до кандидатов.
-	cfg.BudgetTokens = 50
-	rep3, err := Run(ctx, pool, cfg, 0, "VX", false)
-	if err != nil {
-		t.Fatalf("run 3: %v", err)
-	}
-	if !rep3.BudgetHit || rep3.Candidates != 0 || rep3.Extracted != 0 {
-		t.Fatalf("фаза 3: %+v", rep3)
-	}
 }
 
 // TestLiveProcessObject — шаг 3 на одном id (путь ulov-импорта).

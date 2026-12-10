@@ -33,16 +33,14 @@ import (
 // shadowInto — теневой контроль в конце прогона (обёртка ProcessShadow
 // с заполнением отчёта). Вызывается при ShadowSamplePct > 0 — и на пути
 // «кандидатов нет» (теневая очередь независима от извлекательской).
-// budgetLeft — остаток токенового бюджета прогона (0 — без лимита,
-// < 0 — бюджет исчерпан, очередь остаётся pending): теневого токены
-// считаются в полёт, но в llm_extractions не пишутся (не извлечение;
+// Теневые токены в llm_extractions не пишутся (не извлечение;
 // PK (object_id, model, attr_list_version, source_hash) было бы занято
 // основным прогоном).
-func shadowInto(rep *Report, ctx context.Context, pool *pgxpool.Pool, client *Client, c *Config, budgetLeft int) error {
+func shadowInto(rep *Report, ctx context.Context, pool *pgxpool.Pool, client *Client, c *Config) error {
 	if c.ShadowSamplePct <= 0 {
 		return nil
 	}
-	done, mism, pend, errs, err := ProcessShadow(ctx, pool, client, c.MaxConfidence, budgetLeft)
+	done, mism, pend, errs, err := ProcessShadow(ctx, pool, client, c.MaxConfidence)
 	if err != nil {
 		return fmt.Errorf("extract: теневой контроль: %w", err)
 	}
@@ -56,10 +54,10 @@ func shadowInto(rep *Report, ctx context.Context, pool *pgxpool.Pool, client *Cl
 
 // ProcessShadow — обработка pending-строк теневого контроля. Возвращает
 // (done, mismatch, pending, errors, err): err != nil — только
-// ErrPermanent/ctx (остановка); pending — осталось (бюджет исчерпан
-// либо строка ждёт поправки реестра — повторится в следующем прогоне).
+// ErrPermanent/ctx (остановка); pending — осталось (строка ждёт
+// поправки реестра — повторится в следующем прогоне).
 func ProcessShadow(ctx context.Context, pool *pgxpool.Pool, client *Client,
-	maxConf float64, budgetLeft int) (done, mismatch, pending, errs int, err error) {
+	maxConf float64) (done, mismatch, pending, errs int, err error) {
 	rows, err := pool.Query(ctx, `
 SELECT sc.id, sc.template_id, sc.object_id, sc.attr_key, sc.template_value,
        o.description_original,
@@ -118,16 +116,9 @@ ORDER BY sc.id`)
 	log.Printf("extract: теневой контроль: строк в очереди %d", len(checks))
 
 	left := func() int { return len(checks) - done - mismatch - errs }
-	tokens := 0
 	for _, ch := range checks {
 		if ctx.Err() != nil {
 			return done, mismatch, left(), errs, ctx.Err()
-		}
-		if budgetLeft < 0 {
-			// Бюджет прогона исчерпан до вызова: строки остаются pending
-			// (повторится в следующем прогоне).
-			log.Printf("extract: теневой контроль: бюджет исчерпан — остальные строки pending (повторится в следующем прогоне)")
-			break
 		}
 		// Строка без реестра — аномалия данных (шаблоны существуют только
 		// для атрибутов реестра): не расхождение и не совпадение — в
@@ -175,7 +166,7 @@ ORDER BY sc.id`)
 		}
 		user := fmt.Sprintf("Listing text (original):\n\"\"\"%s\"\"\"\n\nRequested attributes (key (type); constraints from the attribute registry):\n%s\n\nRespond with JSON: {\"%s\": {\"value\": ..., \"confidence\": ..., \"quote\": <verbatim phrase from the listing>, \"pattern\": <shortest verbatim substring of quote carrying the signal>}}",
 			*ch.desc, promptAttrs([]attrSpec{spec}), ch.attrKey)
-		text, _, tk, cErr := client.Complete(ctx, systemPrompt, user)
+		text, _, _, cErr := client.Complete(ctx, systemPrompt, user)
 		if cErr != nil {
 			var perm *ErrPermanent
 			if errors.As(cErr, &perm) {
@@ -187,7 +178,6 @@ ORDER BY sc.id`)
 				ch.objectID, ch.attrKey, cErr)
 			continue
 		}
-		tokens += tk
 		var valid []validated
 		got, pErr := parseResponse(text)
 		if pErr != nil {
@@ -218,11 +208,6 @@ ORDER BY sc.id`)
 			mismatch++
 			log.Printf("extract: теневой контроль: объект %d (%s): шаблон %d — расхождение (шаблон %s, LLM %s) — демоушен",
 				ch.objectID, ch.attrKey, ch.templateID, jsonShortValue(ch.tplValue), jsonShortValue(llmVal))
-		}
-		// Бюджет: теневого токены идут в полёт (см. пакетный комментарий).
-		if budgetLeft > 0 && tokens >= budgetLeft {
-			log.Printf("extract: теневой контроль: бюджет %d токенов исчерпан — остальные строки pending (повторится в следующем прогоне)", budgetLeft)
-			return done, mismatch, left(), errs, nil
 		}
 	}
 	return done, mismatch, 0, errs, nil
