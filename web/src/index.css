@@ -362,13 +362,42 @@
      с CHORO_COLORS MapPage; PB-20 (пункт 1): C0 — зелёно-lime
      (#b2d8a0/#d8e68c/#e9a76b/#d94f6e). */
   .map-grad {
+    /* PB-24 (пункт 4): явная orange-переходная секция — стопы с
+       позициями (0/40/60/80%): lime до 40%, orange-секция 60–80%
+       (переход lime→orange), red-стоп 80%+; цветовая рампа не
+       тронута (4 стопа = CHORO_COLORS, pb15/pb16/pb24). */
     background: linear-gradient(
       90deg,
-      var(--pb-choro-c0),
-      var(--pb-choro-c1),
-      var(--pb-choro-c2),
-      var(--pb-choro-c3)
+      var(--pb-choro-c0) 0%,
+      var(--pb-choro-c1) 40%,
+      var(--pb-choro-c2) 60%,
+      var(--pb-choro-c3) 80%
     );
+  }
+
+  /* PB-24 (пункт 2): подпись «Česko» — крупная чёрная жирная с белой
+     обводкой (Valuo): foreground (theme-aware: light = чёрный, dark =
+     светлый) + белый halo из токена --valuo-white (8-направленная
+     тень = обводка, не размытие). Hex-аудит PB24-3: только токены. */
+  .map-cesko {
+    color: var(--foreground);
+    text-shadow:
+      1px 0 0 var(--valuo-white),
+      -1px 0 0 var(--valuo-white),
+      0 1px 0 var(--valuo-white),
+      0 -1px 0 var(--valuo-white),
+      1px 1px 0 var(--valuo-white),
+      -1px -1px 0 var(--valuo-white),
+      1px -1px 0 var(--valuo-white),
+      -1px 1px 0 var(--valuo-white);
+  }
+
+  /* PB-24 (пункт 3): активный сегмент Koupě/Pronájem — белый
+     highlight (Valuo): --valuo-white + лёгкая тень (прецедент тени
+     .map-pin-*; rgba без hex — аудит PB24-3). */
+  .map-deal-seg-active {
+    background: var(--valuo-white);
+    box-shadow: 0 1px 2px rgba(15, 40, 48, 0.18);
   }
 
   /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),

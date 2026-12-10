@@ -593,7 +593,11 @@ function areaFillColor(
 // устойчивая медиана ppsm_med_minor (бэкенд: winsorized-медиана
 // муниципалитетных ppsm; fallback ppsm_minor — старое поведение для
 // серверов/моков до PB-19), а корзины СЖАТЫ: C3 — только топ-регион,
-// C2 — второй максимум, C1 — верхний квартиль и выше, C0 — низкие.
+// C2 — только near-top (≥75% top-1), C1 — верхний квартиль и выше,
+// C0 — низкие. PB-24 (пункт 1): orange/red зарезервированы за пиковым
+// ядром — ранжированный second, далёкий от top (центральный край,
+// Středočeský ~63% top), понижен в C1 (лайм); правило относительное
+// (квантилизация ранга), не абсолютные пороги.
 // Компактное красное ядро (Прага) вместо розовой полосы по связкам
 // блоков (Valuo: красный только в Праге).
 function regionFillColor(
@@ -619,7 +623,10 @@ function regionFillColor(
     return vals[lo] + (vals[hi] - vals[lo]) * (i - lo)
   }
   const top = at(1)
-  const second = vals[vals.length - 2]
+  // PB-24 (пункт 1): C2 — только near-top (≥75% top-1); orange/red не
+  // достаются ранжированному second без запаса (Valuo: orange/red —
+  // компактное ядро Праги, центральный край — лайм).
+  const nearTop = top * 0.75
   const p25 = at(0.25)
   const ppsm = ['coalesce', ['get', 'ppsm_med_minor'], ['get', 'ppsm_minor'], -1]
   const c = choroColors()
@@ -627,7 +634,7 @@ function regionFillColor(
     'case',
     ['>=', ppsm, top],
     c[3],
-    ['>=', ppsm, second],
+    ['>=', ppsm, nearTop],
     c[2],
     ['>=', ppsm, p25],
     c[1],
@@ -2190,12 +2197,14 @@ export default function MapPage({
       <div className="absolute inset-0">
         <div ref={wrapRef} className="map-canvas h-full w-full" />
         {/* PB-17 (пункт 5a): подпись региона — на зуме всей ЧР;
-            PB-20 (пункт 3): крупнее и жирнее базовых меток городов
-            (text-base font-extrabold); pointer-events-none: клики
+            PB-20 (пункт 3): крупнее и жирнее базовых меток городов;
+            PB-24 (пункт 2): крупная чёрная жирная подпись с белой
+            обводкой (Valuo) — класс .map-cesko (ink + halo из токенов,
+            theme-aware foreground); pointer-events-none: клики
             карты проходят сквозь неё. */}
         {cesko && (
           <span
-            className="pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-base font-extrabold tracking-widest text-muted-foreground select-none"
+            className="map-cesko pointer-events-none absolute z-[1] -translate-x-1/2 -translate-y-1/2 text-2xl font-extrabold tracking-widest select-none"
             style={{ left: cesko.x, top: cesko.y }}
           >
             Česko
@@ -2266,8 +2275,9 @@ export default function MapPage({
                 grid'а). */}
             <span className="order-2 flex items-center gap-x-3 lg:order-3 lg:justify-self-end">
             {/* PB-14 (пункт 3): pill-контейнер как у Valuo — серая
-                подложка (bg-muted) без обводки; активный сегмент —
-                bg-card (лёгкая разница фонов вместо тени/инверсии). */}
+                подложка (bg-muted) без обводки; PB-24 (пункт 3):
+                активный сегмент — белый highlight (.map-deal-seg-active,
+                --valuo-white + лёгкая тень) вместо bg-card. */}
             <span
               className="flex overflow-hidden rounded-full bg-muted"
               role="group"
@@ -2280,7 +2290,7 @@ export default function MapPage({
                 aria-pressed={state.deal_type === 'sale'}
                 className={cn(
                   'pointer-events-auto flex h-11 cursor-pointer items-center px-3 text-sm text-foreground',
-                  state.deal_type === 'sale' && 'bg-card',
+                  state.deal_type === 'sale' && 'map-deal-seg-active',
                 )}
                 onClick={() => setDealType('sale')}
               >
@@ -2291,7 +2301,7 @@ export default function MapPage({
                 aria-pressed={state.deal_type === 'rent'}
                 className={cn(
                   'pointer-events-auto flex h-11 cursor-pointer items-center px-3 text-sm text-foreground',
-                  state.deal_type === 'rent' && 'bg-card',
+                  state.deal_type === 'rent' && 'map-deal-seg-active',
                 )}
                 onClick={() => setDealType('rent')}
               >

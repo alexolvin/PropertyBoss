@@ -6,8 +6,8 @@
 //    функционал цел: клик открывает диалог фильтров, Escape закрывает.
 // 2. (пункт 3) сегмент Koupě/Pronájem — pill-контейнер Valuo: серая
 //    подложка (bg-muted = CSS-токен --muted) без обводки; активный
-//    сегмент — bg-card (= CSS-токен --card); aria-pressed и deal_type в
-//    URL — регрессия PB6-5/PB8-2.
+//    сегмент — белый highlight (--valuo-white; PB-24 пункт 3, ранее
+//    bg-card); aria-pressed и deal_type в URL — регрессия PB6-5/PB8-2.
 // 3. (пункт 4) placeholder поиска — «Zadejte adresu» (чешская формулировка
 //    Valuo фиксирована вне локали).
 // Все 12 проектов: утверждения не зависят от локали (чешская лексика
@@ -120,7 +120,7 @@ test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo; pla
     const root = getComputedStyle(document.documentElement)
     return {
       muted: root.getPropertyValue('--muted').trim(),
-      card: root.getPropertyValue('--card').trim(),
+      valuoWhite: root.getPropertyValue('--valuo-white').trim(),
     }
   })
   const segStyles = await seg.evaluate((el) => {
@@ -137,13 +137,16 @@ test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo; pla
   expect(segStyles.border).toBe('0px')
   // Пилюля: радиус скругления ≥ половины высоты (rounded-full).
   expect(segStyles.radius).toBeGreaterThanOrEqual(segStyles.half)
-  // Активный сегмент — bg-card; неактивный — прозрачный.
+  // PB-24 (пункт 3): активный сегмент — белый highlight
+  // (--valuo-white); неактивный — прозрачный.
   const rent = page.getByRole('button', { name: 'Pronájem', exact: true })
   const sale = page.getByRole('button', { name: 'Koupě', exact: true })
   await rent.click()
   await expect(rent).toHaveAttribute('aria-pressed', 'true')
   await expect(sale).toHaveAttribute('aria-pressed', 'false')
-  expect(await rent.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(hexToRgb(tokens.card))
+  expect(await rent.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+    hexToRgb(tokens.valuoWhite),
+  )
   expect(await sale.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
   // Повторный клик по активному — сброс (регрессия PB6-5).
   await rent.click()

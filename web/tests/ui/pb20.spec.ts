@@ -9,7 +9,8 @@
 // 2. обводки регионов — нейтрально-серый #757575 (R≈G≈B, spread
 //    ≤10, hslS < 0.10), width 3 (≥2 CSS-ряда точного стопа);
 // 3. подписи: «Česko» жирнее и крупнее меток городов (extrabold 800
-//    vs semibold 600; 16px vs 10px); плотность на зуме страны ≥28
+//    vs semibold 600; 24px (text-2xl) vs 10px — PB-24 пункт 2);
+//    плотность на зуме страны ≥28
 //    городов (CITY_LABELS — 32, все в кадре 1440×900 при z7);
 // 4. municipal-уровень на z11 не задет: country-подписи скрыты,
 //    полосы = blend 0.75 палитры (верхний стоп C3 — без изменений,
@@ -334,18 +335,20 @@ test.describe('PB-20 vision-parity — hue C0/C1, нейтральные обв�
   // непрозрачен → точные стопы): C1-регион (101, y=120) — 60–80°,
   // C0-nodata (104, y=600) — 90–115°; в RGB обоих стопов нет
   // доминанты синего (B < R — бирюза #7fd1c0 имеет B > R);
-  // направление сохранено (hue C0 > hue C1); верхние стопы C2/C3 —
-  // без изменений (15–35° / 330–360°).
+  // направление сохранено (hue C0 > hue C1); стоп C3 — без изменений
+  // (330–360°). PB-24 (пункт 1): регион 103 (y=450, ratio 0.44)
+  // понижен в C1 — country-зум этой фикстуры больше не рендерит C2
+  // (C2-пиксель — PB27-1 near-top-контроль; hue C2 — legend pb15-1).
   test('PB20-1: hue C0/C1 — зелёно-lime, нет бирюзы (B < R)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
     const sC1 = shot.px(100, 120) // регион 101 — C1
     const sC0 = shot.px(100, 600) // регион 104 (nodata) — C0
-    const sC2 = shot.px(100, 450) // регион 103 — C2
+    const sDem = shot.px(100, 450) // регион 103 — C1 (PB-24: second понижен)
     const sC3 = shot.px(100, 300) // регион 102 — C3
     expect(near(sC1, RAMP20[1], 4), 'сэмпл y=120 — точный стоп C1').toBe(true)
     expect(near(sC0, RAMP20[0], 4), 'сэмпл y=600 — точный стоп C0 (новый зелёно-lime)').toBe(true)
-    expect(near(sC2, RAMP20[2], 4), 'сэмпл y=450 — стоп C2 (без изменений)').toBe(true)
+    expect(near(sDem, RAMP20[1], 4), 'сэмпл y=450 — стоп C1 (PB-24: second понижен)').toBe(true)
     expect(near(sC3, RAMP20[3], 4), 'сэмпл y=300 — стоп C3 (без изменений)').toBe(true)
     expect(hslH(sC1), 'C1 hue — жёлто-зелёный 60–80°').toBeGreaterThanOrEqual(60)
     expect(hslH(sC1)).toBeLessThanOrEqual(80)
@@ -357,9 +360,8 @@ test.describe('PB-20 vision-parity — hue C0/C1, нейтральные обв�
     expect(sC1[2], 'C1: синий НЕ доминирует (B < R)').toBeLessThan(sC1[0])
     // Направление радуги: green→yellow (hue C0 > hue C1).
     expect(hslH(sC0), 'направление green→yellow сохранено (hue C0 > C1)').toBeGreaterThan(hslH(sC1))
-    // Верхние стопы не тронуты (PB-20: меняются ТОЛЬКО нижние).
-    expect(hslH(sC2), 'C2 hue — оранжевый 15–35°').toBeGreaterThanOrEqual(15)
-    expect(hslH(sC2)).toBeLessThanOrEqual(35)
+    // Верхний стоп C3 не тронут (PB-20: меняются ТОЛЬКО нижние);
+    // hue C2 сверяется в legend-градиенте (pb15-1/pb16-4/pb27-4).
     expect(hslH(sC3), 'C3 hue — розово-красный 330–360°').toBeGreaterThanOrEqual(330)
     expect(hslH(sC3)).toBeLessThanOrEqual(360)
   })
@@ -408,7 +410,7 @@ test.describe('PB-20 vision-parity — hue C0/C1, нейтральные обв�
       return { weight: Number(cs.fontWeight), size: parseFloat(cs.fontSize) }
     })
     expect(ceskoStyle.weight, '«Česko» — extrabold (800)').toBe(800)
-    expect(ceskoStyle.size, '«Česko» — text-base (16px)').toBe(16)
+    expect(ceskoStyle.size, '«Česko» — text-2xl (24px; PB-24 пункт 2)').toBe(24)
     const cityCount = await page.locator('.map-city-label').count()
     expect(cityCount, `плотность подписей городов (≥28 из 32 в кадре)`).toBeGreaterThanOrEqual(28)
     const cityStyle = await page.locator('.map-city-label').first().evaluate((el) => {
