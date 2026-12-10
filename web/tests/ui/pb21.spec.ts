@@ -315,7 +315,12 @@ test.describe('PB-21 deep-parity — пины зон и боковая пане�
     // регэксп по цифрам.
     await expect(sidebar).toContainText(/750[\s,]000/)
     await expect(sidebar).toContainText('Ø 150 tis. Kč/m²')
-    await expect(sidebar).toContainText('120 objektů')
+    // PB-26 (bag B2): «Objektů» — голое число в значении (без дубля
+    // слова; форма Valuo).
+    const statK = await sidebar.locator('.map-sidebar-card--grey .map-sidebar-k').allTextContents()
+    const statV = await sidebar.locator('.map-sidebar-card--grey .map-sidebar-v').allTextContents()
+    expect(statK).toContain('Objektů')
+    expect(statV[statK.indexOf('Objektů')]).toBe('120')
     await expect(sidebar).toContainText('↓ 25 %')
     await expect(sidebar.getByRole('link', { name: 'Podrobnosti' })).toHaveAttribute('href', '#/zones/11')
     // URL: additive-параметр выбранной зоны.

@@ -501,6 +501,15 @@ function czPlural(n: number, one: string, few: string, many: string): string {
   return many
 }
 
+// PB-26 (bag B1): тип жилья в map-сайдбаре — лексика Valuo фиксирована
+// вне локали (прецедент chrome PB-4/5/6/7): ru-перевод «квартира» —
+// русизм; Valuo пишет «Byt»/«Dům»/«Chata».
+const PROPERTY_TYPE_LABELS: Record<string, string> = {
+  flat: 'Byt',
+  house: 'Dům',
+  cottage: 'Chata',
+}
+
 // Цена за м² зоны (сглаженная ppsm_smooth) → цвет квантильной шкалы:
 // квартили p25/p50/p75 по текущей зоне выборке. PB-15 (пункт 3): цвет —
 // от СГЛАЖЕННОГО значения (kernel по соседям против зернистости);
@@ -1297,6 +1306,22 @@ export default function MapPage({
       }
       setCityLabels(labels)
     }
+    // PB-26 (реакция, приоритет 1): во время pan/zoom-жестов подписи
+    // «Česko» и городов должны двигаться В СИНХРОНЕ с картой — прямое
+    // наблюдение владельца: «карта перемещается отдельно от названий».
+    // Раньше проекция завязана только на moveend: до конца жеста DOM-
+    // лейблы стояли на месте и «догоняли» рывком. 'move' стреляет на
+    // каждом кадре жеста; rAF-троттлинг — не больше одной проекции на
+    // кадр (setState батчится React-ом).
+    let moveRaf = 0
+    const onMove = () => {
+      if (moveRaf) return
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0
+        updateCountryUI()
+      })
+    }
+    map.on('move', onMove)
     map.on('moveend', updateCountryUI)
     updateCountryUI()
     map.on('moveend', () => {
@@ -1312,6 +1337,7 @@ export default function MapPage({
       }
     })
     return () => {
+      if (moveRaf) cancelAnimationFrame(moveRaf)
       clearMarkers()
       popupRef.current?.remove()
       popupRef.current = null
@@ -2147,24 +2173,20 @@ export default function MapPage({
       'CZK'
     const exp = expOf(cur)
     const obj = zoneObj
-    const deal = state.deal_type
-    const countTxt = `${zc.n_objects} ${
-      deal === 'rent'
-        ? czPlural(zc.n_objects, 'pronájem', 'pronájmy', 'pronájmů')
-        : deal === 'sale'
-          ? czPlural(zc.n_objects, 'prodej', 'prodeje', 'prodejů')
-          : czPlural(zc.n_objects, 'objekt', 'objekty', 'objektů')
-    }`
     return {
       id: zoneSel,
       title: zc.zone?.name ?? `Zóna ${zoneSel}`,
       subtitle: obj?.address ?? '',
       rooms: obj?.rooms != null ? String(obj.rooms) : '—',
+      // PB-26 (bag B1): тип — cz-лексика Valuo вне локали (см.
+      // PROPERTY_TYPE_LABELS); неизвестный тип — как есть.
       ptype: obj?.property_type
-        ? t(`objects.type_${obj.property_type}`, { defaultValue: obj.property_type })
+        ? (PROPERTY_TYPE_LABELS[obj.property_type] ?? obj.property_type)
         : '—',
+      // PB-26 (bag B3): символ валюты «Kč» (форма Valuo), не код «CZK»
+      // (прецедент currencySymbol PB-8).
       median:
-        zc.median_price_minor != null ? formatMoney(zc.median_price_minor, cur, exp, locale) : '—',
+        zc.median_price_minor != null ? formatMoneySymbol(zc.median_price_minor, cur, exp, locale) : '—',
       ppsm:
         zc.avg_ppsm_minor != null && zc.avg_ppsm_minor > 0
           ? `Ø ${Math.round(zc.avg_ppsm_minor / 100 / 1000).toLocaleString(locale)} tis. ${currencySymbol(cur)}/m²`
@@ -2177,7 +2199,9 @@ export default function MapPage({
         zc.avg_ppsm_minor != null && zc.avg_ppsm_minor > 0
           ? formatMoneySymbol(zc.avg_ppsm_minor, cur, exp, locale)
           : null,
-      count: countTxt,
+      // PB-26 (bag B2): голое число — лейбл «Objektů» уже несёт слово
+      // (без дублирования, форма Valuo).
+      count: zc.n_objects.toLocaleString(locale),
       trend: zc.trend_down_share != null ? `↓ ${Math.round(zc.trend_down_share * 100)} %` : null,
       // PB-22 §3: секция «Počet aktivních nabídek» (счёт active из
       // списка объектов зоны) и таблица свойств (первый объект).
