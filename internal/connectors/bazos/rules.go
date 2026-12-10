@@ -105,8 +105,18 @@ var (
 	// reCZThousands — разрядные точки без десятичной запятой: «1.234».
 	reCZThousands = regexp.MustCompile(`^\d{1,3}(\.\d{3})+$`)
 	// reEnergyText — «energetická třída: C», «zařazen v energetické
-	// třídě A». «věž C» не ловится (нет слова «tříd»).
-	reEnergyText = regexp.MustCompile(`(?i)t[řr][íi]d[aě]?\s*[:\-]?\s*([A-G])\b`)
+	// třídě A». Буква класса — только после явного разделителя
+	// (двоеточие/тире или пробел): с optional-разделителем старый
+	// шаблон схватывал «a» самого слова «třída» как класс (13697:
+	// energy_class=A при «třída energetické náročnosti budovy: B»).
+	// «věž C» не ловится (нет слова «tříd»).
+	reEnergyText = regexp.MustCompile(`(?i)t[řr][íi]d[aě]?(?:\s*[:\-]\s*|\s+)([A-G])\b`)
+	// reFloorField — явное поле разметки «číslo podlaží v objektu: 3»:
+	// именованное поле — структурированное заявление, приоритет над
+	// прозой (13697: проза «v prvním patře» противоречит полю «3»).
+	reFloorField = regexp.MustCompile(`(?i)č[íi]slo\s+podla[žz][íi]\s+v\s+objektu\s*[:\-]\s*(\d{1,3})`)
+	// reFloorsField — «počet podlaží objektu: 6».
+	reFloorsField = regexp.MustCompile(`(?i)po[čc]et\s+podla[žz][íi]\s+objektu\s*[:\-]\s*(\d{1,3})`)
 	// reStreet — «v ulici Diviškové», «ul. Högerova», «Högerova 633/4».
 	reStreet1 = regexp.MustCompile(`(?i)v ulici\s+([A-ZÁ-Ž][\p{L}\-]{2,30})`)
 	reStreet2 = regexp.MustCompile(`\bul\.?\s+([A-ZÁ-Ž][\p{L}\-]{2,30})`)
@@ -139,6 +149,20 @@ var floorsWordRules = []struct {
 var floorWordNums = map[string]int{
 	"prvn": 1, "druh": 2, "třet": 3, "čtvrt": 4, "pát": 5,
 	"šest": 6, "sedm": 7, "osm": 8, "devát": 9, "desát": 10,
+}
+
+// isUnitTypeLine — позиция совпадения находится в строке, начинающейся
+// с метки «typ bytu»/«typ objektu»: такое значение — планировка ЮНИТА,
+// не этажность дома (13697: «typ bytu: Jednopodlažní» — одноэтажная
+// квартира, а дом шестиподлажный). «typ domu» не гвардим: для дома
+// это и есть этажность.
+func isUnitTypeLine(s string, pos int) bool {
+	lineStart := strings.LastIndexByte(s[:pos], '\n') + 1
+	head := strings.ToLower(strings.TrimSpace(s[lineStart:]))
+	if len(head) > 32 {
+		head = head[:32]
+	}
+	return strings.HasPrefix(head, "typ bytu") || strings.HasPrefix(head, "typ objektu")
 }
 
 // materialRules — порядок важен: cihlopanel содержит «panel»,
@@ -279,6 +303,12 @@ func deriveRooms(d *Detail, rc RuleConfidence) *Attr {
 
 func deriveFloor(d *Detail, rc RuleConfidence) *Attr {
 	from := func(s string, method string, conf float64) *Attr {
+		// Явное поле разметки приоритетно над прозой (13697).
+		if m := reFloorField.FindStringSubmatch(s); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil && n >= 0 && n <= 200 {
+				return &Attr{n, method, conf}
+			}
+		}
 		if m := reFloorNum.FindStringSubmatch(s); m != nil {
 			if n, err := strconv.Atoi(m[1]); err == nil && n >= 0 && n <= 200 {
 				return &Attr{n, method, conf}
@@ -304,6 +334,14 @@ func deriveFloor(d *Detail, rc RuleConfidence) *Attr {
 
 func deriveFloors(d *Detail, rc RuleConfidence) *Attr {
 	from := func(s string, method string, conf float64) *Attr {
+		// Явное поле разметки приоритетно над словесными кандидатами
+		// (13697: «počet podlaží objektu: 6» против «typ bytu:
+		// Jednopodlažní» — планировки юнита).
+		if m := reFloorsField.FindStringSubmatch(s); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil && n >= 1 && n <= 200 {
+				return &Attr{n, method, conf}
+			}
+		}
 		// Собираем все кандидатуры (числовые и словесные) и берём
 		// первую по положению — в тексте обычно одна относится к дому.
 		type cand struct{ pos, n int }
@@ -322,7 +360,7 @@ func deriveFloors(d *Detail, rc RuleConfidence) *Attr {
 			}
 		}
 		for _, r := range floorsWordRules {
-			if i := r.re.FindStringIndex(s); i != nil {
+			if i := r.re.FindStringIndex(s); i != nil && !isUnitTypeLine(s, i[0]) {
 				consider(i[0], r.n)
 			}
 		}

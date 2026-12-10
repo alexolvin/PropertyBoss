@@ -343,7 +343,10 @@ func TestEvidenceGuards(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			kept, qMissing, qMismatch, rentDup := evidenceGuards(tc.valid, tc.got, text, tc.rentPrice)
+			kept, qMissing, qMismatch, rentDup, level := evidenceGuards(tc.valid, tc.got, text, tc.rentPrice)
+			if level != 0 {
+				t.Fatalf("levelMismatch %d в кейсе без уровня дома", level)
+			}
 			if len(kept) != len(tc.wantKeys) {
 				t.Fatalf("осталось: %d, ожидалось %d: %+v", len(kept), len(tc.wantKeys), kept)
 			}

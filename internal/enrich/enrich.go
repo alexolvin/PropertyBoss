@@ -39,6 +39,8 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -1171,13 +1173,53 @@ func classifySeller(sr config.SellerRulesConf, name, description string) (string
 	if has(nameL, sr.PrivateMarkers) || has(descL, sr.PrivateMarkers) {
 		return "private", sr.ConfidencePrivate
 	}
-	if has(nameL, sr.DeveloperMarkers) || has(descL, sr.DeveloperMarkers) {
+	// Developer-маркеры — с границами букв (1979): латинское «developer»
+	// инфлектируется в чешском тексте (developments, developerské) —
+	// подстрока дала бы ложного застройщика агентству.
+	if hasMarkerWord(nameL, sr.DeveloperMarkers) || hasMarkerWord(descL, sr.DeveloperMarkers) {
 		return "developer", sr.ConfidenceDeveloper
 	}
 	if has(nameL, sr.AgencyMarkers) {
 		return "agency", sr.ConfidenceAgency
 	}
 	return "", 0
+}
+
+// hasMarkerWord — маркер с границами букв: символы до и после совпадения
+// не буквы (1979: «developer» внутри «developments»/«developerské» —
+// подстрока дала бы ложного застройщика). Юникодно: чешская диакритика
+// — буквы.
+func hasMarkerWord(haystack string, markers []string) bool {
+	for _, m := range markers {
+		if m == "" {
+			continue
+		}
+		ml := strings.ToLower(m)
+		from := 0
+		for {
+			i := strings.Index(haystack[from:], ml)
+			if i < 0 {
+				break
+			}
+			i += from
+			end := i + len(ml)
+			leftOK := i == 0
+			if !leftOK {
+				r, _ := utf8.DecodeLastRuneInString(haystack[:i])
+				leftOK = !unicode.IsLetter(r)
+			}
+			rightOK := end == len(haystack)
+			if !rightOK {
+				r, _ := utf8.DecodeRuneInString(haystack[end:])
+				rightOK = !unicode.IsLetter(r)
+			}
+			if leftOK && rightOK {
+				return true
+			}
+			from = i + 1
+		}
+	}
+	return false
 }
 
 // sha256Hex — sha256 страницы в hex (detail_hash, idempotency).

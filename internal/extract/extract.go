@@ -94,8 +94,9 @@ type Report struct {
 	NoMissing   int // пропавших атрибутов не оказалось (гонка с enrich)
 	CallErrors  int // ошибки обращения — повторится в следующем прогоне
 	ParseFailed int // модель ответила, но ответ не JSON — значений нет
-	Valid       int // значений записано
-	Dropped     int // значений отброшено проверкой по реестру
+	Valid       int // значений записано в attributes (fill-only, C49b.1:
+	// без FillSkipped)
+	Dropped int // значений отброшено проверкой по реестру
 	// Evidence guards (C49 B1+B3): отбраковка пост-валидации —
 	// значения без дословной цитаты в тексте объявления
 	// (QuoteMissing — цитаты нет вовсе, QuoteMismatch — цитата не
@@ -104,8 +105,15 @@ type Report struct {
 	QuoteMissing  int
 	QuoteMismatch int
 	RentDup       int
-	Tokens        int  // токенов потрачено этим прогоном
-	BudgetHit     bool // бюджет исчерпан — прогон остановлен
+	// LevelMismatch (C49b.3, B4): признак дома, отброшенный с юнит-
+	// состояний (condition/panel_renovation) — паттерн №3 (14521).
+	LevelMismatch int
+	// FillSkipped (C49b.1): ключей, уже присутствовавших в attributes
+	// на момент записи — LLM-значение не записано (fill-only, решение
+	// владельца 09.12); восстановимо из llm_extractions.raw_response.
+	FillSkipped int
+	Tokens      int  // токенов потрачено этим прогоном
+	BudgetHit   bool // бюджет исчерпан — прогон остановлен
 	// Мининг: шаблонов создано/усилено; значений без доказательной цитаты
 	// (не минятся); candidate → active в конце прогона (только если
 	// авто-промоушн включён); готово к промоушну, ждёт ревизии (если удержан).
@@ -148,12 +156,19 @@ Floor and floors are different quantities. Never copy one into another.
 Ownership type and seller type answer different questions.
 - ownership_type: legal form of ownership. Czech: osobní vlastnictví, družstevní vlastnictví.
 - seller_type: who is selling. Czech: soukromý inzerent, realitní kancelář, developer. «osobní vlastnictví» says nothing about the seller.
+Enum values: output exactly one of the allowed values verbatim — never a synonym, translation, or diacritic variant.
+- seller_type: agency ← realitní kancelář / realitka / realitní makléř; private ← soukromý inzerát / prodávám sám; developer ← developer / investiční společnost.
+- ownership_type: osobni ← osobní vlastnictví; druzstevni ← družstevní vlastnictví.
+
+Rooms are counted from the layout, not guessed.
+- rooms: X+1 → X+1 rooms, X+kk → X rooms (explicit layout). From a free enumeration of rooms ("2 ložnice, kuchyň, obývák") without a layout statement — omit rooms.
 
 Monthly expenses are monthly operating costs, not rent.
 - monthly_expenses: náklady, provozní náklady, služby, energie za měsíc. Not nájem (rent), not the price, not kauce (deposit).
 
 Condition and renovation keys describe the unit (flat), not the building, unless the text says otherwise.
 - A building-level feature (construction material, revitalization of the house, number of floors) does not transfer to the unit automatically.
+- If the condition/renovation phrase itself describes the building (dom, budova, dům je ...) while the listing is about a unit (byt, apartmán) — omit condition/panel_renovation: the building's feature does not transfer to the unit.
 - panel_renovation applies only to panel houses: a masonry (zděný) house → omit. «prochází zateplením/rekonstrukcí» = in progress → omit; the registry has no "in progress" value (only original, revitalized).
 
 No phrase — omit, do not fill a default. A plausible default is not a stated value: if the text never states monthly costs, omit monthly_expenses; 0 is not a default.
@@ -575,23 +590,29 @@ func extractOne(ctx context.Context, pool *pgxpool.Pool, client *Client, c *Conf
 	}
 	valid, dropped := validateAttrs(got, specs, c.MaxConfidence, o.attrs)
 	rep.Dropped += dropped
-	// C49 B1+B3 (evidenceGuards): дословная цитата значения в тексте
-	// объявления и expenses ≠ цена аренды — поверх проверки по
-	// реестру (масштаб цены — money.Currency.Scale, не литерал).
-	kept, qMissing, qMismatch, rentDup := evidenceGuards(valid, got, o.desc, o.rentPrice())
+	// C49 B1+B3+B4 (evidenceGuards): дословная цитата значения в тексте
+	// объявления, expenses ≠ цена аренды и уровень evidence (дом → юнит)
+	// — поверх проверки по реестру (масштаб цены — money.Currency.Scale,
+	// не литерал).
+	kept, qMissing, qMismatch, rentDup, levelMismatch := evidenceGuards(valid, got, o.desc, o.rentPrice())
 	rep.QuoteMissing += qMissing
 	rep.QuoteMismatch += qMismatch
 	rep.RentDup += rentDup
+	rep.LevelMismatch += levelMismatch
 	valid = kept
 	if len(valid) == 0 {
 		return nil
 	}
-	mirrors, err := save(ctx, pool, o.id, valid, servedModel, c.AttrListVersion, hash)
+	// C49b.1: fill-only — LLM заполняет только отсутствующие ключи
+	// attributes; существующие значения (rule/structured) не
+	// перезаписываются.
+	mirrors, skipped, err := save(ctx, pool, o.id, valid, servedModel, c.AttrListVersion, hash)
 	if err != nil {
 		return fmt.Errorf("extract: запись объекта %d: %w", o.id, err)
 	}
-	rep.Valid += len(valid)
+	rep.Valid += len(valid) - skipped // записано в attributes (fill-only)
 	rep.MirrorFilled += mirrors
+	rep.FillSkipped += skipped
 	for _, v := range valid {
 		if attrules.MirrorKeys[v.Key] {
 			continue
@@ -807,28 +828,57 @@ func parseResponse(text string) (map[string]*extractedAttr, error) {
 // (типизированные значения) + provenance в attribute_values + зеркальные
 // колонки (D15: LLM-путь согласован с enrich/attrules — только в ПУСТУЮ
 // колонку, IS NULL в WHERE: атомарно и идемпотентно, «уже полученное
-// значение не переписывается»). Возвращает число заполненных зеркал.
+// значение не переписывается»). Возвращает число заполненных зеркал и
+// число пропущенных ключей (fill-only, C49b.1).
+// C49b.1 (решение владельца 09.12): LLM заполняет ТОЛЬКО отсутствующие
+// ключи objects.attributes — существующие значения (rule/structured)
+// не перезаписываются; прочитанное состояние фиксируется FOR UPDATE,
+// чтобы решение fill-only и запись были атомарны относительно
+// конкурентного enrich. Значение LLM для пропущенного ключа
+// восстановимо из llm_extractions.raw_response (B4).
 // ON CONFLICT DO NOTHING: приоритет источников §4.2 — если между
 // выбором кандидата и записью enrich положил rule-значение,
 // llm_extraction его не затирает.
-func save(ctx context.Context, pool *pgxpool.Pool, objID int64, valid []validated, servedModel, listVersion, hash string) (mirrors int, err error) {
-	merged := map[string]any{}
-	for _, v := range valid {
-		merged[v.Key] = v.Value
-	}
-	mergedJSON, err := json.Marshal(merged)
-	if err != nil {
-		return 0, fmt.Errorf("attributes JSON: %w", err)
-	}
+func save(ctx context.Context, pool *pgxpool.Pool, objID int64, valid []validated, servedModel, listVersion, hash string) (mirrors, skipped int, err error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("tx: %w", err)
+		return 0, 0, fmt.Errorf("tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `
-		UPDATE objects SET attributes = attributes || $2::jsonb
-		WHERE id = $1`, objID, mergedJSON); err != nil {
-		return 0, fmt.Errorf("attributes: %w", err)
+
+	var attrsRaw []byte
+	if err := tx.QueryRow(ctx, `
+		SELECT attributes FROM objects WHERE id = $1 FOR UPDATE`, objID).Scan(&attrsRaw); err != nil {
+		return 0, 0, fmt.Errorf("attributes объекта %d: %w", objID, err)
+	}
+	present := map[string]bool{}
+	if len(attrsRaw) > 0 && string(attrsRaw) != "null" {
+		var cur map[string]any
+		if err := json.Unmarshal(attrsRaw, &cur); err != nil {
+			return 0, 0, fmt.Errorf("attributes объекта %d: %w", objID, err)
+		}
+		for k := range cur {
+			present[k] = true
+		}
+	}
+	fill := map[string]any{}
+	for _, v := range valid {
+		if present[v.Key] {
+			skipped++
+			continue
+		}
+		fill[v.Key] = v.Value
+	}
+	if len(fill) > 0 {
+		fillJSON, err := json.Marshal(fill)
+		if err != nil {
+			return 0, 0, fmt.Errorf("attributes JSON: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE objects SET attributes = attributes || $2::jsonb
+			WHERE id = $1`, objID, fillJSON); err != nil {
+			return 0, 0, fmt.Errorf("attributes: %w", err)
+		}
 	}
 	for _, v := range valid {
 		if _, err := tx.Exec(ctx, `
@@ -837,14 +887,19 @@ func save(ctx context.Context, pool *pgxpool.Pool, objID int64, valid []validate
 			VALUES ($1, $2, 'llm_extraction', $3, $4, $5, $6)
 			ON CONFLICT (object_id, attr_key) DO NOTHING`,
 			objID, v.Key, v.Confidence, servedModel, listVersion, hash); err != nil {
-			return 0, fmt.Errorf("attribute_values %s: %w", v.Key, err)
+			return 0, 0, fmt.Errorf("attribute_values %s: %w", v.Key, err)
 		}
 	}
 	// Зеркальные колонки (D15): типы уже проверены реестром (normValue):
 	// area_sqm — float64, rooms — int64, seller_type — строка из
 	// допустимого набора. IS NULL в WHERE — атомарно и идемпотентно:
 	// «уже полученное значение не переписывается», как в enrich/attrules.
+	// Зеркало — проекция attributes: для пропущенного ключа (fill-only)
+	// зеркало не заполняется, иначе колонка и JSONB разошлись бы.
 	for _, v := range valid {
+		if present[v.Key] {
+			continue
+		}
 		var (
 			tag pgconn.CommandTag
 		)
@@ -877,16 +932,16 @@ func save(ctx context.Context, pool *pgxpool.Pool, objID int64, valid []validate
 			continue // остальные атрибуты: JSONB — единственное хранение
 		}
 		if err != nil {
-			return 0, fmt.Errorf("mirror %s объекта %d: %w", v.Key, objID, err)
+			return mirrors, skipped, fmt.Errorf("mirror %s объекта %d: %w", v.Key, objID, err)
 		}
 		if tag.RowsAffected() > 0 {
 			mirrors++
 		}
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit: %w", err)
+		return mirrors, skipped, fmt.Errorf("commit: %w", err)
 	}
-	return mirrors, nil
+	return mirrors, skipped, nil
 }
 
 func sha256hex(s string) string {

@@ -17,11 +17,15 @@
 //     известны (из ответа или из уже сохранённых), недостоверная пара
 //     отбрасывается целиком.
 //
-// Поверх результата — evidenceGuards (C49 B1+B3): цитата значения
+// Поверх результата — evidenceGuards (C49 B1+B3+B4): цитата значения
 // обязана быть дословно в тексте объявления (строгий контракт —
 // условие владельца 2026-12-08); monthly_expenses, равный цене
 // аренды, отбрасывается (вероятно, модель записала аренду как
-// расходы).
+// расходы); B4 (C49b.3) — признак дома не переносится на юнит
+// (condition/panel_renovation с референтом дома при юнит-тексте).
+// C49b.2: размер комнаты в цитате не записывается в ключи площади
+// объекта (паттерн 28132). C49b.4: диакритика enum не значима для
+// сопоставления с канонической формой реестра («osobní» → «osobni»).
 //
 // Confidence модели — число 0..1; сверху ограничивается max_confidence
 // (ТЗ v4 §4.3: «уверенность модели, ограничена значением из конфига»).
@@ -112,6 +116,13 @@ func validateAttrs(got map[string]*extractedAttr, specs map[string]attrSpec, max
 			dropped++
 			continue
 		}
+		// C49b.2 (паттерн 28132): цитата, заявляющая размер КОМНАТЫ,
+		// не записывается в ключи площади объекта — «Pokoje o velikosti
+		// 10–15 m²» в объекте-посёлке есть размер комнаты, не объекта.
+		if (key == "area_sqm" || key == "total_area") && quoteIsRoomArea(e.Quote+" "+e.Pattern) {
+			dropped++
+			continue
+		}
 		out = append(out, validated{
 			Key:        key,
 			Value:      val,
@@ -166,8 +177,13 @@ func validateAttrs(got map[string]*extractedAttr, specs map[string]attrSpec, max
 // (в основных единицах — масштаб через money.Currency.Scale, экспонента
 // из справочника currencies, не литерал), отбрасывается: на Rentals
 // цена — это nájem, и совпадение «расходов» с ним почти наверняка
-// запись аренды как расходов (дефект 28176).
-func evidenceGuards(valid []validated, got map[string]*extractedAttr, text string, rentPrice *float64) (kept []validated, qMissing, qMismatch, rentDup int) {
+// запись аренды как расходов (дефект 28176). B4 (C49b.3, паттерн №3 /
+// 14521): для ключей состояния юнита (condition, panel_renovation)
+// цитата с референтом дома (dům/budova/objekt), тогда как текст
+// объявления заявляет юнит (byt/apartmán), — признак не переносится:
+// значение отбрасывается. building_material гвард не затрагивает:
+// материал — атрибут дома по определению реестра.
+func evidenceGuards(valid []validated, got map[string]*extractedAttr, text string, rentPrice *float64) (kept []validated, qMissing, qMismatch, rentDup, levelMismatch int) {
 	normText := attrules.Normalize(text)
 	kept = valid[:0]
 	for _, v := range valid {
@@ -190,9 +206,88 @@ func evidenceGuards(valid []validated, got map[string]*extractedAttr, text strin
 				continue
 			}
 		}
+		if levelKeys[v.Key] && quoteLevelMismatch(e.Quote, text) {
+			levelMismatch++
+			continue
+		}
 		kept = append(kept, v)
 	}
-	return kept, qMissing, qMismatch, rentDup
+	return kept, qMissing, qMismatch, rentDup, levelMismatch
+}
+
+// levelKeys — ключи, описывающие состояние ЮНИТА: признак дома не
+// переносится на юнит (C49b.3). building_material сюда не входит:
+// по реестру это материал здания.
+var levelKeys = map[string]bool{
+	"condition":        true,
+	"panel_renovation": true,
+}
+
+// «dům»/«domů» не содержат stem «dom» (чешское ů ≠ o) — добавлен
+// stem «ům»: в чешском он встречается только в словах семейства «dům».
+var buildingStems = []string{"dom", "ům", "budov", "objekt", "house", "building"}
+var unitStems = []string{"byt", "apartm", "apartment", "flat"}
+
+// quoteLevelMismatch — цитата описывает здание (building-маркер есть,
+// unit-маркера нет), а текст объявления заявляет юнит (unit-маркер):
+// признак дома не переносится на юнит (14521).
+func quoteLevelMismatch(quote, text string) bool {
+	q := strings.ToLower(quote)
+	t := strings.ToLower(text)
+	hasBuilding := false
+	for _, s := range buildingStems {
+		if strings.Contains(q, s) {
+			hasBuilding = true
+			break
+		}
+	}
+	if !hasBuilding {
+		return false
+	}
+	for _, s := range unitStems {
+		if strings.Contains(q, s) {
+			return false
+		}
+	}
+	for _, s := range unitStems {
+		if strings.Contains(t, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// roomStems — комната, размер которой заявлен в цитате; objectStems —
+// референт-объект (или объектная формулировка площади). Гвард срабатывает
+// только когда в цитате есть stem комнаты и нет stem объекта: размер
+// комнаты — не площадь объекта (28132).
+var roomStems = []string{
+	"pokoj", "ložnic", "místnost", "mistnost", "kuchyn", "kuchyň",
+	"obývák", "obvac", "koupeln", "room", "stanza", "habitaci", "dormitor",
+}
+var areaObjectStems = []string{
+	"byt", "apartm", "apartment", "flat", "studio", "garsoni", "atolier",
+	"obytn", "užitn", "uzitn", "celkov", "výměr", "vyměr",
+}
+
+func quoteIsRoomArea(q string) bool {
+	s := strings.ToLower(q)
+	hasRoom := false
+	for _, stem := range roomStems {
+		if strings.Contains(s, stem) {
+			hasRoom = true
+			break
+		}
+	}
+	if !hasRoom {
+		return false
+	}
+	for _, stem := range areaObjectStems {
+		if strings.Contains(s, stem) {
+			return false
+		}
+	}
+	return true
 }
 
 func quoteIsLivingArea(q string) bool {
@@ -224,10 +319,14 @@ func normValue(v any, spec attrSpec) (any, bool) {
 			return nil, false
 		}
 		s = strings.ToLower(strings.TrimSpace(s))
+		fs := foldDiacritics(s)
 		for _, allowed := range spec.Values {
 			// Регистр значения модели не значим: сохраняется каноническая
 			// форма реестра (для energy_class — A–G в верхнем регистре).
-			if strings.EqualFold(s, allowed) {
+			// C49b.4: диакритика тоже не значима для сопоставления
+			// («osobní» из ответа — каноническая форма «osobni» реестра;
+			// EqualFold диакритику не сворачивает).
+			if strings.EqualFold(s, allowed) || foldDiacritics(strings.ToLower(allowed)) == fs {
 				return allowed, true
 			}
 		}
@@ -246,6 +345,24 @@ func normValue(v any, spec attrSpec) (any, bool) {
 		return f, true
 	}
 	return nil, false
+}
+
+// foldDiacritics — орфографическая свёртка диакритики (C49b.4):
+// «osobní» → «osobni». Это не догадка о значении, а нормализация
+// написания: каноническая форма реестра — без диакритики.
+var diacriticMap = map[rune]rune{
+	'á': 'a', 'č': 'c', 'ď': 'd', 'é': 'e', 'ě': 'e', 'í': 'i',
+	'ň': 'n', 'ó': 'o', 'ř': 'r', 'š': 's', 'ť': 't', 'ú': 'u',
+	'ů': 'u', 'ý': 'y', 'ž': 'z',
+}
+
+func foldDiacritics(s string) string {
+	return strings.Map(func(r rune) rune {
+		if m, ok := diacriticMap[r]; ok {
+			return m
+		}
+		return r
+	}, s)
 }
 
 // inRange — значение в границах реестра; nil — граница не задана
