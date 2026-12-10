@@ -66,6 +66,38 @@
   --dev-neg: #177245;
   --dev-pos: #b42318;
   --radius: 0.5rem;
+
+  /* PB-22 §4: палитра Valuo (task-22-design §4) — токены theme-
+     инвариантные: поверхность Valuo унифицирована в обеих темах
+     (прецедент §2/§3: сайдбар/пины white в обеих темах). Источник для
+     классов .map-pin-* и .map-sidebar-* и слоёв карты MapPage (cssVar).
+     (Внимание: внутри CSS-комментария нельзя печатать звёздочку-со-слэш
+     последовательностью — она закрыла бы комментарий досрочно и съела
+     бы первый токен блока; именно так потерялся red-light при §4.) */
+  --valuo-red-light: #ff7585;
+  --valuo-yellow-light: #ffeeb4;
+  --valuo-violet-light: #d2c4fb;
+  --valuo-violet: #6e57b2;
+  --valuo-violet-bright: #7e57ee;
+  --valuo-green: #00d37f;
+  --valuo-blue: #1032cf;
+  --valuo-blue-bright: #2563eb;
+  --valuo-grey-light: #e5ebf2;
+  --valuo-grey-green: #728890;
+  --valuo-grey-green-light: #9bb9c4;
+  --valuo-ink: #0f2830;
+  --valuo-dark-teal: #014751;
+  --valuo-white: #ffffff;
+  /* Data-viz (choropleth + слои карты) — theme-инвариантны; единственный
+     источник для MapPage (choroColors/choroBorder/…) и .map-grad. */
+  --pb-choro-c0: #b2d8a0;
+  --pb-choro-c1: #d8e68c;
+  --pb-choro-c2: #e9a76b;
+  --pb-choro-c3: #d94f6e;
+  --pb-choro-border: #9aa2ac;
+  --pb-choro-region-border: #757575;
+  --pb-map-plain-bg: #e9edf1;
+  --pb-cadastral-line: #c2410c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -143,7 +175,9 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-size: 16px;
+    /* PB-22 §4: Valuo body 14px (task-22-design §0.5/§4 — приблизить
+       PB 16px к Valuo; minor). */
+    font-size: 14px;
     line-height: 1.45;
   }
 
@@ -328,7 +362,13 @@
      с CHORO_COLORS MapPage; PB-20 (пункт 1): C0 — зелёно-lime
      (#b2d8a0/#d8e68c/#e9a76b/#d94f6e). */
   .map-grad {
-    background: linear-gradient(90deg, #b2d8a0, #d8e68c, #e9a76b, #d94f6e);
+    background: linear-gradient(
+      90deg,
+      var(--pb-choro-c0),
+      var(--pb-choro-c1),
+      var(--pb-choro-c2),
+      var(--pb-choro-c3)
+    );
   }
 
   /* --- Пины и легенда карты: классы динамические (map-pin-${уровень}),
@@ -382,13 +422,13 @@
     border: 0;
     /* Valuo: rounded-lg */
     border-radius: 8px;
-    background: #fff;
+    background: var(--valuo-white);
     box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
     font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
     font-size: 12px;
     font-weight: 400;
     line-height: 1.2;
-    color: #0f2830;
+    color: var(--valuo-ink);
     white-space: nowrap;
     cursor: pointer;
   }
@@ -404,17 +444,17 @@
     border-radius: 6px;
   }
   .map-pin-estimate .map-pin-chip {
-    background: #6e57b2; /* violet (Valuo §4) */
-    color: #fff;
+    background: var(--valuo-violet); /* violet (Valuo §4) */
+    color: var(--valuo-white);
   }
   .map-pin-zone-count .map-pin-chip {
-    background: #e5ebf2; /* grey-light */
-    color: #014751; /* dark-teal */
+    background: var(--valuo-grey-light); /* grey-light */
+    color: var(--valuo-dark-teal); /* dark-teal */
   }
   /* Красный акцент — зоны с активными объявлениями (Valuo: red-light). */
   .map-pin-zone-count.map-pin-zone-sale .map-pin-chip {
-    background: #ff7585; /* red-light */
-    color: #fff;
+    background: var(--valuo-red-light); /* red-light */
+    color: var(--valuo-white);
   }
   .map-pin-chip svg {
     width: 14px; /* Valuo: w-3.5 */
@@ -439,7 +479,7 @@
     height: 40px;
     border: 0;
     border-radius: 9999px;
-    background: #fff;
+    background: var(--valuo-white);
     box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
     cursor: pointer;
     transition: transform 0.3s ease-out;
@@ -454,14 +494,14 @@
     width: 32px;
     height: 32px;
     border-radius: 9999px;
-    color: #fff;
+    color: var(--valuo-white);
   }
   .map-pin-round-active .map-pin-round-inner {
-    background: #ff7585; /* red-light */
+    background: var(--valuo-red-light); /* red-light */
   }
   .map-pin-round-sold .map-pin-round-inner {
-    background: #ffeeb4; /* yellow-light */
-    color: #0f2830; /* ink на светлом фоне */
+    background: var(--valuo-yellow-light); /* yellow-light */
+    color: var(--valuo-ink); /* ink на светлом фоне */
   }
 
   /* --- PB-22 §3: сайдбар := Valuo object-структура (секции а–ж):
@@ -472,28 +512,28 @@
      (grey-green-light). Палитра — фиксированная Valuo §4 (прецедент
      §2: карта-поверхность унифицирована в обеих темах). */
   .map-sidebar {
-    background: #fff;
-    color: #0f2830;
+    background: var(--valuo-white);
+    color: var(--valuo-ink);
     border: 0;
     box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
   }
   .map-sidebar-close {
-    background: #fff;
+    background: var(--valuo-white);
     border: 0;
     border-radius: 8px;
-    color: #014751; /* dark-teal — svg close (Valuo) */
+    color: var(--valuo-dark-teal); /* dark-teal — svg close (Valuo) */
   }
   .map-sidebar-title {
     font-size: 24px;
     font-weight: 500;
     line-height: 1.2;
-    color: #0f2830;
+    color: var(--valuo-ink);
   }
   .map-sidebar-address {
     margin: 4px 0 0;
     font-size: 14px;
     font-weight: 500;
-    color: #728890; /* grey-green (Valuo адрес) */
+    color: var(--valuo-grey-green); /* grey-green (Valuo адрес) */
   }
   .map-sidebar-head {
     display: flex;
@@ -515,46 +555,46 @@
     height: 16px;
   }
   .map-sidebar-chip--red {
-    background: #ff7585; /* red-light */
-    color: #fff;
+    background: var(--valuo-red-light); /* red-light */
+    color: var(--valuo-white);
   }
   .map-sidebar-chip--yellow {
-    background: #ffeeb4; /* yellow-light */
-    color: #014751;
+    background: var(--valuo-yellow-light); /* yellow-light */
+    color: var(--valuo-dark-teal);
   }
   .map-sidebar-chip--violet {
-    background: #d2c4fb; /* violet-light */
-    color: #014751;
+    background: var(--valuo-violet-light); /* violet-light */
+    color: var(--valuo-dark-teal);
   }
   .map-sidebar-chip--grey {
-    background: #e5ebf2; /* grey-light */
-    color: #014751;
+    background: var(--valuo-grey-light); /* grey-light */
+    color: var(--valuo-dark-teal);
   }
   .map-sidebar-h5 {
     margin: 0;
     font-size: 16px;
     font-weight: 700;
-    color: #0f2830;
+    color: var(--valuo-ink);
   }
   .map-sidebar-card {
     border-radius: 8px;
     padding: 16px;
   }
   .map-sidebar-card--grey {
-    background: #e5ebf2; /* grey-light (Valuo card) */
+    background: var(--valuo-grey-light); /* grey-light (Valuo card) */
   }
   .map-sidebar-empty {
     font-size: 14px;
-    color: #014751;
+    color: var(--valuo-dark-teal);
   }
   .map-sidebar-k {
     font-size: 14px;
-    color: #014751; /* dark-teal — labels */
+    color: var(--valuo-dark-teal); /* dark-teal — labels */
   }
   .map-sidebar-v {
     font-size: 14px;
     font-weight: 500;
-    color: #0f2830;
+    color: var(--valuo-ink);
   }
   .map-sidebar-table {
     width: 100%;
@@ -573,37 +613,37 @@
     background: none;
     font-size: 14px;
     font-weight: 500;
-    color: #e5ebf2; /* Valuo: disabled-state */
+    color: var(--valuo-grey-light); /* Valuo: disabled-state */
     text-align: left;
   }
   .map-sidebar-btn-more {
     display: block;
     margin: 8px auto 0;
     padding: 6px 12px;
-    border: 1px solid #e5ebf2;
+    border: 1px solid var(--valuo-grey-light);
     border-radius: 8px;
-    background: #fff;
+    background: var(--valuo-white);
     font-size: 14px;
     font-weight: 500;
-    color: #0f2830;
+    color: var(--valuo-ink);
     cursor: pointer;
   }
   .map-sidebar-link {
     font-size: 14px;
     font-weight: 500;
-    color: #0f2830;
+    color: var(--valuo-ink);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
   .map-sidebar-footer {
     padding-top: 8px;
     font-size: 14px;
-    color: #9bb9c4; /* grey-green-light */
+    color: var(--valuo-grey-green-light); /* grey-green-light */
     text-align: right;
   }
   .map-sidebar-skeleton {
     font-size: 14px;
-    color: #0f2830; /* Valuo: «Nahrávám ...» */
+    color: var(--valuo-ink); /* Valuo: «Nahrávám ...» */
   }
 
   .map-leg-item {

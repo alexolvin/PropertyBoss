@@ -114,12 +114,24 @@ const ROUND_CTRL =
 // Кадастр ČÚZK (RUIAN, слои участков): публичный ArcGIS REST с CORS.
 const CUZK_PARCEL_URL = 'https://ags.cuzk.cz/arcgis/rest/services/RUIAN/MapServer/5/query'
 
+// PB-22 §4: палитра hex живёт в CSS-токенах (index.css :root) — слои
+// карты читают значения из переменных, fallback = значение токена
+// (прецедент: getPropertyValue --dev-neg/--dev-pos в ensureAreaLayers).
+const cssVar = (name: string, fallback: string): string =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+
 // Слой «без базовой карты»: когда пользователь выключает base, под
 // подложкой остаётся нейтральный фон (стиль-заглушка), а не пустота.
 const MINIMAL_STYLE: maplibregl.StyleSpecification = {
   version: 8,
   sources: {},
-  layers: [{ id: 'pb-plain-bg', type: 'background', paint: { 'background-color': '#e9edf1' } }],
+  layers: [
+    {
+      id: 'pb-plain-bg',
+      type: 'background',
+      paint: { 'background-color': cssVar('--pb-map-plain-bg', '#e9edf1') },
+    },
+  ],
 }
 
 const EMPTY_FC = { type: 'FeatureCollection', features: [] } as unknown as GeoJSON.FeatureCollection
@@ -337,8 +349,12 @@ function rangeBad(min: string, max: string): boolean {
 // PB-20 (пункт 1): нижний стоп C0 сдвинут из бирюзы (#7fd1c0) в
 // зелёно-lime семейство (#b2d8a0) — низкие значения читаются как
 // зелёный; пастельность (sat/lum) сохранена; C1/C2/C3 — как в PB-19.
-const CHORO_COLORS = ['#b2d8a0', '#d8e68c', '#e9a76b', '#d94f6e'] as const
-const CHORO_NODATA = CHORO_COLORS[0]
+const choroColors = (): readonly string[] => [
+  cssVar('--pb-choro-c0', '#b2d8a0'),
+  cssVar('--pb-choro-c1', '#d8e68c'),
+  cssVar('--pb-choro-c2', '#e9a76b'),
+  cssVar('--pb-choro-c3', '#d94f6e'),
+]
 // PB-17/18: полупрозрачность municipal-уровня на близких зумах.
 // PB-19 (пункт 4): на зуме страны fill НЕПРОЗРАЧЕН (opacity 1) —
 // подписи базовой карты не просвечивают под choropleth; см.
@@ -351,7 +367,7 @@ const CHORO_SMOOTH_R_KM = 10
 const CHORO_SMOOTH_OWN_W = 10
 // PB-17 (пункт 3): видимые серые границы муниципалитетов (Valuo: чётко
 // видны) — заметная серая, не чёрная.
-const CHORO_BORDER = '#9aa2ac'
+const choroBorder = (): string => cssVar('--pb-choro-border', '#9aa2ac')
 // PB-18 (пункт 1): зум страны — единый порог для подписи «Česko»
 // (PB-17, пункт 5а) и переключения уровня choropleth: ≤ порога —
 // уровень регионов (агрегация до краёв), > порога — municipal-уровень.
@@ -362,7 +378,7 @@ const CHORO_COUNTRY_ZOOM_MAX = 7.6
 // (пункт 2): тон границы — нейтрально-серый #757575 (без синего
 // оттенка #6b7280); municipal-уровень сохраняет #9aa2ac width 1
 // (PB-17: на близких зумах принят).
-const CHORO_REGION_BORDER = '#757575'
+const choroRegionBorder = (): string => cssVar('--pb-choro-region-border', '#757575')
 const CHORO_REGION_BORDER_W = 3
 // PB-18 (пункт 3): крупные города Чехии — additive-подписи поверх
 // choropleth на зуме страны (Valuo: названия городов поверх полигонов).
@@ -505,7 +521,7 @@ function devClassMatch(accent: string, accentHi: string, muted: string): unknown
 
 // PB-15 (пункт 2): count=0 — светлый tint; иначе inner-выражение.
 function nodataCase(inner: unknown): unknown {
-  return ['case', ['==', ['get', 'count'], 0], CHORO_NODATA, inner]
+  return ['case', ['==', ['get', 'count'], 0], choroColors()[0], inner]
 }
 
 // Квантили p25/p50/p75 выборки значений (PB-18: обобщение расчёта
@@ -551,15 +567,16 @@ function areaFillColor(
   // per-municipality (шаги между соседями видимы и допустимы);
   // непрерывный interpolate PB-16 построен по затемнённому эталону.
   const ppsm = ['coalesce', ['get', 'ppsm_smooth'], -1]
+  const c = choroColors()
   return nodataCase([
     'case',
     ['<', ppsm, bins.b25],
-    CHORO_COLORS[0],
+    c[0],
     ['<', ppsm, bins.b50],
-    CHORO_COLORS[1],
+    c[1],
     ['<', ppsm, bins.b75],
-    CHORO_COLORS[2],
-    CHORO_COLORS[3],
+    c[2],
+    c[3],
   ])
 }
 
@@ -598,15 +615,16 @@ function regionFillColor(
   const second = vals[vals.length - 2]
   const p25 = at(0.25)
   const ppsm = ['coalesce', ['get', 'ppsm_med_minor'], ['get', 'ppsm_minor'], -1]
+  const c = choroColors()
   return nodataCase([
     'case',
     ['>=', ppsm, top],
-    CHORO_COLORS[3],
+    c[3],
     ['>=', ppsm, second],
-    CHORO_COLORS[2],
+    c[2],
     ['>=', ppsm, p25],
-    CHORO_COLORS[1],
-    CHORO_COLORS[0],
+    c[1],
+    c[0],
   ])
 }
 
@@ -745,7 +763,7 @@ function ensureAreaLayers(
       id: 'pb-areas-line',
       type: 'line',
       source: 'pb-areas',
-      paint: { 'line-color': CHORO_BORDER, 'line-width': 1, 'line-opacity': 1 },
+      paint: { 'line-color': choroBorder(), 'line-width': 1, 'line-opacity': 1 },
     })
     map.on('click', 'pb-areas-fill', (e) => {
       const id = e.features?.[0]?.properties?.id
@@ -813,7 +831,7 @@ function ensureRegionLayers(map: maplibregl.Map, gj: GeoJSON.FeatureCollection |
       type: 'line',
       source: 'pb-regions',
       paint: {
-        'line-color': CHORO_REGION_BORDER,
+        'line-color': choroRegionBorder(),
         'line-width': CHORO_REGION_BORDER_W,
         'line-opacity': 1,
       },
@@ -835,7 +853,7 @@ function ensureCadastralLayer(map: maplibregl.Map, gj: GeoJSON.FeatureCollection
         id: 'pb-cadastr-line',
         type: 'line',
         source: 'pb-cadastr',
-        paint: { 'line-color': '#c2410c', 'line-width': 1, 'line-opacity': 0.7 },
+        paint: { 'line-color': cssVar('--pb-cadastral-line', '#c2410c'), 'line-width': 1, 'line-opacity': 0.7 },
       },
       map.getLayer('pb-areas-fill') ? 'pb-areas-fill' : undefined,
     )
