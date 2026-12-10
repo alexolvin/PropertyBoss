@@ -464,6 +464,148 @@
     color: #0f2830; /* ink на светлом фоне */
   }
 
+  /* --- PB-22 §3: сайдбар := Valuo object-структура (секции а–ж):
+     white-панель; close 40×40 white + svg dark-teal #014751; адрес
+     h4 24px/500 #0F2830 + p 14px/500 #728890 (grey-green); заголовки
+     секций = chip 28×28 rounded-[8px] цветной + h5 16px/700 #0F2830;
+     card grey-light #E5EBF2; footer-атрибуция #9BB9C4
+     (grey-green-light). Палитра — фиксированная Valuo §4 (прецедент
+     §2: карта-поверхность унифицирована в обеих темах). */
+  .map-sidebar {
+    background: #fff;
+    color: #0f2830;
+    border: 0;
+    box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
+  }
+  .map-sidebar-close {
+    background: #fff;
+    border: 0;
+    border-radius: 8px;
+    color: #014751; /* dark-teal — svg close (Valuo) */
+  }
+  .map-sidebar-title {
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: #0f2830;
+  }
+  .map-sidebar-address {
+    margin: 4px 0 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: #728890; /* grey-green (Valuo адрес) */
+  }
+  .map-sidebar-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .map-sidebar-chip {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px; /* Valuo: rounded-[8px] */
+  }
+  .map-sidebar-chip svg {
+    width: 16px;
+    height: 16px;
+  }
+  .map-sidebar-chip--red {
+    background: #ff7585; /* red-light */
+    color: #fff;
+  }
+  .map-sidebar-chip--yellow {
+    background: #ffeeb4; /* yellow-light */
+    color: #014751;
+  }
+  .map-sidebar-chip--violet {
+    background: #d2c4fb; /* violet-light */
+    color: #014751;
+  }
+  .map-sidebar-chip--grey {
+    background: #e5ebf2; /* grey-light */
+    color: #014751;
+  }
+  .map-sidebar-h5 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f2830;
+  }
+  .map-sidebar-card {
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .map-sidebar-card--grey {
+    background: #e5ebf2; /* grey-light (Valuo card) */
+  }
+  .map-sidebar-empty {
+    font-size: 14px;
+    color: #014751;
+  }
+  .map-sidebar-k {
+    font-size: 14px;
+    color: #014751; /* dark-teal — labels */
+  }
+  .map-sidebar-v {
+    font-size: 14px;
+    font-weight: 500;
+    color: #0f2830;
+  }
+  .map-sidebar-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .map-sidebar-table td {
+    padding: 2px 0;
+    vertical-align: top;
+  }
+  .map-sidebar-table td:last-child {
+    text-align: right;
+  }
+  .map-sidebar-btn-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 14px;
+    font-weight: 500;
+    color: #e5ebf2; /* Valuo: disabled-state */
+    text-align: left;
+  }
+  .map-sidebar-btn-more {
+    display: block;
+    margin: 8px auto 0;
+    padding: 6px 12px;
+    border: 1px solid #e5ebf2;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    color: #0f2830;
+    cursor: pointer;
+  }
+  .map-sidebar-link {
+    font-size: 14px;
+    font-weight: 500;
+    color: #0f2830;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .map-sidebar-footer {
+    padding-top: 8px;
+    font-size: 14px;
+    color: #9bb9c4; /* grey-green-light */
+    text-align: right;
+  }
+  .map-sidebar-skeleton {
+    font-size: 14px;
+    color: #0f2830; /* Valuo: «Nahrávám ...» */
+  }
+
   .map-leg-item {
     display: inline-flex;
     align-items: center;

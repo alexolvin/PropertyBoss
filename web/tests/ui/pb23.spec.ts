@@ -1,0 +1,393 @@
+// Last modified: 2026-12-10
+// PB-22 §3 — сайдбар свойств := Valuo object-структура (секции а–ж
+// task-22-design §3). Приёмка:
+// 1. Панель white #FFF + тень Valuo; адрес h4 24px/500 #0F2830 + p
+//    14px/500 #728890 (grey-green); close 40×40 white radius-8 +
+//    dark-teal #014751; footer-атрибуция «PropertyBoss © 2026»
+//    14px #9BB9C4 right; без атрибутов объекта — disabled
+//    «Doplnit údaje»;
+// 2. Chip-заголовки секций 28×28 rounded-8: red #FF7585
+//    «Počet aktivních nabídek: N», yellow #FFEEB4 «Historie prodejů» +
+//    empty-state card grey-light #E5EBF2, violet #D2C4FB
+//    «Vlastnosti nemovitosti», grey #E5EBF2 «Statistiky»; h5
+//    16px/700 #0F2830;
+// 3. Skeleton «Nahrávám ...» пока карточка зоны грузится (delay-мок);
+//    таблица свойств: чешские лейблы фиксированы вне локали, значения —
+//    i18n (прецедент fmtExtra ObjectPage), cap 4 строки +
+//    «Zobrazit více/méně».
+// Мок-слой — как в PB-21/PB-22 (перехват **/api/** и tiles; три
+// municipal-полигона вокруг центра Праги при z16).
+import { test, expect, type Page, type TestInfo } from '@playwright/test'
+import fs from 'node:fs'
+import path from 'node:path'
+
+if (!fs.existsSync(path.join(process.cwd(), 'playwright.config.ts'))) {
+  throw new Error('Playwright-тесты запускать из web/ (npm run test:ui)')
+}
+
+const isRu = (testInfo: TestInfo) => testInfo.project.name.endsWith('-ru')
+function pinLocale(page: Page, testInfo: TestInfo) {
+  page.addInitScript((l) => localStorage.setItem('pb.locale', l), isRu(testInfo) ? 'ru' : 'en')
+}
+
+const META16 = {
+  currencies: [{ code: 'CZK', exponent: 2 }],
+  countries: ['CZ'],
+  market_currencies: { CZ: 'CZK' },
+  deal_types: ['sale', 'rent'],
+  fx_last_rate_date: null,
+  map: {
+    style_url: 'https://tiles.openfreemap.org/styles/positron',
+    points_max: 500,
+    default_lng: 14.43,
+    default_lat: 50.08,
+    default_zoom: 16,
+    zone_color_min_n: 30,
+  },
+}
+
+const PPSM = {
+  n: 120,
+  avg_minor: 152000,
+  median_minor: 140000,
+  min_minor: 95000,
+  max_minor: 260000,
+  ppsm_p02_minor: 105000,
+  ppsm_p98_minor: 240000,
+  currency: 'CZK',
+}
+
+const GEO = {
+  results: [{ display_name: 'Václavské náměstí, Praha', lat: 50.081, lng: 14.427, type: 'square' }],
+}
+
+const MIN_STYLE = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
+}
+
+const DISTS16 = [
+  { zone_id: 11, count: 120, dev_class: 'above', mixed: false, ppsm_minor: 15000000, avg_price_minor: null },
+  { zone_id: 12, count: 3, dev_class: 'near', mixed: false, ppsm_minor: 9000000, avg_price_minor: null },
+  { zone_id: 13, count: 0, dev_class: null, mixed: false, ppsm_minor: null, avg_price_minor: null },
+]
+
+const MUNI16 = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { id: 11, name: 'Praha 5' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [14.425, 50.078],
+          [14.435, 50.078],
+          [14.435, 50.084],
+          [14.425, 50.084],
+          [14.425, 50.078],
+        ]],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { id: 12, name: 'Praha 6' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [14.425, 50.072],
+          [14.435, 50.072],
+          [14.435, 50.078],
+          [14.425, 50.078],
+          [14.425, 50.072],
+        ]],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { id: 13, name: 'Praha 1' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [14.425, 50.084],
+          [14.435, 50.084],
+          [14.435, 50.09],
+          [14.425, 50.09],
+          [14.425, 50.084],
+        ]],
+      },
+    },
+  ],
+}
+
+const ZONE11 = {
+  zone: {
+    id: 11,
+    country: 'CZ',
+    level: 'municipality',
+    name: 'Praha 5',
+    external_code: null,
+    parent_name: null,
+    source: 'test',
+  },
+  n_objects: 120,
+  median_price_minor: 75000000,
+  avg_price_minor: 90000000,
+  avg_ppsm_minor: 15000000,
+  currency: 'CZK',
+  trend_down_share: 0.25,
+  trend_reason: null,
+  trend_n: 40,
+  zone_color_min_n: 30,
+}
+
+const objBase = {
+  country: 'CZ',
+  deal_type: 'sale',
+  zone_level: 'municipality',
+  zone_source: 'test',
+  title: null,
+  attributes: null,
+  attributes_unmapped: null,
+  price_minor: null,
+  currency: 'CZK',
+  price_display: null,
+  valuation: null,
+  not_modeled: false,
+  hazard: null,
+  status: 'active',
+  delisted_reason: null,
+  first_seen_at: '2026-12-01T00:00:00Z',
+  last_seen_at: '2026-12-08T00:00:00Z',
+  delisted_at: null,
+  geo_confidence: 'street',
+  geom_kind: 'point',
+}
+
+// Объекты зоны 11: у первого — набор атрибутов extract-пайплайна
+// (ключи SIDEBAR_ATTR_KEYS): строки проходят i18n-маппинг val_*/yes/no,
+// числа — passthrough.
+const objAttrs = {
+  building_material: 'cihlova',
+  year_built: 1938,
+  floors: 4,
+  energy_class: 'D',
+  has_elevator: 'ano',
+}
+
+const makeObjs = (withAttrs: boolean) => ({
+  total: 2,
+  page: 1,
+  per_page: 200,
+  objects: [
+    {
+      ...objBase,
+      id: 101,
+      zone_id: 11,
+      zone_name: 'Praha 5',
+      address: 'Výstaviště 391, Praha 7 - Bubeneč',
+      area_sqm: 62,
+      rooms: 3,
+      property_type: 'flat',
+      attributes: withAttrs ? objAttrs : null,
+      lat: 50.081,
+      lng: 14.43,
+    },
+    {
+      ...objBase,
+      id: 102,
+      zone_id: 11,
+      zone_name: 'Praha 5',
+      address: 'Milotická 12, Praha 6',
+      area_sqm: 88,
+      rooms: 2,
+      property_type: 'house',
+      lat: 50.076,
+      lng: 14.428,
+    },
+  ],
+})
+
+const FX = {
+  map: {
+    mode: 'cells',
+    total: 123,
+    points: [],
+    cells: [],
+    areas: [],
+    districts: DISTS16,
+    districts_all: DISTS16,
+    regions: [],
+    regions_all: [],
+    ppsm_stats: PPSM,
+  },
+}
+
+interface MockOpts {
+  // Атрибуты у первого объекта (таблица «Vlastnosti nemovitosti»).
+  withAttrs?: boolean
+  // Задержка ответа /api/zones/* — для проверки skeleton «Nahrávám ...».
+  zoneDelayMs?: number
+}
+
+function mockPB23(page: Page, meta: typeof META16, opts: MockOpts = {}) {
+  void page.route('**/tiles.openfreemap.org/**', (route) => {
+    if (route.request().url().includes('/styles/')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MIN_STYLE) })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+  void page.route('**/api/**', async (route) => {
+    const p = new URL(route.request().url()).pathname.replace(/\/+$/, '')
+    const json = (body: unknown) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (p.endsWith('/api/meta')) return json(meta)
+    if (p.endsWith('/api/geocode')) return json(GEO)
+    if (p.endsWith('/api/objects/map')) return json(FX.map)
+    if (p.includes('/api/zones/geojson')) return json(MUNI16)
+    if (/^\/api\/zones\/\d+$/.test(p)) {
+      if (opts.zoneDelayMs) await new Promise((r) => setTimeout(r, opts.zoneDelayMs))
+      return json(ZONE11)
+    }
+    if (p.endsWith('/api/objects')) return json(makeObjs(opts.withAttrs === true))
+    return route.fulfill({ status: 404, body: 'no' })
+  })
+}
+
+async function openMap(page: Page, testInfo: TestInfo, opts: MockOpts = {}): Promise<void> {
+  pinLocale(page, testInfo)
+  mockPB23(page, META16, opts)
+  await page.goto('/')
+  await page.waitForSelector('.map-canvas', { timeout: 20_000 })
+  await page.waitForTimeout(2000)
+}
+
+// computed-style одного свойства у первого совпавшего элемента.
+async function cssOf(page: Page, selector: string, prop: string): Promise<string> {
+  return page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
+}
+
+// Открыть сайдбар кликом по estimate-пину (первый = зона 11).
+async function openSidebar(page: Page): Promise<void> {
+  await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
+  await page.locator('.map-pin-estimate').first().click()
+  await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.map-sidebar-title')).toHaveText('Praha 5', { timeout: 10_000 })
+}
+
+test.describe('PB-22 §3 — сайдбар Valuo object-структура', () => {
+  // Пункт 1: панель white + тень; адрес h4 24/500 #0F2830 + p 14/500
+  // #728890; close 40×40 white #014751; footer-атрибуция; без
+  // атрибутов объекта — disabled «Doplnit údaje».
+  test('PB23-1: структура панели — адрес, close, footer, доп. данные', async ({ page }, testInfo) => {
+    await openMap(page, testInfo)
+    await openSidebar(page)
+    // Панель: white + тень Valuo (rgba(15,40,48,…)).
+    expect(await cssOf(page, '.map-sidebar', 'background-color')).toBe('rgb(255, 255, 255)')
+    expect(await cssOf(page, '.map-sidebar', 'box-shadow')).toContain('rgba(15, 40, 48')
+    // Адрес: h4 24px/500 #0F2830 + p 14px/500 #728890.
+    expect(await cssOf(page, '.map-sidebar-title', 'font-size')).toBe('24px')
+    expect(await cssOf(page, '.map-sidebar-title', 'font-weight')).toBe('500')
+    expect(await cssOf(page, '.map-sidebar-title', 'color')).toBe('rgb(15, 40, 48)')
+    expect(await cssOf(page, '.map-sidebar-address', 'font-size')).toBe('14px')
+    expect(await cssOf(page, '.map-sidebar-address', 'font-weight')).toBe('500')
+    expect(await cssOf(page, '.map-sidebar-address', 'color')).toBe('rgb(114, 136, 144)')
+    await expect(page.locator('.map-sidebar-address')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
+    // Close: 40×40, white, radius 8, dark-teal #014751 (Valuo).
+    expect(await cssOf(page, '.map-sidebar-close', 'width')).toBe('40px')
+    expect(await cssOf(page, '.map-sidebar-close', 'height')).toBe('40px')
+    expect(await cssOf(page, '.map-sidebar-close', 'background-color')).toBe('rgb(255, 255, 255)')
+    expect(await cssOf(page, '.map-sidebar-close', 'border-radius')).toBe('8px')
+    expect(await cssOf(page, '.map-sidebar-close', 'color')).toBe('rgb(1, 71, 81)')
+    await expect(page.locator('.map-sidebar-close')).toHaveAttribute('aria-label', 'Zavřít')
+    // Footer-атрибуция: 14px #9BB9C4 right.
+    expect(await cssOf(page, '.map-sidebar-footer', 'font-size')).toBe('14px')
+    expect(await cssOf(page, '.map-sidebar-footer', 'color')).toBe('rgb(155, 185, 196)')
+    expect(await cssOf(page, '.map-sidebar-footer', 'text-align')).toBe('right')
+    await expect(page.locator('.map-sidebar-footer')).toHaveText('PropertyBoss © 2026')
+    // Без атрибутов — disabled «Doplnit údaje» (Valuo disabled-state).
+    const doplnit = page.locator('.map-sidebar-btn-link')
+    await expect(doplnit).toHaveText('Doplnit údaje')
+    await expect(doplnit).toBeDisabled()
+  })
+
+  // Пункт 2: chip-заголовки секций 28×28 rounded-8 — red «Počet
+  // aktivních nabídek», yellow «Historie prodejů» + empty-state card,
+  // violet «Vlastnosti nemovitosti», grey «Statistiky»; h5 16/700.
+  test('PB23-2: chip-секции — палитра Valuo и h5-типографика', async ({ page }, testInfo) => {
+    await openMap(page, testInfo)
+    await openSidebar(page)
+    // Chip: 28×28, rounded-8 (Valuo rounded-[8px]).
+    expect(await cssOf(page, '.map-sidebar-chip', 'width')).toBe('28px')
+    expect(await cssOf(page, '.map-sidebar-chip', 'height')).toBe('28px')
+    expect(await cssOf(page, '.map-sidebar-chip', 'border-radius')).toBe('8px')
+    // h5: 16px/700 #0F2830 (Valuo font-bold 16px).
+    expect(await cssOf(page, '.map-sidebar-h5', 'font-size')).toBe('16px')
+    expect(await cssOf(page, '.map-sidebar-h5', 'font-weight')).toBe('700')
+    expect(await cssOf(page, '.map-sidebar-h5', 'color')).toBe('rgb(15, 40, 48)')
+    // в — red chip #FF7585 + white иконка; счётчик активных (моки: 2).
+    expect(await cssOf(page, '.map-sidebar-chip--red', 'background-color')).toBe('rgb(255, 117, 133)')
+    expect(await cssOf(page, '.map-sidebar-chip--red', 'color')).toBe('rgb(255, 255, 255)')
+    await expect(page.locator('.map-sidebar-h5').nth(0)).toHaveText('Počet aktivních nabídek: 2')
+    // г — yellow chip #FFEEB4 + empty-state card grey-light.
+    expect(await cssOf(page, '.map-sidebar-chip--yellow', 'background-color')).toBe('rgb(255, 238, 180)')
+    expect(await cssOf(page, '.map-sidebar-chip--yellow', 'color')).toBe('rgb(1, 71, 81)')
+    await expect(page.locator('.map-sidebar-h5').nth(1)).toHaveText('Historie prodejů')
+    await expect(page.locator('.map-sidebar-empty')).toHaveText('Zatím bez historie prodejů')
+    expect(await cssOf(page, '.map-sidebar-card--grey', 'background-color')).toBe('rgb(229, 235, 242)')
+    // д — violet chip #D2C4FB + dark-teal иконка.
+    expect(await cssOf(page, '.map-sidebar-chip--violet', 'background-color')).toBe('rgb(210, 196, 251)')
+    expect(await cssOf(page, '.map-sidebar-chip--violet', 'color')).toBe('rgb(1, 71, 81)')
+    await expect(page.locator('.map-sidebar-h5').nth(2)).toHaveText('Vlastnosti nemovitosti')
+    // Statistiky — grey chip #E5EBF2 (PB-специфичная секция в
+    // Valuo-структуре) + card grey-light.
+    expect(await cssOf(page, '.map-sidebar-chip--grey', 'background-color')).toBe('rgb(229, 235, 242)')
+    await expect(page.locator('.map-sidebar-h5').nth(3)).toHaveText('Statistiky')
+    await expect(page.locator('.map-sidebar')).toContainText('Medián')
+    // Ссылка на зону — Valuo link (underline).
+    await expect(page.locator('.map-sidebar-link')).toHaveText('Podrobnosti')
+    await expect(page.locator('.map-sidebar-link')).toHaveAttribute('href', '#/zones/11')
+  })
+
+  // Пункт 3: skeleton «Nahrávám ...» до загрузки карточки; таблица
+  // свойств — чешские лейблы фиксированы, значения i18n/passthrough,
+  // cap 4 + «Zobrazit více/méně».
+  test('PB23-3: skeleton загрузки и таблица атрибутов', async ({ page }, testInfo) => {
+    await openMap(page, testInfo, { withAttrs: true, zoneDelayMs: 1500 })
+    await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
+    await page.locator('.map-pin-estimate').first().click()
+    await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
+    // Skeleton: три секции «Nahrávám ...» пока /api/zones/* не ответил.
+    await expect(page.locator('.map-sidebar-skeleton')).toHaveCount(3)
+    await expect(page.locator('.map-sidebar-skeleton').first()).toHaveText('Nahrávám ...')
+    // Загрузка завершилась — секции на месте.
+    await expect(page.locator('.map-sidebar-title')).toHaveText('Praha 5', { timeout: 10_000 })
+    await expect(page.locator('.map-sidebar-skeleton')).toHaveCount(0)
+    // Таблица атрибутов: лейблы — чешская лексика вне локали (фикс.
+    // ключи SIDEBAR_ATTR_KEYS), cap 4 строки initially.
+    const kTexts = await page.locator('.map-sidebar-table td.map-sidebar-k').allTextContents()
+    expect(kTexts).toEqual(['Typ konstrukce', 'Rok výstavby', 'Počet podlaží', 'Energ. náročnost'])
+    const vTexts = await page.locator('.map-sidebar-table td.map-sidebar-v').allTextContents()
+    // Числа — passthrough; строки — i18n-маппинг (не сырой ключ).
+    expect(vTexts[1]).toBe('1938')
+    expect(vTexts[2]).toBe('4')
+    expect(vTexts[3]).toBe('D')
+    expect(vTexts[0]).not.toBe('cihlova')
+    // «Zobrazit více» — разворот до 5 строк, затем «Zobrazit méně».
+    const more = page.locator('.map-sidebar-btn-more')
+    await expect(more).toHaveText('Zobrazit více')
+    await more.click()
+    await expect(more).toHaveText('Zobrazit méně')
+    const kAll = await page.locator('.map-sidebar-table td.map-sidebar-k').allTextContents()
+    expect(kAll).toEqual([
+      'Typ konstrukce',
+      'Rok výstavby',
+      'Počet podlaží',
+      'Energ. náročnost',
+      'Výtah',
+    ])
+    const vAll = await page.locator('.map-sidebar-table td.map-sidebar-v').allTextContents()
+    expect(vAll[4]).not.toBe('ano')
+  })
+})

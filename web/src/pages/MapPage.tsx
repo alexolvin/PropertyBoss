@@ -33,7 +33,20 @@ import {
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
 import { cn } from '../lib/utils'
-import { Heart, Info, Locate, Minus, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
+import {
+  BarChart3,
+  Heart,
+  History,
+  Home,
+  Info,
+  Locate,
+  Minus,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Tag,
+  X,
+} from 'lucide-react'
 
 interface Props {
   meta: Meta
@@ -58,6 +71,17 @@ const CLASS_LABELS: Record<DevClass, string> = {
   far_above: '≥ +15%',
   none: 'bez publikovaného odhadu',
 }
+
+// PB-22 §3 (секция д): таблица свойств сайдбара — лейблы Valuo (чешская
+// лексика фиксирована вне локали, прецедент PB-8/PB-10) против ключей
+// extract-пайплайна; значения — через i18n val_* (прецедент попапа).
+const SIDEBAR_ATTR_KEYS: Array<[string, string]> = [
+  ['building_material', 'Typ konstrukce'],
+  ['year_built', 'Rok výstavby'],
+  ['floors', 'Počet podlaží'],
+  ['energy_class', 'Energ. náročnost'],
+  ['has_elevator', 'Výtah'],
+]
 
 type SheetPos = 'collapsed' | 'mid' | 'expanded'
 
@@ -915,6 +939,10 @@ export default function MapPage({
   )
   const [zoneCard, setZoneCard] = useState<ZoneCard | null>(null)
   const [zoneObj, setZoneObj] = useState<ObjectItem | null>(null)
+  // PB-22 §3: список объектов зоны — «Počet aktivních nabídek» (счёт
+  // active) и таблица свойств (первый объект); сброс при смене зоны.
+  const [zoneObjList, setZoneObjList] = useState<ObjectItem[] | null>(null)
+  const [attrsExpanded, setAttrsExpanded] = useState(false)
   // PB-21: версия areaGjRef — пины зон перерисовываются после загрузки
   // municipal-геометрии (центриды); ref маркеров пинов зон (отдельно от
   // markersRef — PB-11-маркеры не трогаем).
@@ -1661,9 +1689,12 @@ export default function MapPage({
     if (zoneSel == null) {
       setZoneCard(null)
       setZoneObj(null)
+      setZoneObjList(null)
+      setAttrsExpanded(false)
       return
     }
     let cancelled = false
+    setAttrsExpanded(false)
     void getZone(zoneSel)
       .then((zc) => {
         if (!cancelled) setZoneCard(zc)
@@ -1673,10 +1704,16 @@ export default function MapPage({
       })
     void listObjects({ zone_id: zoneSel, per_page: 20 })
       .then((p) => {
-        if (!cancelled) setZoneObj(p.objects[0] ?? null)
+        if (!cancelled) {
+          setZoneObj(p.objects[0] ?? null)
+          setZoneObjList(p.objects)
+        }
       })
       .catch(() => {
-        if (!cancelled) setZoneObj(null)
+        if (!cancelled) {
+          setZoneObj(null)
+          setZoneObjList(null)
+        }
       })
     return () => {
       cancelled = true
@@ -2011,6 +2048,35 @@ export default function MapPage({
           : '—',
       count: countTxt,
       trend: zc.trend_down_share != null ? `↓ ${Math.round(zc.trend_down_share * 100)} %` : null,
+      // PB-22 §3: секция «Počet aktivních nabídek» (счёт active из
+      // списка объектов зоны) и таблица свойств (первый объект).
+      activeCount: zoneObjList
+        ? zoneObjList.filter((o) => o.status === 'active').length
+        : 0,
+      attrRows: (() => {
+        if (!obj) return [] as Array<[string, string]>
+        const attrs: Record<string, unknown> = {
+          ...(obj.attributes ?? {}),
+          ...(obj.attributes_unmapped ?? {}),
+        }
+        const rows: Array<[string, string]> = []
+        for (const [key, label] of SIDEBAR_ATTR_KEYS) {
+          const v = attrs[key]
+          if (v == null || v === '') continue
+          let txt = String(v)
+          if (typeof v === 'string') {
+            const low = v.trim().toLowerCase()
+            if (low === 'ne' || low === 'no' || low === 'false') txt = t('objects.no')
+            else if (low === 'ano' || low === 'yes' || low === 'true') txt = t('objects.yes')
+            else {
+              const mapped = t(`objects.val_${v}`, { defaultValue: '' })
+              if (mapped) txt = mapped
+            }
+          }
+          rows.push([label, txt])
+        }
+        return rows
+      })(),
     }
   })()
 
@@ -2344,70 +2410,148 @@ export default function MapPage({
             </span>
           </div>
         )}
-        {/* PB-21: левая боковая панель свойств зоны — additive к нижней
-            шторке (Valuo: сайдбар слева по клику на пин). Открывается
-            кликом по пину/зоне (z ≥ 16); Close — закрывает панель и
-            очищает URL-параметр zone=…; активный пин подсвечен.
+        {/* PB-21/PB-22 §3: левая боковая панель := Valuo object-структура
+            (секции а–ж task-22 §3). Открывается кликом по пину/зоне
+            (z ≥ 16); Close — закрывает панель и очищает URL-параметр
+            zone=…; активный пин подсвечен. Структура: адрес h4 24/500 +
+            p 14/500 grey-green; chip 28×28 + h5 16/700 на каждую секцию;
+            card grey-light; footer-атрибуция. Пока карточка зоны не
+            загружена — skeleton «Nahrávám ...» (Valuo lazy-секции).
             Подписи — чешская лексика фиксирована вне локали (прецедент
-            PB-8: Koupě/Pronájem); значения (цена, комнаты) — i18n. */}
-        {pb21 && (
+            PB-8: Koupě/Pronájem); значения (цена, комнаты) — i18n.
+            Секции б (форма-калькулятор odhad) и е (аккордеоны/paywall)
+            отложены — нет механизма/данных в PB (флаг владельцу). */}
+        {zoneSel != null && (
           <aside
-            className="map-sidebar pointer-events-auto absolute left-3 top-[8rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-3 overflow-auto rounded-xl border border-border bg-card p-4 shadow-lg max-sm:top-[11.5rem]"
+            className="map-sidebar pointer-events-auto absolute left-3 top-[8rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-4 overflow-auto rounded-xl p-4 max-sm:top-[11.5rem]"
             role="complementary"
             aria-label="Vlastnosti zóny"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate text-base font-semibold text-foreground">{pb21.title}</div>
-                {pb21.subtitle && (
-                  <div className="mt-0.5 truncate text-[13px] text-muted-foreground">{pb21.subtitle}</div>
-                )}
-              </div>
-              <button
-                type="button"
-                aria-label="Zavřít"
-                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-foreground"
-                onClick={closeZoneSidebar}
-              >
-                <X className="size-5" aria-hidden="true" />
-              </button>
-            </div>
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold tracking-wide text-muted-foreground">
-                Vlastnosti
-              </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-                <span className="text-muted-foreground">Místnosti</span>
-                <span className="text-foreground tabular-nums">{pb21.rooms}</span>
-                <span className="text-muted-foreground">Typ</span>
-                <span className="text-foreground">{pb21.ptype}</span>
-              </div>
-            </div>
-            <div>
-              <div className="mb-1.5 text-[13px] font-semibold tracking-wide text-muted-foreground">
-                Statistiky
-              </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-                <span className="text-muted-foreground">Medián</span>
-                <span className="text-foreground tabular-nums">{pb21.median}</span>
-                <span className="text-muted-foreground">Cena za m²</span>
-                <span className="text-foreground tabular-nums">{pb21.ppsm}</span>
-                <span className="text-muted-foreground">Objektů</span>
-                <span className="text-foreground tabular-nums">{pb21.count}</span>
-                {pb21.trend && (
-                  <>
-                    <span className="text-muted-foreground">Trend</span>
-                    <span className="text-foreground tabular-nums">{pb21.trend}</span>
-                  </>
-                )}
-              </div>
-            </div>
-            <a
-              className="flex min-h-touch cursor-pointer items-center text-sm font-medium text-foreground underline underline-offset-2"
-              href={`#/zones/${pb21.id}`}
+            <button
+              type="button"
+              aria-label="Zavřít"
+              className="map-sidebar-close absolute right-4 top-4 z-[1] flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+              onClick={closeZoneSidebar}
             >
-              Podrobnosti
-            </a>
+              <X className="size-5" aria-hidden="true" />
+            </button>
+            {pb21 == null ? (
+              <div className="space-y-10 pt-2">
+                <section className="map-sidebar-skeleton">Nahrávám ...</section>
+                <section className="map-sidebar-skeleton">Nahrávám ...</section>
+                <section className="map-sidebar-skeleton">Nahrávám ...</section>
+              </div>
+            ) : (
+              <>
+                {/* а — адрес зоны + адрес первого объекта (Valuo: h4 + p) */}
+                <section className="pr-[4.5rem]">
+                  <h4 className="map-sidebar-title truncate">{pb21.title}</h4>
+                  {pb21.subtitle && <p className="map-sidebar-address">{pb21.subtitle}</p>}
+                </section>
+                {/* в — активные объявления (Valuo: red chip + h5) */}
+                <section>
+                  <div className="map-sidebar-head">
+                    <span className="map-sidebar-chip map-sidebar-chip--red" aria-hidden="true">
+                      <Tag className="size-4" aria-hidden="true" />
+                    </span>
+                    <h5 className="map-sidebar-h5">
+                      Počet aktivních nabídek: {pb21.activeCount}
+                    </h5>
+                  </div>
+                </section>
+                {/* г — история продаж (Valuo: yellow chip; в PB данных нет
+                    — empty-state card grey-light) */}
+                <section>
+                  <div className="map-sidebar-head">
+                    <span
+                      className="map-sidebar-chip map-sidebar-chip--yellow"
+                      aria-hidden="true"
+                    >
+                      <History className="size-4" aria-hidden="true" />
+                    </span>
+                    <h5 className="map-sidebar-h5">Historie prodejů</h5>
+                  </div>
+                  <div className="map-sidebar-card map-sidebar-card--grey map-sidebar-empty">
+                    Zatím bez historie prodejů
+                  </div>
+                </section>
+                {/* д — свойства объекта (Valuo: violet chip + table;
+                    атрибуты extract-пайплайна, cap 4 строки + «Zobrazit
+                    více»; без атрибутов — disabled «Doplnit údaje») */}
+                <section>
+                  <div className="map-sidebar-head">
+                    <span className="map-sidebar-chip map-sidebar-chip--violet" aria-hidden="true">
+                      <Home className="size-4" aria-hidden="true" />
+                    </span>
+                    <h5 className="map-sidebar-h5">Vlastnosti nemovitosti</h5>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                    <span className="map-sidebar-k">Místnosti</span>
+                    <span className="map-sidebar-v tabular-nums">{pb21.rooms}</span>
+                    <span className="map-sidebar-k">Typ</span>
+                    <span className="map-sidebar-v">{pb21.ptype}</span>
+                  </div>
+                  {pb21.attrRows.length > 0 && (
+                    <table className="map-sidebar-table mt-2">
+                      <tbody>
+                        {pb21.attrRows
+                          .slice(0, attrsExpanded ? pb21.attrRows.length : 4)
+                          .map(([k, v]) => (
+                            <tr key={k}>
+                              <td className="map-sidebar-k">{k}</td>
+                              <td className="map-sidebar-v">{v}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {pb21.attrRows.length === 0 && (
+                    <button type="button" disabled className="map-sidebar-btn-link">
+                      Doplnit údaje
+                    </button>
+                  )}
+                  {pb21.attrRows.length > 4 && (
+                    <button
+                      type="button"
+                      className="map-sidebar-btn-more"
+                      onClick={() => setAttrsExpanded((v) => !v)}
+                    >
+                      {attrsExpanded ? 'Zobrazit méně' : 'Zobrazit více'}
+                    </button>
+                  )}
+                </section>
+                {/* Statistiky зоны (PB-специфично; Valuo-структура:
+                    grey chip + h5, card grey-light) */}
+                <section>
+                  <div className="map-sidebar-head">
+                    <span className="map-sidebar-chip map-sidebar-chip--grey" aria-hidden="true">
+                      <BarChart3 className="size-4" aria-hidden="true" />
+                    </span>
+                    <h5 className="map-sidebar-h5">Statistiky</h5>
+                  </div>
+                  <div className="map-sidebar-card map-sidebar-card--grey grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                    <span className="map-sidebar-k">Medián</span>
+                    <span className="map-sidebar-v tabular-nums">{pb21.median}</span>
+                    <span className="map-sidebar-k">Cena za m²</span>
+                    <span className="map-sidebar-v tabular-nums">{pb21.ppsm}</span>
+                    <span className="map-sidebar-k">Objektů</span>
+                    <span className="map-sidebar-v tabular-nums">{pb21.count}</span>
+                    {pb21.trend && (
+                      <>
+                        <span className="map-sidebar-k">Trend</span>
+                        <span className="map-sidebar-v tabular-nums">{pb21.trend}</span>
+                      </>
+                    )}
+                  </div>
+                </section>
+                <a className="map-sidebar-link" href={`#/zones/${pb21.id}`}>
+                  Podrobnosti
+                </a>
+              </>
+            )}
+            {/* ж — footer-атрибуция (Valuo: «Made with love Valuo© 2026»
+                #9BB9C4; PB: своя атрибуция) */}
+            <footer className="map-sidebar-footer">PropertyBoss © 2026</footer>
           </aside>
         )}
         {/* PB-4 (пункт 2): круглые icon-контролы правого края
