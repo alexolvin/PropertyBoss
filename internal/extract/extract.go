@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-09
+// Last modified: 2026-12-10
 
 // extract.go — LLM-извлечение атрибутов из описаний объявлений
 // (ТЗ v4 §4.3, шаг 3 порядка получения значений §4.2).
@@ -163,8 +163,15 @@ Enum values: output exactly one of the allowed values verbatim — never a synon
 Rooms are counted from the layout, not guessed.
 - rooms: X+1 → X+1 rooms, X+kk → X rooms (explicit layout). From a free enumeration of rooms ("2 ložnice, kuchyň, obývák") without a layout statement — omit rooms.
 
+Energy class is the PENB letter, not the marketing descriptor.
+- energy_class: when the text states a class letter (A–G) next to a descriptor (úsporná, neúsporná), the letter is the class — «C - Úsporná» → "C". Output usporne/nesporne only when the descriptor stands alone and no letter is present.
+
+Disposition is the explicit canonical layout.
+- disposition: when the text states a canonical layout (X+kk, X+1, 6+), output exactly that form; extra rooms (šatna, technická místnost, komora) do not change it. atypická only when the layout maps to no canonical enum value.
+
 Monthly expenses are monthly operating costs, not rent.
 - monthly_expenses: náklady, provozní náklady, služby, energie za měsíc. Not nájem (rent), not the price, not kauce (deposit).
+- When several monthly-cost figures appear, prefer the one explicitly labeled as the total («měsíční náklady na bydlení činí celkem X Kč»); figures in a «Poznámka k ceně» block are structured-feed artifacts — ignore them.
 
 Condition and renovation keys describe the unit (flat), not the building, unless the text says otherwise.
 - A building-level feature (construction material, revitalization of the house, number of floors) does not transfer to the unit automatically.
