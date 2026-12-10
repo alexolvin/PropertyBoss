@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-09
+// Last modified: 2026-12-10
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -35,6 +35,9 @@ import Dialog from '../blocks/Dialog'
 import { cn } from '../lib/utils'
 import {
   BarChart3,
+  Building,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   History,
   Home,
@@ -104,6 +107,10 @@ const ROOM_OPTIONS = [1, 2, 3, 4, 5, 6] as const
 const ROOM_EXTRA = ['1kk', '1plus1', '2kk', '2plus1', '3kk', '3plus1', '4kk', '4plus1', '5kk', '5plus1', '6plus'] as const
 const LAYER_IDS = ['base', 'cadastral', 'heat'] as const
 const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_asc', 'ppsm_desc'] as const
+
+// PB-22 §5: флаг «onboarding «Inzerát» просмотрен» — карточка первого
+// визита; пишется при закрытии, повторный визит карту не блокирует.
+const ONBOARD_KEY = 'pb.onboardingInzerat'
 
 // PB-4 (пункт 2): круглая icon-кнопка правого края (44px — зона касания).
 // PB-5 (пункт 1): ИСТИННО круглые белые кнопки Valuo — без обводки,
@@ -973,6 +980,9 @@ export default function MapPage({
   const [draft, setDraft] = useState<FilterDraft>(() => draftOf(initial))
   const [rangeInvalid, setRangeInvalid] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  // PB-22 §5: onboarding-карточка «Inzerát» — первый визит (флака нет в
+  // localStorage); закрытие пишет флаг, карта остаётся свободной.
+  const [onboardOpen, setOnboardOpen] = useState(() => !localStorage.getItem(ONBOARD_KEY))
   const [layersOpen, setLayersOpen] = useState(false)
   // PB-8 (пункт 2): легенда отклонений — опциональный слой (чекбокс в
   // поповере «Слои»), по умолчанию ВЫКЛ (как у Valuo: главный легенда-
@@ -995,6 +1005,11 @@ export default function MapPage({
   const [markersOn, setMarkersOn] = useState(false)
   // PB-4 (пункт 2): поповер «О карте» у круглого info-контрола.
   const [aboutOpen, setAboutOpen] = useState(false)
+  // PB-22 §5: закрытие onboarding-карточки — флаг «просмотрено» + снятие.
+  const closeOnboard = () => {
+    localStorage.setItem(ONBOARD_KEY, '1')
+    setOnboardOpen(false)
+  }
   // PB-3: метка дополнительной опции select «Комнаты» (kk-нотация и «6+»).
   const roomOptionLabel = (v: string): string => {
     if (v === '6plus') return t('objects.val_sixAndMore')
@@ -3016,6 +3031,50 @@ export default function MapPage({
           >
             {t('objects.empty_reset')}
           </button>
+        </div>
+      </Dialog>
+      {/* PB-22 §5: onboarding-карточка «Inzerát» — первый визит; карта
+          затемнена вуалью, после закрытия свободна (Dialog → null).
+          Примитив даёт focus-trap и Escape; бэкдроп — на стороне
+          вызывающего (прецедент TZ UI v5 U07). */}
+      <Dialog
+        open={onboardOpen}
+        label="Inzerát"
+        onClose={closeOnboard}
+        className="fixed inset-0 z-[60] flex items-center justify-center"
+      >
+        <div className="map-modal-backdrop absolute inset-0" aria-hidden="true" />
+        <div className="map-modal-card relative">
+          <h2 className="map-modal-title">Inzerát</h2>
+          <div className="map-modal-chips">
+            <span className="map-modal-chip">
+              <span className="map-modal-chip-ico">
+                <Building size={14} aria-hidden="true" />
+              </span>
+              7,7 mil. Kč
+            </span>
+            <span className="map-modal-chip">
+              <span className="map-modal-chip-ico">
+                <Home size={14} aria-hidden="true" />
+              </span>
+              15,5 mil. Kč
+            </span>
+          </div>
+          <p className="map-modal-text">
+            Červeně zobrazujeme nemovitosti, které jsou momentálně na prodej.
+            Prohlédněte si detail inzerátu.
+          </p>
+          <div className="map-modal-footer">
+            {/* Единственный шаг онбординга: «назад» на первом шаге нет. */}
+            <button type="button" className="map-modal-prev" disabled>
+              <ChevronLeft size={16} aria-hidden="true" />
+              Předchozí
+            </button>
+            <button type="button" className="map-modal-next" onClick={closeOnboard}>
+              Další
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </Dialog>
     </div>

@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-10
 // TZ UI v5 §10 (U41/U42) — инвариантный слой над живой раздачей.
 //
 // 3 вьюпорта (320×568 / 390×844 / 430×932) × 2 цветовые схемы ×
@@ -18,6 +18,8 @@ const VIEWPORTS = [
 const SCHEMES = ['light', 'dark'] as const
 const LOCALES = ['ru', 'en'] as const
 
+const BASE = process.env.PB_UI_BASE_URL ?? 'http://127.0.0.1:8091'
+
 export default defineConfig({
   testDir: './tests/ui',
   testIgnore: process.env.PB_UI_EXCLUDE_LIVE === '1' ? [/ui_live\.spec\.ts$/] : [],
@@ -29,7 +31,15 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   outputDir: './test-results',
   use: {
-    baseURL: process.env.PB_UI_BASE_URL ?? 'http://127.0.0.1:8091',
+    baseURL: BASE,
+    // PB-22 §5: onboarding-карточка «Inzerát» живёт на первом визите —
+    // инвариантный слой работает в уже «видевшей» сессии (флаг пишется
+    // при закрытии). Первый визит проверяет pb25.spec.ts своим
+    // initScript (снимает флаг на чистом контексте).
+    storageState: {
+      cookies: [],
+      origins: [{ origin: BASE, localStorage: [{ name: 'pb.onboardingInzerat', value: '1' }] }],
+    },
     isMobile: true,
     hasTouch: true,
     deviceScaleFactor: 2,
