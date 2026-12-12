@@ -126,6 +126,17 @@ function mockPB4(page: Page, m: PB4Mocks = {}) {
       mapCalls.push(u.searchParams)
       return json(mapBody)
     }
+    // PB-30: nationwide-эндпоинт pill — квантили из той же мок-фикстуры
+    // (mapBody.ppsm_stats); MAP_NO_STATS → n=0/NULL → pill скрыта (PB4-4b).
+    if (p.endsWith('/api/objects/map/stats')) {
+      const st = (mapBody as { ppsm_stats?: { n?: number; ppsm_p02_minor?: number | null; ppsm_p98_minor?: number | null } | null } | null)?.ppsm_stats
+      return json({
+        n: st?.n ?? 0,
+        p02_minor: st?.ppsm_p02_minor ?? null,
+        p98_minor: st?.ppsm_p98_minor ?? null,
+        currency: 'CZK',
+      })
+    }
     if (p.endsWith('/api/objects')) {
       listCalls.push(u.searchParams)
       return json({ total: 1, page: 1, per_page: 50, objects: [OBJ] })

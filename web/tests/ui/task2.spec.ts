@@ -3,8 +3,9 @@
 // PB task2 — интерактивное поведение карты по референсу mapa.valuo.cz:
 // 1. hover по региону → тултип «название + Průměrná cena: X Kč/m²»
 //    (+ подсветка: курсор pointer; feature-state 'hover');
-// 2. клик по региону → drill-down: fitBounds по bbox полигона +
-//    пересчёт легенды (ppsm_stats bbox-scoped → reload на moveend);
+// 2. клик по региону → drill-down: fitBounds по bbox полигона;
+//    pill viewport-независима (PB-30: nationwide-эндпоинт
+//    /api/objects/map/stats — один мок NATION_STATS на все виды);
 // 3. на городском зуме (z ≥ 15 — ZONE_PIN_MIN_ZOOM) видны пузыри цен:
 //    estimate-пины по локациям + центральный bubble «Ø X tis. Kč/m²»;
 //    клик по bubble → zoom к содержимому кластера;
@@ -18,8 +19,10 @@
 // municipal-уровень виден (вложенный drill-down), «Česko» скрыта.
 // /api/objects/map — bbox-зависимый мок: широкий bbox (zoom страны,
 // 1.76–2.36° по lng на вьюпортах 320–430px) — STATS_WIDE, узкий
-// (< 1° — drill-down 0.64–0.72°, deep-link z15 ~0.007°) — STATS_NARROW;
-// легенда пересчитывается по-разному (проверка bbox-scoped ppsm_stats).
+// (< 1° — drill-down 0.64–0.72°, deep-link z15 ~0.007°) — STATS_NARROW
+// (KPI/bubble пересчитываются под вид); /api/objects/map/stats —
+// nationwide-мок NATION_STATS, одинаковый во всех видах (PB-30: pill
+// viewport-независима — паритет с Valuo, их pill статичен).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -166,6 +169,17 @@ const STATS_NARROW = {
   currency: 'CZK',
 }
 
+// PB-30: nationwide-эндпоинт pill (/api/objects/map/stats) — один мок
+// на все виды (pill viewport-независима). Квантили заведомо отличны и
+// от WIDE (100/240), и от NARROW (120/175): проверки доказывают, что
+// pill больше не следует за bbox вида.
+const NATION_STATS = {
+  n: 9000,
+  p02_minor: 11000000,
+  p98_minor: 25000000,
+  currency: 'CZK',
+}
+
 function fxForT2(bbox: string | null) {
   const parts = (bbox ?? '').split(',').map((x) => parseFloat(x))
   const width = parts.length === 4 && parts.every(Number.isFinite) ? parts[2] - parts[0] : 999
@@ -281,6 +295,8 @@ function mockTask2(page: Page, meta: typeof META7, city: boolean) {
     if (p.endsWith('/api/meta')) return json(meta)
     if (p.endsWith('/api/geocode')) return json(GEO)
     if (p.endsWith('/api/objects/map')) return json(city ? FX15 : fxForT2(u.searchParams.get('bbox')))
+    // PB-30: nationwide pill — один мок на все виды/фильтры.
+    if (p.endsWith('/api/objects/map/stats')) return json(NATION_STATS)
     if (p.includes('/api/zones/geojson')) {
       // ids регионов (101/102) — REG_GJ; ids municipal (201 / 11-13) —
       // полигоны municipal-уровня.
@@ -308,9 +324,10 @@ async function canvasCenter(page: Page): Promise<{ x: number; y: number; box: { 
 
 test.describe('PB task2 — поведение карты как в Valuo', () => {
   // Критерий 4а: URL lat/lng/zoom применяются при загрузке страницы —
-  // карта создаётся в восстановленном виде (z15 — «Česko» скрыта),
-  // выборка под восстановленный bbox (легенда — STATS_NARROW), URL
+  // карта создаётся в восстановленном виде (z15 — «Česko» скрыта), URL
   // нормализован (lat=50.08750 — toFixed(5) как viewOf).
+  // PB-30: легенда nationwide — NATION_STATS (110 000 … 250 000)
+  // вне зависимости от восстановленного вида.
   test('T2-1: URL lat/lng/zoom применяются при загрузке', async ({ page }, testInfo) => {
     pinLocale(page, testInfo)
     mockTask2(page, META7, false)
@@ -319,28 +336,31 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
     await expect(page).toHaveURL(/lat=50\.08750/, { timeout: 10_000 })
     // Зум применён: вид города — «Česko» (порог z ≤ 7.6) скрыта.
     await expect(page.getByText('Česko', { exact: true })).toHaveCount(0, { timeout: 15_000 })
-    // Выборка под восстановленный bbox: узкий — STATS_NARROW (p02
-    // 12000000 минорных = 120 000 Kč/m²; p98 17500000 = 175 000).
-    await expect(page.locator('.map-grad-pill')).toContainText(/120[\s,]000/, { timeout: 15_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/175[\s,]000/)
-    await expect(page.locator('.map-grad-pill')).not.toContainText(/180[\s,]000/)
+    // PB-30: pill nationwide (NATION_STATS: p02 11000000 минорных =
+    // 110 000 Kč/m²; p98 25000000 = 250 000) — даже под узким bbox
+    // восстановленного вида (bbox-зависимые STATS_NARROW не берутся).
+    await expect(page.locator('.map-grad-pill')).toContainText(/110[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).toContainText(/250[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/120[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/175[\s,]000/)
   })
 
   // Критерий 4б: URL lat/lng/zoom применяются при hashchange (баг:
   // onHash нормализовал URL от СТАРОЙ позиции карты → h === urlRef
   // → guard блокировал восстановление). После установки hash карта
-  // летит в восстановленный вид: «Česko» скрыта, легенда — NARROW.
+  // летит в восстановленный вид: «Česko» скрыта. PB-30: легенда
+  // nationwide — не меняется ни до, ни после hashchange.
   test('T2-2: URL lat/lng/zoom применяются при hashchange', async ({ page }, testInfo) => {
     pinLocale(page, testInfo)
     mockTask2(page, META7, false)
     await page.goto('/')
     await page.waitForSelector('.map-canvas', { timeout: 20_000 })
     await page.waitForTimeout(2000)
-    // Исходно — вид страны: «Česko» видна, легенда — STATS_WIDE
-    // (p02 10000000 минорных = 100 000 Kč/m²).
+    // Исходно — вид страны: «Česko» видна; легенда nationwide
+    // (NATION_STATS: p02 110 000 Kč/m²).
     await expect(page.getByText('Česko', { exact: true })).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/100[\s,]000/, { timeout: 15_000 })
-    await expect(page.locator('.map-grad-pill')).not.toContainText(/95[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).toContainText(/110[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/100[\s,]000/)
     await page.evaluate(() => {
       window.location.hash = '#/map?lat=50.0875&lng=14.4213&zoom=15'
     })
@@ -348,10 +368,12 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
     await expect(page).toHaveURL(/lat=50\.08750/, { timeout: 10_000 })
     // Карта восстановилась: flyTo → zoom > 7.6 → «Česko» скрыта.
     await expect(page.getByText('Česko', { exact: true })).toHaveCount(0, { timeout: 15_000 })
-    // Перезагрузка на moveend (reloadAfterMoveRef): легенда — NARROW
-    // (p02 120 000 / p98 175 000 Kč/m²).
-    await expect(page.locator('.map-grad-pill')).toContainText(/120[\s,]000/, { timeout: 15_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/175[\s,]000/)
+    // PB-30: pill stable — nationwide-мок NATION_STATS не меняется
+    // после восстановления вида (bbox-зависимые NARROW не берутся).
+    await expect(page.locator('.map-grad-pill')).toContainText(/110[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).toContainText(/250[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/120[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/175[\s,]000/)
   })
 
   // Критерий 1: hover по региону → тултип «название + Průměrná cena:
@@ -380,21 +402,23 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
 
   // Критерий 2: клик по региону → drill-down: fitBounds по bbox
   // полигона (плавный зум ≥ 8 > 7.6 во всех вьюпортах — «Česko»
-  // скрыта, municipal-уровень включён) + пересчёт легенды под новый
-  // вид (ppsm_stats bbox-scoped: WIDE → NARROW на moveend-reload).
-  test('T2-4: клик по региону — drill-down с пересчётом легенды', async ({ page }, testInfo) => {
+  // скрыта, municipal-уровень включён). PB-30: легенда nationwide —
+  // стабильна через drill-down (не пересчитывается под bbox вида).
+  test('T2-4: клик по региону — drill-down; pill stable nationwide', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META7, false)
     await expect(page.getByText('Česko', { exact: true })).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/100[\s,]000/, { timeout: 15_000 })
-    await expect(page.locator('.map-grad-pill')).not.toContainText(/95[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).toContainText(/110[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/100[\s,]000/)
     const { x, y } = await canvasCenter(page)
     await page.mouse.click(x, y)
-    // Legend пересчитана под drilled-вид (bbox drilled-вида < 1°):
-    // STATS_NARROW p02–p98 (120 000 … 175 000 Kč/m²).
-    await expect(page.locator('.map-grad-pill')).toContainText(/120[\s,]000/, { timeout: 20_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/175[\s,]000/)
-    await expect(page.locator('.map-grad-pill')).not.toContainText(/95[\s,]000/)
-    await expect(page.locator('.map-grad-pill')).not.toContainText(/180[\s,]000/)
+    // PB-30: pill не пересчитывается после drill-down — тот же
+    // NATION_STATS p02–p98 (110 000 … 250 000 Kč/m²): ни bbox-wide
+    // (100/240), ни bbox-narrow (120/175) значений быть не должно.
+    await expect(page.locator('.map-grad-pill')).toContainText(/110[\s,]000/, { timeout: 20_000 })
+    await expect(page.locator('.map-grad-pill')).toContainText(/250[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/100[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/120[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/240[\s,]000/)
     // Вложенный уровень: zoom > 7.6 — «Česko» скрыта.
     await expect(page.getByText('Česko', { exact: true })).toHaveCount(0, { timeout: 15_000 })
     // URL — zoom drilled-вида (> 7.6): параметр применён и записан.

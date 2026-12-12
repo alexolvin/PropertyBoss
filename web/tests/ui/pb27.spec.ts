@@ -273,6 +273,19 @@ function mockPB27(page: Page, fx: Fixture) {
     if (p.endsWith('/api/meta')) return json(META)
     if (p.endsWith('/api/geocode')) return json(GEO)
     if (p.endsWith('/api/objects/map')) return json(fx.map)
+    // PB-30: nationwide-эндпоинт pill — квантили из фикстуры
+    // (ppsm_stats.ppsm_p02/p98; fallback min/max).
+    if (p.endsWith('/api/objects/map/stats')) {
+      const st = fx.map.ppsm_stats as
+        | { n?: number; ppsm_p02_minor?: number | null; ppsm_p98_minor?: number | null; min_minor?: number | null; max_minor?: number | null }
+        | undefined
+      return json({
+        n: st?.n ?? 0,
+        p02_minor: st?.ppsm_p02_minor ?? st?.min_minor ?? null,
+        p98_minor: st?.ppsm_p98_minor ?? st?.max_minor ?? null,
+        currency: 'CZK',
+      })
+    }
     if (p.includes('/api/zones/geojson')) {
       const ids = u.searchParams.get('ids') ?? ''
       if (ids.split(',').some((s) => REGION_IDS.includes(Number(s)))) return json(fx.regionGj)

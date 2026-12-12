@@ -70,6 +70,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/objects", s.handleListObjects)
 	// U30: литеральный сегмент «map» приоритетнее wild-card {id} (Go 1.22 mux).
 	mux.HandleFunc("GET /api/objects/map", s.handleMapObjects)
+	// PB-30: nationwide-статистика legend-pill (viewport-независимая).
+	mux.HandleFunc("GET /api/objects/map/stats", s.handleMapPriceStats)
 	mux.HandleFunc("GET /api/objects/{id}", s.handleGetObject)
 	// PB-1: автодополнение адреса для карты (Nominatim).
 	mux.HandleFunc("GET /api/geocode", s.handleGeocode)

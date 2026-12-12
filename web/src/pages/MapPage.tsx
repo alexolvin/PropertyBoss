@@ -9,6 +9,7 @@ import {
   ApiError,
   geocodeSearch,
   getMapObjects,
+  getMapPriceStats,
   getZone,
   getObject,
   getZonesGeoJSON,
@@ -17,6 +18,7 @@ import {
   type GeocodeResult,
   type MapDistrict,
   type MapPoint,
+  type MapPriceStats,
   type MapResponse,
   type Meta,
   type ObjectItem,
@@ -1321,6 +1323,33 @@ export default function MapPage({
     [cfg?.style_url, buildMapQuery],
   )
 
+  // PB-30 (паритет с Valuo): nationwide-endpoint'ы legend-pill —
+  // viewport-независимые. Pill Valuo питается статичным nationwide-
+  // эндпоинтом (api/gis/regions, prices.min/max) и стабилен при пан/
+  // зуме; PB-шный питался ppsm_stats viewport-bbox (на городском зуме
+  // n=0 → pill скрывалась). Перезапрос — при смене фильтров (state) и
+  // поиска (q); пан/зум на pill не влияет.
+  const [priceStats, setPriceStats] = useState<MapPriceStats | null>(null)
+  useEffect(() => {
+    let alive = true
+    getMapPriceStats({
+      ...buildMapQuery(state),
+      q: q.trim().length >= 2 ? q.trim() : undefined,
+    })
+      .then((st) => {
+        if (alive) setPriceStats(st)
+      })
+      .catch(() => {
+        // Отказ secondary-запроса легенды не поднимает баннер страницы:
+        // pill падает в своё штатное пустое состояние (скрыта, как при
+        // n = 0) — прецедент scope-обработки zoneError/cadastralError.
+        if (alive) setPriceStats(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [buildMapQuery, state, q])
+
   // Запись состояния в URL. push — применение фильтров/сорт (история
   // навигации); replace — панорамирование, шторка, переключение слоёв.
   const writeUrl = useCallback((push: boolean, s?: MapState) => {
@@ -2435,18 +2464,19 @@ export default function MapPage({
   })()
 
   // PB-4 (пункт 3): градиентная pill — диапазон цены за м² по всему
-  // отфильтрованному множеству (те же ppsm_stats, что у KPI). При n = 0
-  // или отсутствии агрегатов pill скрыта (как KPI).
-  // PB task3: endpoint'ы — квантили p02–p98 сервера для текущего вида
-  // (паритет с Valuo: стабильные процентилями вместо сырых min/max-
-  // выбросов; сырые min/max остаются в KPI-полосе). При отсутствии
-  // квантилей (серверы/моки до PB-5) — fallback на min/max.
+  // отфильтрованному множеству. При n = 0 или отсутствии агрегатов
+  // pill скрыта (как KPI).
+  // PB-30: endpoint'ы — nationwide-эндпоинт (GET /api/objects/map/stats,
+  // priceStats): viewport-независимые — паритет с Valuo (их pill
+  // питается статичным nationwide-эндпоинтом и стабилен при пан/зуме).
+  // Квантили p02–p98 вместо сырых min/max-выбросов (PB task3); на
+  // пустом множестве сервер отдаёт NULL → pill скрыта.
   // PB-12 (пункт 3): единица показывается у КАЖДОГО endpoint — как у Valuo.
   const grad = (() => {
-    const st = data?.ppsm_stats
+    const st = priceStats
     if (!st || st.n <= 0 || st.currency == null) return null
-    const lo = st.ppsm_p02_minor ?? st.min_minor
-    const hi = st.ppsm_p98_minor ?? st.max_minor
+    const lo = st.p02_minor
+    const hi = st.p98_minor
     if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)

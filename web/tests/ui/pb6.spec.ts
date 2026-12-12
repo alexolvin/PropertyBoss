@@ -144,6 +144,12 @@ function mockPB6(page: Page) {
     if (p.endsWith('/api/meta')) return json(META)
     if (p.endsWith('/api/geocode')) return json(GEO)
     if (p.endsWith('/api/objects/map')) return json(MAP)
+    // PB-30: nationwide-эндпоинт pill — endpoints из фикстуры (min/max
+    // как квантили; в ppsm_stats этой фикстуры квантов нет).
+    if (p.endsWith('/api/objects/map/stats')) {
+      const st = MAP.ppsm_stats
+      return json({ n: st.n, p02_minor: st.min_minor, p98_minor: st.max_minor, currency: st.currency })
+    }
     if (p.includes('/api/zones/geojson')) return json(ZONES_GJ)
     return route.fulfill({ status: 404, body: 'no' })
   })

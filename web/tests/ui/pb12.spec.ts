@@ -133,6 +133,11 @@ function mockPB12(page: Page) {
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     if (p.endsWith('/api/meta')) return json(META)
     if (p.endsWith('/api/objects/map')) return json(MAP)
+    // PB-30: nationwide-эндпоинт pill — квантили p02/p98 фикстуры.
+    if (p.endsWith('/api/objects/map/stats')) {
+      const st = MAP.ppsm_stats
+      return json({ n: st.n, p02_minor: st.ppsm_p02_minor, p98_minor: st.ppsm_p98_minor, currency: st.currency })
+    }
     if (p.endsWith('/api/geocode')) return json(GEO)
     if (p.includes('/api/zones/geojson')) {
       return json({ type: 'FeatureCollection', features: [] })

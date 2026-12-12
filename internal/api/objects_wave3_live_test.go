@@ -160,20 +160,20 @@ func seedFixtures(t *testing.T, pool *pgxpool.Pool) {
 		(2, 'CZ', 'zone', 'Z-2', 'SRID=4326;POLYGON((14.0 49.0, 14.2 49.0, 14.2 49.2, 14.0 49.2, 14.0 49.0))'::geography, 'test')`)
 	must(`INSERT INTO objects
 		(id, country, deal_type, zone_id, geom, address, area_sqm, rooms,
-		 current_price_minor, seller_type, geo_confidence, first_seen_at, last_seen_at)
+		 current_price_minor, currency, seller_type, geo_confidence, first_seen_at, last_seen_at)
 	VALUES
-		(1,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.351, 50.051), 4326)::geography, 'Special Street 1',  50,   2,  10000,   'private',           'street',   '2026-01-01'::timestamptz + 1 * interval '1 day', '2026-01-02'::timestamptz),
-		(2,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.352, 50.052), 4326)::geography, 'Special Street 2',  50,   3,  20000,   'agency',            'building', '2026-01-01'::timestamptz + 2 * interval '1 day', '2026-01-03'::timestamptz),
-		(3,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.353, 50.053), 4326)::geography, 'Special Street 3',  55,   2,  30000,   'developer',         'street',   '2026-01-01'::timestamptz + 3 * interval '1 day', '2026-01-04'::timestamptz),
-		(4,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.354, 50.054), 4326)::geography, 'Special Street 4',  60,   1,  40000,   'private',           'building', '2026-01-01'::timestamptz + 4 * interval '1 day', '2026-01-05'::timestamptz),
-		(5,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.355, 50.055), 4326)::geography, 'Special Street 5',  100,  4,  50000,   'auction_organizer', 'street',   '2026-01-01'::timestamptz + 5 * interval '1 day', '2026-01-06'::timestamptz),
-		(6,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.356, 50.056), 4326)::geography, 'Special Street 6',  25,   2,  60000,   'private',           'street',   '2026-01-01'::timestamptz + 6 * interval '1 day', '2026-01-07'::timestamptz),
-		(7,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.357, 50.057), 4326)::geography, 'Special Street 7',  NULL, NULL, NULL,      'private',           'street',   '2026-01-01'::timestamptz + 7 * interval '1 day', '2026-01-08'::timestamptz),
-		(8,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.358, 50.058), 4326)::geography, 'Special Street 8',  10,   2,  80000,   'private',           'building', '2026-01-01'::timestamptz + 8 * interval '1 day', '2026-01-09'::timestamptz),
-		(9,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.359, 50.059), 4326)::geography, 'Special Street 9',  1000, 2,  1000000, 'private',           'street',   '2026-01-01'::timestamptz + 9 * interval '1 day', '2026-01-10'::timestamptz),
-		(10, 'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.360, 50.060), 4326)::geography, 'Special Street 10', 9.5,  2,  5000,    'private',           'street',   '2026-01-01'::timestamptz + 10 * interval '1 day', '2026-01-11'::timestamptz),
-		(11, 'CZ', 'sale', 1,    ST_SetSRID(ST_MakePoint(14.400, 50.100), 4326)::geography, 'Special Street 11', 33,   NULL, 15000,  'agency',            'zone',     '2026-01-01'::timestamptz + 11 * interval '1 day', '2026-01-12'::timestamptz),
-		(12, 'CZ', 'sale', NULL, NULL, 'Special Street 12', 40, NULL, 70000, 'private', NULL, '2026-01-01'::timestamptz + 12 * interval '1 day', '2026-01-13'::timestamptz)`)
+		(1,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.351, 50.051), 4326)::geography, 'Special Street 1',  50,   2,  10000,   'CZK', 'private',           'street',   '2026-01-01'::timestamptz + 1 * interval '1 day', '2026-01-02'::timestamptz),
+		(2,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.352, 50.052), 4326)::geography, 'Special Street 2',  50,   3,  20000,   'CZK', 'agency',            'building', '2026-01-01'::timestamptz + 2 * interval '1 day', '2026-01-03'::timestamptz),
+		(3,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.353, 50.053), 4326)::geography, 'Special Street 3',  55,   2,  30000,   'CZK', 'developer',         'street',   '2026-01-01'::timestamptz + 3 * interval '1 day', '2026-01-04'::timestamptz),
+		(4,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.354, 50.054), 4326)::geography, 'Special Street 4',  60,   1,  40000,   'CZK', 'private',           'building', '2026-01-01'::timestamptz + 4 * interval '1 day', '2026-01-05'::timestamptz),
+		(5,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.355, 50.055), 4326)::geography, 'Special Street 5',  100,  4,  50000,   'CZK', 'auction_organizer', 'street',   '2026-01-01'::timestamptz + 5 * interval '1 day', '2026-01-06'::timestamptz),
+		(6,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.356, 50.056), 4326)::geography, 'Special Street 6',  25,   2,  60000,   'CZK', 'private',           'street',   '2026-01-01'::timestamptz + 6 * interval '1 day', '2026-01-07'::timestamptz),
+		(7,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.357, 50.057), 4326)::geography, 'Special Street 7',  NULL, NULL, NULL,      'CZK', 'private',           'street',   '2026-01-01'::timestamptz + 7 * interval '1 day', '2026-01-08'::timestamptz),
+		(8,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.358, 50.058), 4326)::geography, 'Special Street 8',  10,   2,  80000,   'CZK', 'private',           'building', '2026-01-01'::timestamptz + 8 * interval '1 day', '2026-01-09'::timestamptz),
+		(9,  'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.359, 50.059), 4326)::geography, 'Special Street 9',  1000, 2,  1000000, 'CZK', 'private',           'street',   '2026-01-01'::timestamptz + 9 * interval '1 day', '2026-01-10'::timestamptz),
+		(10, 'CZ', 'sale', NULL, ST_SetSRID(ST_MakePoint(14.360, 50.060), 4326)::geography, 'Special Street 10', 9.5,  2,  5000,    'CZK', 'private',           'street',   '2026-01-01'::timestamptz + 10 * interval '1 day', '2026-01-11'::timestamptz),
+		(11, 'CZ', 'sale', 1,    ST_SetSRID(ST_MakePoint(14.400, 50.100), 4326)::geography, 'Special Street 11', 33,   NULL, 15000,  'CZK', 'agency',            'zone',     '2026-01-01'::timestamptz + 11 * interval '1 day', '2026-01-12'::timestamptz),
+		(12, 'CZ', 'sale', NULL, NULL, 'Special Street 12', 40, NULL, 70000, 'CZK', 'private', NULL, '2026-01-01'::timestamptz + 12 * interval '1 day', '2026-01-13'::timestamptz)`)
 	must(`SELECT setval('objects_id_seq', 10000)`)
 	must(`INSERT INTO valuations (object_id, model_version, price_deviation, sample_size, zone_fallback, computed_at)
 	VALUES (1, 'test-v1', -0.2, 100, false, now()),
@@ -263,6 +263,22 @@ type mapRespT struct {
 	Areas  []mapAreaT  `json:"areas"`
 	// PB-23 (пункт 3): additive-ряд object_points (пуст при zoom < 15; PB-29).
 	ObjectPoints []mapObjectPointT `json:"object_points"`
+	// PB-30: кросс-проверка nationwide-статистики (n из ppsm_stats).
+	PpsmStats *mapPpsmStatsT `json:"ppsm_stats"`
+}
+
+// mapPpsmStatsT — подмножество ppsm_stats карты для кросс-проверки PB-30.
+type mapPpsmStatsT struct {
+	N int64 `json:"n"`
+}
+
+// mapStatsT — PB-30: ответ nationwide-эндпоинта pill /api/objects/map/stats
+// (подмножество ppsm_stats: n + квантили + валюта).
+type mapStatsT struct {
+	N        int64   `json:"n"`
+	P02      *int64  `json:"p02_minor"`
+	P98      *int64  `json:"p98_minor"`
+	Currency *string `json:"currency"`
 }
 
 func doGet(t *testing.T, u string) (*http.Response, string) {
@@ -749,6 +765,93 @@ func TestWave3Live(t *testing.T) {
 		t.Log("EXPLAIN trgm:\n" + plan2)
 		if !strings.Contains(plan2, "objects_address_trgm_idx") {
 			t.Errorf("trgm-индекс не используется:\n%s", plan2)
+		}
+	})
+
+	t.Run("PB30_map_stats", func(t *testing.T) {
+		getStats := func(t *testing.T, query string) (int, mapStatsT, string) {
+			t.Helper()
+			res, body := doGet(t, ts.URL+"/api/objects/map/stats?"+query)
+			var ms mapStatsT
+			if res.StatusCode != http.StatusOK {
+				return res.StatusCode, ms, body
+			}
+			if err := json.Unmarshal([]byte(body), &ms); err != nil {
+				t.Fatalf("map/stats: JSON: %v: %s", err, body)
+			}
+			return 200, ms, body
+		}
+
+		// Nationwide: весь корпус с ценой+площадью, без bbox (special
+		// id 1–6, 8–12 + delisted 30001 — status-фильтра по умолчанию
+		// нет ни у эндпоинта, ни у карты; bulk без площади и C52-
+		// фикстуры без цены/площади — вне).
+		code, ms, body := getStats(t, "")
+		if code != 200 {
+			t.Fatalf("map/stats: %d: %s", code, body)
+		}
+		if ms.N <= 0 || ms.P02 == nil || ms.P98 == nil || ms.Currency == nil {
+			t.Fatalf("map/stats: n=%d p02=%v p98=%v cur=%v (%s)", ms.N, ms.P02, ms.P98, ms.Currency, body)
+		}
+		if *ms.P02 > *ms.P98 {
+			t.Errorf("map/stats: p02 %d > p98 %d", *ms.P02, *ms.P98)
+		}
+
+		// Кросс-проверка: тот же отфильтрованный набор, что у ppsm_stats
+		// карты по country-bbox (корпус целиком внутри ЧР-рамки).
+		// Структурное отличие одно: bbox-условие карты (geom && envelope)
+		// не видит объекты без geom — добавляем их счёт из БД и сверяем
+		// точное равенство (listFilters + база метрики между
+		// эндпоинтами совпадают).
+		getMap := func(t *testing.T, query string) mapRespT {
+			t.Helper()
+			res, body := doGet(t, ts.URL+"/api/objects/map?"+query)
+			var mr mapRespT
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("map: %d: %s", res.StatusCode, body)
+			}
+			if err := json.Unmarshal([]byte(body), &mr); err != nil {
+				t.Fatalf("map: JSON: %v: %s", err, body)
+			}
+			return mr
+		}
+		mr := getMap(t, "bbox=12.0,48.5,19.0,51.1&zoom=10")
+		if mr.PpsmStats == nil {
+			t.Fatalf("map: нет ppsm_stats")
+		}
+		var geomless int64
+		if err := pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM objects
+			 WHERE current_price_minor IS NOT NULL AND area_sqm > 0 AND geom IS NULL`,
+		).Scan(&geomless); err != nil {
+			t.Fatalf("scratch geomless: %v", err)
+		}
+		if mr.PpsmStats.N+geomless != ms.N {
+			t.Errorf("кросс-проверка: map n=%d + geomless=%d, stats n=%d",
+				mr.PpsmStats.N, geomless, ms.N)
+		}
+
+		// Фильтр без цены/площади (C52 rent): n=0, квантили и валюта —
+		// NULL (ТЗ §0.4: недостаток данных фиксируется, не заполняется).
+		code, ms, body = getStats(t, "deal_type=rent")
+		if code != 200 || ms.N != 0 || ms.P02 != nil || ms.P98 != nil || ms.Currency != nil {
+			t.Errorf("deal_type=rent: %d n=%d p02=%v p98=%v cur=%v (%s)",
+				code, ms.N, ms.P02, ms.P98, ms.Currency, body)
+		}
+
+		// Viewport/пагинационные параметры бессмысленны для nationwide —
+		// 400 (U27: молчаливое игнорирование — дефект).
+		for _, q := range []string{
+			"bbox=14.2,49.9,14.6,50.3",
+			"zoom=10",
+			"page=2",
+			"sort=price_desc",
+			"foo=1",
+		} {
+			res, body := doGet(t, ts.URL+"/api/objects/map/stats?"+q)
+			if res.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s: %d, ждём 400: %s", q, res.StatusCode, body)
+			}
 		}
 	})
 }

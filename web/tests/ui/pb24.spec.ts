@@ -207,6 +207,11 @@ function mockPB24(page: Page) {
     if (p.endsWith('/api/meta')) return json(META16)
     if (p.endsWith('/api/geocode')) return json(GEO)
     if (p.endsWith('/api/objects/map')) return json(FX.map)
+    // PB-30: nationwide-эндпоинт pill — квантили p02/p98 фикстуры.
+    if (p.endsWith('/api/objects/map/stats')) {
+      const st = FX.map.ppsm_stats
+      return json({ n: st.n, p02_minor: st.ppsm_p02_minor, p98_minor: st.ppsm_p98_minor, currency: st.currency })
+    }
     if (p.includes('/api/zones/geojson')) return json(MUNI16)
     if (/^\/api\/zones\/\d+$/.test(p)) return json(ZONE11)
     if (p.endsWith('/api/objects')) return json(OBJS)

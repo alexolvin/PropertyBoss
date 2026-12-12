@@ -553,10 +553,14 @@ export interface MapQuery {
   ownership_type?: string
 }
 
-export function getMapObjects(p: MapQuery): Promise<MapResponse> {
+// PB-30: query для nationwide-эндпоинта pill — фильтры карты без viewport.
+export type MapStatsQuery = Omit<MapQuery, 'bbox' | 'zoom'>
+
+// Серилизация фильтров map-view — общая у viewport-эндпоинта
+// (/api/objects/map) и nationwide-эндпоинта (/api/objects/map/stats);
+// bbox/zoom навешивает вызывающий.
+function mapFilterParams(p: MapStatsQuery): URLSearchParams {
   const qs = new URLSearchParams()
-  qs.set('bbox', p.bbox)
-  qs.set('zoom', String(p.zoom))
   if (p.country) qs.set('country', p.country)
   if (p.status) qs.set('status', p.status)
   if (p.q) qs.set('q', p.q)
@@ -569,7 +573,27 @@ export function getMapObjects(p: MapQuery): Promise<MapResponse> {
   if (p.rooms !== undefined) qs.set('rooms', String(p.rooms))
   if (p.condition) qs.set('condition', p.condition)
   if (p.ownership_type) qs.set('ownership_type', p.ownership_type)
+  return qs
+}
+
+export function getMapObjects(p: MapQuery): Promise<MapResponse> {
+  const qs = mapFilterParams(p)
+  qs.set('bbox', p.bbox)
+  qs.set('zoom', String(p.zoom))
   return get<MapResponse>(`/api/objects/map?${qs.toString()}`)
+}
+
+/** PB-30: ответ GET /api/objects/map/stats — квантили по всему
+ *  отфильтрованному множеству (nationwide, viewport-независимые). */
+export interface MapPriceStats {
+  n: number
+  p02_minor: number | null
+  p98_minor: number | null
+  currency: string | null
+}
+
+export function getMapPriceStats(p: MapStatsQuery): Promise<MapPriceStats> {
+  return get<MapPriceStats>(`/api/objects/map/stats?${mapFilterParams(p).toString()}`)
 }
 
 /** PB-1 (пункт 1): результат подсказки адреса (GET /api/geocode). */

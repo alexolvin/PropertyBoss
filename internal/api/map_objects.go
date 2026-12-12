@@ -840,3 +840,70 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 }
+
+// mapStatsParams — PB-30: whitelist nationwide-эндпоинта статистики:
+// фильтры списка без viewport/пагинационных параметров (bbox/zoom для
+// nationwide-статистики бессмысленны, page/per_page/sort — для агрегата;
+// U27: неизвестный параметр — 400, молчаливое игнорирование — дефект).
+var mapStatsParams = func() map[string]bool {
+	m := make(map[string]bool, len(listParams))
+	for k := range listParams {
+		switch k {
+		case "bbox", "zoom", "page", "per_page", "sort":
+		default:
+			m[k] = true
+		}
+	}
+	return m
+}()
+
+// GET /api/objects/map/stats?<фильтры> — PB-30: nationwide-endpoint'ы
+// legend-pill (квантили p02/p98 по всему отфильтрованному множеству,
+// без bbox). Паритет с Valuo: их pill питается статичным nationwide-
+// эндпоинтом (api/gis/regions, prices.min/max) — стабилен при пан/зуме;
+// PB-шный был viewport-bbox-сквопнут (на городском зуме n=0 → pill
+// скрывалась). Фильтры — те же listFilters, что у карты (включая q);
+// форма ответа — подмножество ppsm_stats (n + квантили + валюта).
+func (s *Server) handleMapPriceStats(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	for name := range r.URL.Query() {
+		if !mapStatsParams[name] {
+			writeErr(w, httpError(http.StatusBadRequest, "неизвестный параметр: %s", name))
+			return
+		}
+	}
+	// Базовое условие метрики (цена+площадь) — как у подзапроса ppsm_stats
+	// карты; без него WHERE пуст и конъюнкция «AND …» повисает.
+	conds := []string{"objects.current_price_minor IS NOT NULL AND objects.area_sqm > 0"}
+	var args []any
+	if err := listFilters(r, &conds, &args); err != nil {
+		writeErr(w, err)
+		return
+	}
+	where := " WHERE " + strings.Join(conds, " AND ")
+
+	// Тот же ppsm-подзапрос, что у ppsm_stats /api/objects/map, но без
+	// условия viewport: квантили по всему отфильтрованному множеству.
+	// На пустом множестве — NULL (ТЗ §0.4: недостаток данных фиксируется,
+	// а не заполняется).
+	var n int64
+	var p02, p98 *int64
+	var currency *string
+	if err := s.Pool.QueryRow(ctx,
+		"SELECT count(*),"+
+			" round(percentile_cont(0.02) WITHIN GROUP (ORDER BY ppsm))::bigint,"+
+			" round(percentile_cont(0.98) WITHIN GROUP (ORDER BY ppsm))::bigint,"+
+			" mode() WITHIN GROUP (ORDER BY currency)"+
+			" FROM ( SELECT objects.current_price_minor::numeric / objects.area_sqm AS ppsm, objects.currency"+
+			mapBaseFrom+where+" ) s",
+		args...).Scan(&n, &p02, &p98, &currency); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"n":         n,
+		"p02_minor": p02,
+		"p98_minor": p98,
+		"currency":  currency,
+	})
+}
