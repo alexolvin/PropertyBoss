@@ -75,6 +75,9 @@
      последовательностью — она закрыла бы комментарий досрочно и съела
      бы первый токен блока; именно так потерялся red-light при §4.) */
   --valuo-red-light: #ff7585;
+  /* PB-33: красный heart «Oblíbené» — Tailwind red-500 (класс Valuo
+     hover:stroke-red-500 на heart-кнопке; pressed-состояние PB). */
+  --valuo-red: #ef4444;
   --valuo-yellow-light: #ffeeb4;
   --valuo-violet-light: #d2c4fb;
   --valuo-violet: #6e57b2;
@@ -679,14 +682,29 @@
     border: 0;
     box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
   }
-  /* PB-32: единый chrome icon-кнопок правого верха сайдбара (close +
-     «Sdílet») — 40×40 white radius-8 dark-teal. */
+  /* PB-32: единый chrome icon-кнопок правого верха сайдбара (heart +
+     close + «Sdílet») — 40×40 white radius-8 dark-teal. */
   .map-sidebar-close,
-  .map-sidebar-share {
+  .map-sidebar-share,
+  .map-sidebar-fav {
     background: var(--valuo-white);
     border: 0;
     border-radius: 8px;
     color: var(--valuo-dark-teal); /* dark-teal — svg close/share (Valuo) */
+  }
+  /* PB-33: heart «Oblíbené» — состояние toggle живёт в aria-pressed
+     (a11y + CSS-хук разом). Hover — красная обводка (Valuo:
+     hover:stroke-red-500); pressed — заполненное красное сердце
+     (fill: currentColor перекрывает presentation-атрибут fill="none"
+     lucide-иконки — CSS-приоритет над атрибутам). */
+  .map-sidebar-fav:hover {
+    color: var(--valuo-red);
+  }
+  .map-sidebar-fav[aria-pressed='true'] {
+    color: var(--valuo-red);
+  }
+  .map-sidebar-fav[aria-pressed='true'] svg {
+    fill: currentColor;
   }
   .map-sidebar-title {
     font-size: 24px;

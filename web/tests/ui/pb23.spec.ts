@@ -2,6 +2,8 @@
 // PB-22 §3 — сайдбар свойств := Valuo object-структура (секции а–ж
 // task-22-design §3). PB-32: «Sdílet» (копирование deep-link + toast)
 // и empty-state «Historie prodejů» := формулировка Valuo с иконкой.
+// PB-33: heart «Oblíbené» — первая icon-кнопка секции адреса; локальное
+// избранное зон (pb.favoriteZones + aria-pressed + toast).
 // Приёмка:
 // 1. Панель white #FFF + тень Valuo; адрес h4 24px/500 #0F2830 + p
 //    14px/500 #728890 (grey-green); close 40×40 white radius-8 +
@@ -423,5 +425,62 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     expect(clip).toContain('zone=11')
     // Feedback: toast «Odkaz zkopírován do schránky» (sonner).
     await expect(page.getByText('Odkaz zkopírován do schránky')).toBeVisible()
+  })
+
+  // PB-33: heart «Oblíbené» — первая icon-кнопка правого верха сайдбара
+  // (Valuo probe3: heart → share; у PB + close, close остаётся крайней
+  // справа). Chrome единый с close/share (40×40 white radius-8
+  // dark-teal); клик — toggle локального избранного зоны: aria-pressed
+  // + fill-heart red (#ef4444) + toast (DESIGN.md §6.5) +
+  // localStorage pb.favoriteZones; состояние переживает reload.
+  test('PB33-1: heart «Oblíbené» — локальное избранное зоны и persistence', async ({ page }, testInfo) => {
+    await openMap(page, testInfo)
+    await openSidebar(page)
+    // Кнопка: aria-label «Přidat k oblíbeným» + aria-pressed=false.
+    const fav = page.locator('.map-sidebar-fav')
+    await expect(fav).toHaveAttribute('aria-label', 'Přidat k oblíbeným')
+    await expect(fav).toHaveAttribute('aria-pressed', 'false')
+    // Chrome единый с close/share: 40×40 white radius-8 dark-teal.
+    expect(await cssOf(page, '.map-sidebar-fav', 'width')).toBe('40px')
+    expect(await cssOf(page, '.map-sidebar-fav', 'height')).toBe('40px')
+    expect(await cssOf(page, '.map-sidebar-fav', 'background-color')).toBe('rgb(255, 255, 255)')
+    expect(await cssOf(page, '.map-sidebar-fav', 'border-radius')).toBe('8px')
+    expect(await cssOf(page, '.map-sidebar-fav', 'color')).toBe('rgb(1, 71, 81)')
+    // Позиция: левее share — порядок heart → share → close (close
+    // крайняя справа, PB-23 §1; heart первая в группе, Valuo probe3).
+    const fb = await fav.boundingBox()
+    const sb = await page.locator('.map-sidebar-share').boundingBox()
+    const cb = await page.locator('.map-sidebar-close').boundingBox()
+    expect(fb).not.toBeNull()
+    expect(sb).not.toBeNull()
+    expect(cb).not.toBeNull()
+    expect(fb!.x + fb!.width).toBeLessThanOrEqual(sb!.x + 1)
+    expect(sb!.x + sb!.width).toBeLessThanOrEqual(cb!.x + 1)
+    // НепRESSED heart — контур (fill none, stroke currentColor).
+    expect(await cssOf(page, '.map-sidebar-fav svg', 'fill')).toBe('none')
+    // Клик — добавление: aria-pressed=true + aria-label переключается,
+    // сердце заполнено красным (#ef4444), toast + pb.favoriteZones.
+    await fav.click()
+    await expect(fav).toHaveAttribute('aria-pressed', 'true')
+    await expect(fav).toHaveAttribute('aria-label', 'Odebrat z oblíbených')
+    expect(await cssOf(page, '.map-sidebar-fav', 'color')).toBe('rgb(239, 68, 68)')
+    expect(await cssOf(page, '.map-sidebar-fav svg', 'fill')).toBe('rgb(239, 68, 68)')
+    await expect(page.getByText('Zóna přidána k oblíbeným')).toBeVisible()
+    const stored = await page.evaluate(() => localStorage.getItem('pb.favoriteZones'))
+    expect(stored).toBe('[11]')
+    // Persistence: после reload зона остаётся избранной (state читается
+    // из localStorage при монтировании).
+    await page.reload()
+    await openSidebar(page)
+    const favR = page.locator('.map-sidebar-fav')
+    await expect(favR).toHaveAttribute('aria-pressed', 'true')
+    expect(await cssOf(page, '.map-sidebar-fav svg', 'fill')).toBe('rgb(239, 68, 68)')
+    // Клик снова — удаление: контурное сердце, пустой список, toast.
+    await favR.click()
+    await expect(favR).toHaveAttribute('aria-pressed', 'false')
+    expect(await cssOf(page, '.map-sidebar-fav svg', 'fill')).toBe('none')
+    await expect(page.getByText('Zóna odebrána z oblíbených')).toBeVisible()
+    const stored2 = await page.evaluate(() => localStorage.getItem('pb.favoriteZones'))
+    expect(stored2).toBe('[]')
   })
 })

@@ -122,6 +122,12 @@ const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_a
 // визита; пишется при закрытии, повторный визит карту не блокирует.
 const ONBOARD_KEY = 'pb.onboardingInzerat'
 
+// PB-33: локальные избранного зоны (heart «Oblíbené») — JSON-массив id
+// зон; у Valuo избранное login-gated (анониму кнопка скрыта), у PB нет
+// пользовательской системы — localStorage-аналог (прецедент ключей
+// pb.displayCurrency / pb.locale / pb.onboardingInzerat).
+const FAV_KEY = 'pb.favoriteZones'
+
 // PB-4 (пункт 2): круглая icon-кнопка правого края (44px — зона касания).
 // PB-5 (пункт 1): ИСТИННО круглые белые кнопки Valuo — без обводки,
 // с мягкой тенью (border у Valuo нет; круг читается формой и тенью).
@@ -1451,6 +1457,40 @@ export default function MapPage({
     if (copied) toast.success('Odkaz zkopírován do schránky')
     else toast.error('Nepodařilo se zkopírovat odkaz')
   }, [])
+
+  // PB-33: heart «Oblíbené» (Valuo: первая icon-кнопка секции адреса;
+  // для анонима Valuo скрывает её за логином — probe4/probe5 12.12:
+  // bbox 0×0 + тост «Pro zobrazení všech funkcí … přihlašte»; у PB нет
+  // пользовательской системы — локальный избранного в localStorage
+  // pb.favoriteZones, owner-confirmed 12.12). Toggle текущей зоны;
+  // feedback — toast (DESIGN.md §6.5). Лексика — чешская фиксирована
+  // вне локали (прецедент «Sdílet»/copy-toast PB-32).
+  const [favZones, setFavZones] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem(FAV_KEY)
+      const arr: unknown = raw == null ? [] : JSON.parse(raw)
+      return Array.isArray(arr) ? arr.filter((x): x is number => typeof x === 'number') : []
+    } catch {
+      // Повреждённый/нечитаемый флаг — стартуем с пустого списка
+      // (граница браузера, не сбой продукта).
+      return []
+    }
+  })
+  const zoneFav = zoneSel != null && favZones.includes(zoneSel)
+  const toggleZoneFavorite = useCallback(() => {
+    if (zoneSel == null) return
+    const has = favZones.includes(zoneSel)
+    const next = has ? favZones.filter((id) => id !== zoneSel) : [...favZones, zoneSel]
+    setFavZones(next)
+    try {
+      localStorage.setItem(FAV_KEY, JSON.stringify(next))
+    } catch {
+      // localStorage недоступен (quota/private mode) — состояние живёт
+      // в компоненте (до перезагрузки); toggle не блокируем.
+    }
+    if (has) toast.message('Zóna odebrána z oblíbených')
+    else toast.success('Zóna přidána k oblíbeným')
+  }, [zoneSel, favZones])
 
   // Кадастр ČÚZK: перелёт bbox при каждом moveend (дебаунс 600 мс) и
   // при включении слоя; упрощение геометрии — maxAllowableOffset.
@@ -2907,10 +2947,23 @@ export default function MapPage({
             aria-label="Vlastnosti zóny"
           >
             {/* PB-32: icon-кнопки правого верха сайдбара := Valuo (секция
-                адреса: «Sdílet» + close). Close остаётся крайней справа —
-                позиция не менялась; chrome кнопок единый (40×40 white
-                radius-8 dark-teal — язык сайдбар-хрома PB). */}
+                адреса: heart + «Sdílet» + close). Close остаётся крайней
+                справа — позиция не менялась; chrome кнопок единый
+                (40×40 white radius-8 dark-teal — язык сайдбар-хрома PB).
+                PB-33: heart добавлен слева от share — порядок heart →
+                share сохранён Valuo (probe3: heart = первая кнопка
+                группы); у PB heart функционален (локальное избранное),
+                у Valuo для анонима скрыт за логином. */}
             <div className="absolute right-4 top-4 z-[1] flex gap-2">
+              <button
+                type="button"
+                aria-label={zoneFav ? 'Odebrat z oblíbených' : 'Přidat k oblíbeným'}
+                aria-pressed={zoneFav}
+                className="map-sidebar-fav flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+                onClick={toggleZoneFavorite}
+              >
+                <Heart className="size-5" aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 aria-label="Sdílet"
@@ -2937,8 +2990,9 @@ export default function MapPage({
             ) : (
               <>
                 {/* а — адрес зоны + адрес первого объекта (Valuo: h4 + p);
-                    pr — под две icon-кнопки правого верха (PB-32). */}
-                <section className="pr-[6.5rem]">
+                    pr — под три icon-кнопки правого верха (PB-33: heart +
+                    share + close = 3×40 + 2×8 + 16 = 152px = 9.5rem). */}
+                <section className="pr-[9.5rem]">
                   <h4 className="map-sidebar-title truncate">{pb21.title}</h4>
                   {pb21.subtitle && <p className="map-sidebar-address">{pb21.subtitle}</p>}
                 </section>
