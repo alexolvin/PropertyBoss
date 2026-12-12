@@ -193,10 +193,11 @@ func cellSize(zoom int) float64 {
 }
 
 // PB-23: per-object-ряд отдаётся только на близком зуме (тот же порог,
-// что у фронтового ZONE_PIN_MIN_ZOOM — пины видимы лишь на z ≥ 16);
-// потолок ряда — как pointsMax режима points (dense-вьюпорт не
+// что у фронтового ZONE_PIN_MIN_ZOOM — пины видимы на городском зуме);
+// PB-29: порог 16 → 15 (Valuo: пины объектов появляются с z15).
+// Потолок ряда — как pointsMax режима points (dense-вьюпорт не
 // выгружается целиком; решение задокументировано в отчёте PB-23).
-const objectPointsMinZoom = 16
+const objectPointsMinZoom = 15
 const objectPointsMax = 500
 
 // majorityDev — класс большинства; при равенстве максимумов — (nil, true):

@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-12
+// Last modified: 2026-12-10
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -387,6 +387,12 @@ const choroBorder = (): string => cssVar('--pb-choro-border', '#9aa2ac')
 // (PB-17, пункт 5а) и переключения уровня choropleth: ≤ порога —
 // уровень регионов (агрегация до краёв), > порога — municipal-уровень.
 const CHORO_COUNTRY_ZOOM_MAX = 7.6
+// PB-29: верхняя граница municipal-choropleth (Valuo: на городском
+// зуме — набор объектов-пинов, не закрашенные области; z14 у Valuo
+// ещё без пинов и без заливок, z15 — пины). > порога полигоны
+// municipal-уровня скрываются; пины появляются с z ≥ 15
+// (ZONE_PIN_MIN_ZOOM).
+const CHORO_CITY_ZOOM_MAX = 14
 // PB-18 (пункт 2): толстые серые границы уровня регионов (Valuo:
 // толстые тёмно-серые контуры; при агрегации линии крупнеют сами).
 // PB-19 (пункт 3): контур ещё толще и темнее — width 3; PB-20
@@ -444,9 +450,10 @@ const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
 // городском зуме) + левая боковая панель свойств зоны по клику на пин.
 // Additive-only: пины не трогают choropleth/chrome/PB-20-визуал, нижняя
 // шторка (sheet) остаётся независимой.
-// Порог: пины видны ТОЛЬКО на городском зуме (z ≥ 16) — на зуме страны
+// Порог (PB-29): пины видны на городском зуме (z ≥ 15 — порог Valuo:
+// на z15 у mapa.valuo.cz появляются пины объектов); на зуме страны
 // (≤ 7.6) их нет вовсе (Valuo: country-вид чистый).
-const ZONE_PIN_MIN_ZOOM = 16
+const ZONE_PIN_MIN_ZOOM = 15
 // Палитра пинов — в index.css (.map-pin-estimate/.map-pin-zone-count/
 // .map-pin-zone-sale). PB-22 §2: composite Valuo — white-card + цветной
 // chip 22×22 + лейбл Helvetica/Arial 12px #0F2830 (не Montserrat):
@@ -822,18 +829,23 @@ function ensureAreaLayers(
 
 // PB-18 (пункт 1): zoom-dependent переключение уровня choropleth —
 // зум страны (≤ CHORO_COUNTRY_ZOOM_MAX): слой регионов виден,
-// municipal скрыт; близкий зум: обратно. Императивно (moveend + после
-// создания слоёв) — visibility не принимает zoom-выражения в style-
-// спецификации MapLibre; порог единый с подписью «Česko».
+// municipal скрыт; близкий зум: обратно. PB-29: выше
+// CHORO_CITY_ZOOM_MAX скрыты ОБа уровня — на городском зуме
+// Valuo показывает объекты (пины), не закрашенные области.
+// Императивно (moveend + после создания слоёв) — visibility не
+// принимает zoom-выражения в style-спецификации MapLibre; порог
+// единый с подписью «Česko».
 function applyChoroplethZoom(map: maplibregl.Map) {
-  const country = map.getZoom() <= CHORO_COUNTRY_ZOOM_MAX
+  const z = map.getZoom()
+  const country = z <= CHORO_COUNTRY_ZOOM_MAX
+  const city = z > CHORO_CITY_ZOOM_MAX
   const set = (id: string, vis: 'visible' | 'none'): void => {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis)
   }
   set('pb-regions-fill', country ? 'visible' : 'none')
   set('pb-regions-line', country ? 'visible' : 'none')
-  set('pb-areas-fill', country ? 'none' : 'visible')
-  set('pb-areas-line', country ? 'none' : 'visible')
+  set('pb-areas-fill', !country && !city ? 'visible' : 'none')
+  set('pb-areas-line', !country && !city ? 'visible' : 'none')
 }
 
 // PB-18 (пункт 1): слой регионов на зуме страны — additive к
@@ -1771,11 +1783,11 @@ export default function MapPage({
     // eslint-disable-line react-hooks/exhaustive-deps
   }, [mapZoom, areaGjV, activeZoneIds, zoneSel, state.deal_type, state.country, meta, locale, openZoneSidebar])
 
-  // PB-23 (пункт 3): per-object estimate-пины на z ≥ 16 (Valuo: круглый
-  // маркер — white-кольцо + цветной круг с house-иконкой; только active —
-  // решение владельца 10.12). Additive к пирам зон: отдельный ref/классы.
-  // Ряд object_points API (active building/street с ценой и площадью;
-  // пуст при z < 16). Клик — полная карточка объекта (SheetCard) в
+  // PB-23 (пункт 3): per-object estimate-пины на городском зуме
+  // (PB-29: z ≥ 15 — порог Valuo; ранее z ≥ 16). Additive к пирам зон:
+  // отдельный ref/классы. Ряд object_points API (active
+  // building/street с ценой и площадью; пуст при z < 15 — бэкенд
+  // objectPointsMinZoom). Клик — полная карточка объекта (SheetCard) в
   // средней шторке: точный адрес + цена.
   useEffect(() => {
     const map = mapRef.current
@@ -2301,9 +2313,10 @@ export default function MapPage({
               .map-search остаётся в DOM и интерактивен для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
-          {/* PB-13 (пункт 2) / PB task1: шапка НЕПРОЗРАЧНА — bg-card без
-              альфы и backdrop-blur (opaque — новый дизайн, решение
-              владельца 12.12); border и функциональность — как были. */}
+          {/* PB-13 (пункт 2): frosted-шапка — подложка РАЗЛИЧИМА сквозь
+              панель (Valuo: map tints bleed through): альфа /30 и blur
+              sm (8px) — надписи карты читаемы сквозь панель; border и
+              функциональность — как были. */}
           <div className="map-header-panel pointer-events-none -mx-3 -mt-2 flex flex-col gap-2 border-x-0 border-t-0 border-border bg-card px-3 py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
             {/* PB task1 §1: ряд 1 — вордмарк + сабтйтл слева, heart
                 справа (flex с justify-between). */}
@@ -2318,11 +2331,9 @@ export default function MapPage({
               <span className="h-6 w-px shrink-0 bg-[var(--pb-header-divider)]" aria-hidden="true" />
               {/* 320×568: сабтйтл скрыт — панель остаётся компактной. */}
               {/* PB-8 (пункт 3): подпись как у Valuo — чешская лексика
-                  фиксирована вне локали; размер — Valuo (11px, две
-                  строки). Цвет — --pb-claim-fg: в light затемнённый
-                  Valuo #728890 (axe color-contrast 3.72 < 4.5 на белом
-                  card), в dark — сам Valuo-токен. */}
-              <span className="text-[11px] leading-snug text-[var(--pb-claim-fg)] max-[360px]:hidden">
+                  фиксирована вне локали; цвет/размер claim — Valuo
+                  (#728890, 11px, две строки). */}
+              <span className="text-[11px] leading-snug text-[var(--valuo-grey-green)] max-[360px]:hidden">
                 mapa nemovitostí
               </span>
             </span>

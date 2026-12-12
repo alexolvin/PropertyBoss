@@ -103,6 +103,9 @@
   --pb-choro-c4: #ff3300;
   --pb-choro-border: #9aa2ac;
   --pb-choro-region-border: #838383;
+  /* PB task2 (пункт 1): hover региона — зелёная обводка Valuo #247e43
+     (data-viz, не theme-токен; единственный источник — MapPage). */
+  --pb-choro-region-hover: #247e43;
   --pb-header-divider: #d8e1e3;
   /* Claim «mapa nemovitostí» в шапке: Valuo #728890 на белом card даёт
      3.72:1 (axe serious, 11px) — в light затемнён в ту же серо-зелёную
@@ -508,6 +511,63 @@
   .map-pin-zone-active {
     outline: 3px solid rgba(17, 24, 39, 0.85);
     outline-offset: 1px;
+  }
+
+  /* --- PB task2 (пункт 1): тултип hover региона (Valuo: white-карточка
+     — название региона + «Průměrná cena: X Kč/m²»). Позиция — inline
+     transform от map-хендлера (следует за курсором); pointer-events
+     none — карту не перехватывает. Палитра — data-viz (прецедент пинов). */
+  .map-region-tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 4;
+    pointer-events: none;
+    max-width: 240px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--valuo-white);
+    box-shadow:
+      0 10px 25px rgba(15, 40, 48, 0.22),
+      0 4px 10px rgba(15, 40, 48, 0.12);
+    font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
+  }
+  .map-region-tip-name {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--valuo-ink);
+  }
+  .map-region-tip-price {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--valuo-ink);
+  }
+
+  /* --- PB task2 (пункт 3): центральный bubble средней цены (Valuo:
+     пурпурный bubble «Ø X tis. Kč/m²») — solid violet-таблетка + white
+     текст (контраст 5.7:1), клик — zoom к кластеру продаж. Палитра —
+     data-viz (прецедент: пины Valuo). */
+  .map-pin-area-bubble {
+    border: 0;
+    border-radius: 9999px;
+    background: var(--valuo-violet);
+    color: var(--valuo-white);
+    box-shadow:
+      0 10px 25px rgba(15, 40, 48, 0.22),
+      0 4px 10px rgba(15, 40, 48, 0.12);
+    font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 7px 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 0.3s ease-out;
+  }
+  .map-pin-area-bubble:hover {
+    transform: scale(1.05);
   }
   /* --- PB-22 §2: круглые per-object маркеры (Valuo 84× на z16):
      white-кольцо 40×40 rounded-full + shadow, inner цветной круг

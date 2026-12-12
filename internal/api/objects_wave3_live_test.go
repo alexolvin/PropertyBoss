@@ -261,7 +261,7 @@ type mapRespT struct {
 	Points []mapPointT `json:"points"`
 	Cells  []mapCellT  `json:"cells"`
 	Areas  []mapAreaT  `json:"areas"`
-	// PB-23 (пункт 3): additive-ряд object_points (пуст при zoom < 16).
+	// PB-23 (пункт 3): additive-ряд object_points (пуст при zoom < 15; PB-29).
 	ObjectPoints []mapObjectPointT `json:"object_points"`
 }
 
@@ -603,7 +603,7 @@ func TestWave3Live(t *testing.T) {
 			t.Fatalf("seed PB23 delisted: %v", err)
 		}
 
-		// zoom=14 — per-object-ряд пуст (порог objectPointsMinZoom = 16).
+		// zoom=14 — per-object-ряд пуст (порог objectPointsMinZoom = 15; PB-29).
 		code, mr, body = getMap(t, "bbox=14.2,49.9,14.6,50.3&zoom=14")
 		if code != 200 || len(mr.ObjectPoints) != 0 {
 			t.Errorf("zoom=14 object_points: code=%d len=%d (%s), ждём 200/0", code, len(mr.ObjectPoints), body)

@@ -6,7 +6,7 @@
 // Приёмка:
 // 1. На z16 видны пер-объектные пины .map-pin-object (pink-rect +
 //    цена в лейбле); цена и точный адрес — также в aria-label;
-// 2. Порог зума: при z < 16 (meta default_zoom 15) пер-объектных
+// 2. Порог зума (PB-29: z < 15, meta default_zoom 14) пер-объектных
 //    пинов нет (ряд object_points непуст в моке — гейт на фронте);
 // 3. Клик по пину — object-сайдбар: шторка открывается (setSheetOn,
 //    PB-10 opt-in) и SheetCard показывает цену + точный адрес
@@ -42,10 +42,11 @@ const META16 = {
   },
 }
 
-// z15 — ниже порога ZONE_PIN_MIN_ZOOM (пер-объектные пины скрыты).
+// z14 — ниже порога ZONE_PIN_MIN_ZOOM (PB-29: порог 16 → 15; пины
+// скрыты на z < 15).
 const META15 = {
   ...META16,
-  map: { ...META16.map, default_zoom: 15 },
+  map: { ...META16.map, default_zoom: 14 },
 }
 
 const PPSM = {
@@ -329,14 +330,14 @@ test.describe('PB-23 — per-object estimate-пины z16 + object-сайдба�
     expect(aria).toContain('CZK')
   })
 
-  // Пункт 3 (порог): при z < 16 пер-объектных пинов нет — даже когда
-  // ряд object_points непуст (гейт ZONE_PIN_MIN_ZOOM на фронте; на
-  // бэке ряд пуст при z < 16 — live-тест U30_map).
-  test('PB26-2: при z15 пер-объектных пинов нет (порог зума)', async ({ page }, testInfo) => {
+  // Пункт 3 (порог; PB-29: 16 → 15): при z < 15 пер-объектных пинов
+  // нет — даже когда ряд object_points непуст (гейт ZONE_PIN_MIN_ZOOM
+  // на фронте; на бэке ряд пуст при z < 15 — live-тест U30_map).
+  test('PB26-2: при z14 пер-объектных пинов нет (порог зума)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META15)
     await expect(page.locator('.map-pin-round')).toHaveCount(0)
     await expect(page.locator('.map-pin-object')).toHaveCount(0)
-    // Зоны при z15 тоже скрыты (существующий порог — регресс-гейт).
+    // Зоны при z14 тоже скрыты (порог ZONE_PIN_MIN_ZOOM = 15).
     await expect(page.locator('.map-pin-estimate')).toHaveCount(0)
   })
 

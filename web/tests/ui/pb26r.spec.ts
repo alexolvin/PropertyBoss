@@ -50,6 +50,13 @@ const META7 = {
   map: { ...META16.map, default_zoom: 7 },
 }
 
+// z14 — municipal-заливка ещё видна (PB-29: CHORO_CITY_ZOOM_MAX = 14),
+// пинов нет (ZONE_PIN_MIN_ZOOM = 15) — клик по fill-полигону.
+const META14 = {
+  ...META16,
+  map: { ...META16.map, default_zoom: 14 },
+}
+
 const GEO = {
   results: [{ display_name: 'Václavské náměstí, Praha', lat: 50.081, lng: 14.427, type: 'square' }],
 }
@@ -336,14 +343,16 @@ test.describe('PB-26 — reaction parity (pan/zoom/клик + фасеты са�
 
   // R3: клик по fill-полигону района — навигация на страницу зоны
   // (#/zones/<id>): реакция клика по региону есть и сравнивается с
-  // Valuo в таблице фазы 1 отчёта.
+  // Valuo в таблице фазы 1 отчёта. PB-29: заливка municipal видна
+  // до z14 включительно — клик проверяется на z14.
   test('PB26-R3: клик по району ведёт на #/zones/<id>', async ({ page }, testInfo) => {
-    await openMap(page, testInfo, META16)
+    await openMap(page, testInfo, META14)
     const vp = page.viewportSize()!
     // Центр вьюпорта = центр карты [14.43, 50.08] — внутри полигона
-    // зоны 11 (50.078…50.084); смещение +100px вниз — внутри полигона
-    // и далеко от estimate-пина зоны (centroid ~145px выше).
-    await page.mouse.click(Math.round(vp.width / 2), Math.round(vp.height / 2) + 100)
+    // зоны 11 (50.078…50.084); на z14 полигон занимает y ≈ 349–458 при
+    // центре 422 — смещение +20px вниз остаётся внутри и не зависит от
+    // ширины вьюпорта (пинов на z14 нет — смещение косметично).
+    await page.mouse.click(Math.round(vp.width / 2), Math.round(vp.height / 2) + 20)
     await page.waitForURL(/#\/zones\/\d+/, { timeout: 10_000 })
   })
 
