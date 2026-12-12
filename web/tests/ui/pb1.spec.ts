@@ -476,8 +476,13 @@ test('PB1-5: слои — включение, запрос кадастра и �
   // PB-9 (пункт 2): чекбоксы KPI-полосы и панели разделов; PB-10 (пункт 2):
   // чекбокс нижней панели; PB-11 (пункт 1): чекбокс маркеров — всего 8.
   await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
+  // PB-31 (пункт 1): с выключенным слоем credit ČÚZK в атрибуции нет —
+  // контрол собирает attribution только используемых источников.
+  await expect(page.locator('.maplibregl-ctrl-attrib')).not.toContainText('ČÚZK')
   await panel.getByLabel('Katastr (ČÚZK)').check()
   await expect.poll(() => m.cadastralHits(), { timeout: 10_000 }).toBeGreaterThan(0)
+  // PB-31 (пункт 1): с включённым слоем credit «© ČÚZK» появляется.
+  await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('ČÚZK')
   await expect.poll(() => decodedHash(page)).toContain('layers=base,cadastral')
   await expect(panel.getByText('Katastr: vrstva nenačetla')).toHaveCount(0)
   await panel.getByLabel('Teplá mapa cen').check()

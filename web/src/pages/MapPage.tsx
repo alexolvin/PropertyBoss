@@ -1052,7 +1052,12 @@ function ensureCadastralLayer(map: maplibregl.Map, gj: GeoJSON.FeatureCollection
   const src = map.getSource('pb-cadastr') as maplibregl.GeoJSONSource | undefined
   if (!src) {
     if (!gj) return
-    map.addSource('pb-cadastr', { type: 'geojson', data: gj })
+    // PB-31 (пункт 1): credit ČÚZK в атрибуции — Valuo указывает «© ČÚZK»
+    // (базовый слой включает кадастр RUIAN); PB берёт те же участки с
+    // ags.cuzk.cz. Attribution уровня source: MapLibre собирает её в
+    // контрол из используемых источников, поэтому credit живёт ровно
+    // столько, сколько слой с данными.
+    map.addSource('pb-cadastr', { type: 'geojson', data: gj, attribution: '© ČÚZK' })
     map.addLayer(
       {
         id: 'pb-cadastr-line',
