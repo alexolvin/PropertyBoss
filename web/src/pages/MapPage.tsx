@@ -41,6 +41,7 @@ import {
   Building,
   ChevronLeft,
   ChevronRight,
+  FileSearch,
   Heart,
   History,
   Home,
@@ -50,10 +51,12 @@ import {
   Minus,
   Plus,
   Search,
+  Share2,
   SlidersHorizontal,
   Tag,
   X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 interface Props {
   meta: Meta
@@ -1409,6 +1412,45 @@ export default function MapPage({
     setZoneSel(null)
     writeUrl(false)
   }, [writeUrl])
+
+  // PB-32: «Sdílet» (Valuo: icon-кнопка секции адреса) — копирование
+  // deep-link'а (текущий URL с view + zone=…) в буфер обмена; feedback —
+  // toast (DESIGN.md §6.5: копирующее действие подтверждается через
+  // sonner). Текст — чешская лексика фиксирована вне локали (прецедент
+  // chrome-сообщений карты: «Katastr: vrstva nenačetla»). Продакшн
+  // живёт по http (не secure context) — navigator.clipboard может
+  // отсутствовать или отклонять: fallback через textarea + execCommand.
+  const copyZoneLink = useCallback(async () => {
+    const href = window.location.href
+    let copied = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(href)
+        copied = true
+      }
+    } catch {
+      copied = false
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = href
+        ta.setAttribute('readonly', '')
+        // Фиксированная невидимая позиция: вставка в поток страницы
+        // дала бы скачок раскладки (CLS) при focus/select.
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        copied = document.execCommand('copy')
+        document.body.removeChild(ta)
+      } catch {
+        copied = false
+      }
+    }
+    if (copied) toast.success('Odkaz zkopírován do schránky')
+    else toast.error('Nepodařilo se zkopírovat odkaz')
+  }, [])
 
   // Кадастр ČÚZK: перелёт bbox при каждом moveend (дебаунс 600 мс) и
   // при включении слоя; упрощение геометрии — maxAllowableOffset.
@@ -2864,14 +2906,28 @@ export default function MapPage({
             role="complementary"
             aria-label="Vlastnosti zóny"
           >
-            <button
-              type="button"
-              aria-label="Zavřít"
-              className="map-sidebar-close absolute right-4 top-4 z-[1] flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
-              onClick={closeZoneSidebar}
-            >
-              <X className="size-5" aria-hidden="true" />
-            </button>
+            {/* PB-32: icon-кнопки правого верха сайдбара := Valuo (секция
+                адреса: «Sdílet» + close). Close остаётся крайней справа —
+                позиция не менялась; chrome кнопок единый (40×40 white
+                radius-8 dark-teal — язык сайдбар-хрома PB). */}
+            <div className="absolute right-4 top-4 z-[1] flex gap-2">
+              <button
+                type="button"
+                aria-label="Sdílet"
+                className="map-sidebar-share flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+                onClick={copyZoneLink}
+              >
+                <Share2 className="size-5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Zavřít"
+                className="map-sidebar-close flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+                onClick={closeZoneSidebar}
+              >
+                <X className="size-5" aria-hidden="true" />
+              </button>
+            </div>
             {pb21 == null ? (
               <div className="space-y-10 pt-2">
                 <section className="map-sidebar-skeleton">Nahrávám ...</section>
@@ -2880,8 +2936,9 @@ export default function MapPage({
               </div>
             ) : (
               <>
-                {/* а — адрес зоны + адрес первого объекта (Valuo: h4 + p) */}
-                <section className="pr-[4.5rem]">
+                {/* а — адрес зоны + адрес первого объекта (Valuo: h4 + p);
+                    pr — под две icon-кнопки правого верха (PB-32). */}
+                <section className="pr-[6.5rem]">
                   <h4 className="map-sidebar-title truncate">{pb21.title}</h4>
                   {pb21.subtitle && <p className="map-sidebar-address">{pb21.subtitle}</p>}
                 </section>
@@ -2912,7 +2969,9 @@ export default function MapPage({
                   </div>
                 </section>
                 {/* г — история продаж (Valuo: yellow chip; в PB данных нет
-                    — empty-state card grey-light) */}
+                    — empty-state: иконка + текст «Nebyly nalezeny žádné
+                    záznamy o prodeji» в центрированной grey-light card,
+                    формулировка и композиция := Valuo, PB-32) */}
                 <section>
                   <div className="map-sidebar-head">
                     <span
@@ -2923,8 +2982,9 @@ export default function MapPage({
                     </span>
                     <h5 className="map-sidebar-h5">Historie prodejů</h5>
                   </div>
-                  <div className="map-sidebar-card map-sidebar-card--grey map-sidebar-empty">
-                    Zatím bez historie prodejů
+                  <div className="map-sidebar-card map-sidebar-card--grey map-sidebar-empty flex items-center justify-center gap-2">
+                    <FileSearch className="size-6 shrink-0" aria-hidden="true" />
+                    <span>Nebyly nalezeny žádné záznamy o prodeji</span>
                   </div>
                 </section>
                 {/* д — свойства объекта (Valuo: violet chip + table;

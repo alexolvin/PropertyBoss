@@ -1,8 +1,9 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-08
+// Last modified: 2026-12-12
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getMeta, type Meta } from './api'
+import { Toaster } from './components/ui/sonner'
 import AppShell from './layouts/AppShell'
 import ListPage from './pages/ListPage'
 import ObjectPage from './pages/ObjectPage'
@@ -158,44 +159,49 @@ export default function App() {
           : route.name
 
   return (
-    <AppShell
-      section={section}
-      mapMode={route.name === 'map'}
-      hideTabbar={route.name === 'map' && !tabbarOn}
-    >
-      {route.name === 'map' && (
-        <Suspense fallback={<div className="skeleton-block" aria-hidden="true" />}>
-          <MapPage
+    <>
+      <AppShell
+        section={section}
+        mapMode={route.name === 'map'}
+        hideTabbar={route.name === 'map' && !tabbarOn}
+      >
+        {route.name === 'map' && (
+          <Suspense fallback={<div className="skeleton-block" aria-hidden="true" />}>
+            <MapPage
+              meta={meta}
+              displayCurrency={displayCurrency}
+              highlightId={route.highlight}
+              tabbarOn={tabbarOn}
+              onTabbarChange={setTabbarOn}
+            />
+          </Suspense>
+        )}
+        {route.name === 'list' && (
+          <ListPage meta={meta} displayCurrency={displayCurrency} />
+        )}
+        {route.name === 'object' && (
+          <ObjectPage
+            id={route.id}
             meta={meta}
             displayCurrency={displayCurrency}
-            highlightId={route.highlight}
-            tabbarOn={tabbarOn}
-            onTabbarChange={setTabbarOn}
           />
-        </Suspense>
-      )}
-      {route.name === 'list' && (
-        <ListPage meta={meta} displayCurrency={displayCurrency} />
-      )}
-      {route.name === 'object' && (
-        <ObjectPage
-          id={route.id}
-          meta={meta}
-          displayCurrency={displayCurrency}
-        />
-      )}
-      {route.name === 'zone' && <ZonePage id={route.id} meta={meta} />}
-      {route.name === 'models' && <ModelsPage />}
-      {route.name === 'calibration' && (
-        <CalibrationPage country={route.country} dealType={route.dealType} />
-      )}
-      {route.name === 'settings' && (
-        <SettingsPage
-          meta={meta}
-          displayCurrency={displayCurrency}
-          onDisplayCurrency={changeDisplayCurrency}
-        />
-      )}
-    </AppShell>
+        )}
+        {route.name === 'zone' && <ZonePage id={route.id} meta={meta} />}
+        {route.name === 'models' && <ModelsPage />}
+        {route.name === 'calibration' && (
+          <CalibrationPage country={route.country} dealType={route.dealType} />
+        )}
+        {route.name === 'settings' && (
+          <SettingsPage
+            meta={meta}
+            displayCurrency={displayCurrency}
+            onDisplayCurrency={changeDisplayCurrency}
+          />
+        )}
+      </AppShell>
+      {/* PB-32: toast-обратная связь мутирующих действий (DESIGN.md §6.5);
+          первый потребитель — «Sdílet» на карте (копирование ссылки). */}
+      <Toaster />
+    </>
   )
 }

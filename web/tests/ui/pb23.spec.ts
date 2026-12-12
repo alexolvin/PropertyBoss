@@ -1,6 +1,8 @@
-// Last modified: 2026-12-10
+// Last modified: 2026-12-12
 // PB-22 §3 — сайдбар свойств := Valuo object-структура (секции а–ж
-// task-22-design §3). Приёмка:
+// task-22-design §3). PB-32: «Sdílet» (копирование deep-link + toast)
+// и empty-state «Historie prodejů» := формулировка Valuo с иконкой.
+// Приёмка:
 // 1. Панель white #FFF + тень Valuo; адрес h4 24px/500 #0F2830 + p
 //    14px/500 #728890 (grey-green); close 40×40 white radius-8 +
 //    dark-teal #014751; footer-атрибуция «PropertyBoss © 2026»
@@ -330,11 +332,14 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     expect(await cssOf(page, '.map-sidebar-chip--red', 'background-color')).toBe('rgb(255, 117, 133)')
     expect(await cssOf(page, '.map-sidebar-chip--red', 'color')).toBe('rgb(255, 255, 255)')
     await expect(page.locator('.map-sidebar-h5').nth(0)).toHaveText('Počet aktivních nabídek: 2')
-    // г — yellow chip #FFEEB4 + empty-state card grey-light.
+    // г — yellow chip #FFEEB4 + empty-state card grey-light; PB-32:
+    // формулировка и иконка := Valuo («Nebyly nalezeny žádné záznamy
+    // o prodeji», иконка в центрированной card).
     expect(await cssOf(page, '.map-sidebar-chip--yellow', 'background-color')).toBe('rgb(255, 238, 180)')
     expect(await cssOf(page, '.map-sidebar-chip--yellow', 'color')).toBe('rgb(1, 71, 81)')
     await expect(page.locator('.map-sidebar-h5').nth(1)).toHaveText('Historie prodejů')
-    await expect(page.locator('.map-sidebar-empty')).toHaveText('Zatím bez historie prodejů')
+    await expect(page.locator('.map-sidebar-empty')).toHaveText('Nebyly nalezeny žádné záznamy o prodeji')
+    await expect(page.locator('.map-sidebar-empty svg')).toHaveCount(1)
     expect(await cssOf(page, '.map-sidebar-card--grey', 'background-color')).toBe('rgb(229, 235, 242)')
     // д — violet chip #D2C4FB + dark-teal иконка.
     expect(await cssOf(page, '.map-sidebar-chip--violet', 'background-color')).toBe('rgb(210, 196, 251)')
@@ -389,5 +394,34 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     ])
     const vAll = await page.locator('.map-sidebar-table td.map-sidebar-v').allTextContents()
     expect(vAll[4]).not.toBe('ano')
+  })
+
+  // PB-32: «Sdílet» — icon-кнопка правого верха сайдбара (Valuo:
+  // icon-кнопки секции адреса): chrome как у close (40×40 white
+  // radius-8 dark-teal), слева от close (close — крайняя справа);
+  // клик копирует deep-link (текущий URL с zone=…) и подтверждает
+  // toast'ом (DESIGN.md §6.5).
+  test('PB32-1: «Sdílet» — копирование ссылки зоны и toast', async ({ page }, testInfo) => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await openMap(page, testInfo)
+    await openSidebar(page)
+    // Кнопка: aria-label «Sdílet» + chrome единый с close.
+    const share = page.locator('.map-sidebar-share')
+    await expect(share).toHaveAttribute('aria-label', 'Sdílet')
+    expect(await cssOf(page, '.map-sidebar-share', 'background-color')).toBe('rgb(255, 255, 255)')
+    expect(await cssOf(page, '.map-sidebar-share', 'border-radius')).toBe('8px')
+    expect(await cssOf(page, '.map-sidebar-share', 'color')).toBe('rgb(1, 71, 81)')
+    // Позиция: левее close — close остаётся крайней справа (PB-23 §1).
+    const sb = await share.boundingBox()
+    const cb = await page.locator('.map-sidebar-close').boundingBox()
+    expect(sb).not.toBeNull()
+    expect(cb).not.toBeNull()
+    expect(sb!.x + sb!.width).toBeLessThanOrEqual(cb!.x + 1)
+    // Клик: в буфере — текущий URL с zone=11 (deep-link панели).
+    await share.click()
+    const clip = await page.evaluate(() => navigator.clipboard.readText())
+    expect(clip).toContain('zone=11')
+    // Feedback: toast «Odkaz zkopírován do schránky» (sonner).
+    await expect(page.getByText('Odkaz zkopírován do schránky')).toBeVisible()
   })
 })
