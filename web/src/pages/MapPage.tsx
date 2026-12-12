@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-10
+// Last modified: 2026-12-12
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -401,6 +401,12 @@ const CHORO_CITY_ZOOM_MAX = 14
 // (PB-17: на близких зумах принят).
 const choroRegionBorder = (): string => cssVar('--pb-choro-region-border', '#838383')
 const CHORO_REGION_BORDER_W = 3
+// PB task2 (пункт 1): hover региона — подсветка Valuo: fillOpacity ×1.8
+// (0.37 → 0.67) + зелёная обводка #247e43 (feature-state 'hover');
+// ширина линии hover — на 1px больше базовой.
+const CHORO_REGION_FILL_OPACITY = 0.37
+const REGION_HOVER_FILL_OPACITY = 0.67
+const choroRegionHover = (): string => cssVar('--pb-choro-region-hover', '#247e43')
 // PB-18 (пункт 3): крупные города Чехии — additive-подписи поверх
 // choropleth на зуме страны (Valuo: названия городов поверх полигонов).
 // Имена + координаты — стандартный географический справочник крупнейших
@@ -450,10 +456,15 @@ const CITY_LABELS: Array<{ name: string; lat: number; lng: number }> = [
 // городском зуме) + левая боковая панель свойств зоны по клику на пин.
 // Additive-only: пины не трогают choropleth/chrome/PB-20-визуал, нижняя
 // шторка (sheet) остаётся независимой.
-// Порог (PB-29): пины видны на городском зуме (z ≥ 15 — порог Valuo:
-// на z15 у mapa.valuo.cz появляются пины объектов); на зуме страны
-// (≤ 7.6) их нет вовсе (Valuo: country-вид чистый).
+// Порог: пины видны ТОЛЬКО на городском зуме (Valuo markerBoundaryLevel
+// = 15; PB task2 пункт 3: пузыри цен на глубоком зуме z≈15) — на зуме
+// страны (≤ 7.6) их нет вовсе (Valuo: country-вид чистый).
 const ZONE_PIN_MIN_ZOOM = 15
+// PB-23/PB-26: пер-объектные пины (object_points) — PB-29: единый порог
+// с зональными (Valuo: на z15 видны И зональные estimate-пины, И
+// per-object pink-rect пины с ценой; бэкенд отдаёт ряд object_points
+// с z15 — objectPointsMinZoom, live U30_map).
+const OBJECT_PIN_MIN_ZOOM = ZONE_PIN_MIN_ZOOM
 // Палитра пинов — в index.css (.map-pin-estimate/.map-pin-zone-count/
 // .map-pin-zone-sale). PB-22 §2: composite Valuo — white-card + цветной
 // chip 22×22 + лейбл Helvetica/Arial 12px #0F2830 (не Montserrat):
@@ -719,6 +730,33 @@ function featureCentroid(geom: GeoJSON.Geometry | undefined): [number, number] |
   return [(minX + maxX) / 2, (minY + maxY) / 2]
 }
 
+// Bounding-box полигона ([minX, minY, maxX, maxY]) — PB task2:
+// drill-down региона (fitBounds по bbox полигона, пункт 2) и кластер
+// цен на глубоком зуме (fitBounds по extent продаж, пункт 3). Обход —
+// тот же, что у featureCentroid.
+function featureExtent(
+  geom: GeoJSON.Geometry | null | undefined,
+): [number, number, number, number] | null {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const walk = (node: unknown): void => {
+    if (!Array.isArray(node)) return
+    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
+      minX = Math.min(minX, node[0] as number)
+      maxX = Math.max(maxX, node[0] as number)
+      minY = Math.min(minY, node[1] as number)
+      maxY = Math.max(maxY, node[1] as number)
+      return
+    }
+    for (const n of node) walk(n)
+  }
+  walk(geom && 'coordinates' in geom ? geom.coordinates : undefined)
+  if (!Number.isFinite(minX)) return null
+  return [minX, minY, maxX, maxY]
+}
+
 interface SmoothFeature {
   geometry: GeoJSON.Geometry | undefined
   properties: {
@@ -829,12 +867,9 @@ function ensureAreaLayers(
 
 // PB-18 (пункт 1): zoom-dependent переключение уровня choropleth —
 // зум страны (≤ CHORO_COUNTRY_ZOOM_MAX): слой регионов виден,
-// municipal скрыт; близкий зум: обратно. PB-29: выше
-// CHORO_CITY_ZOOM_MAX скрыты ОБа уровня — на городском зуме
-// Valuo показывает объекты (пины), не закрашенные области.
-// Императивно (moveend + после создания слоёв) — visibility не
-// принимает zoom-выражения в style-спецификации MapLibre; порог
-// единый с подписью «Česko».
+// municipal скрыт; близкий зум: обратно. Императивно (moveend + после
+// создания слоёв) — visibility не принимает zoom-выражения в style-
+// спецификации MapLibre; порог единый с подписью «Česko».
 function applyChoroplethZoom(map: maplibregl.Map) {
   const z = map.getZoom()
   const country = z <= CHORO_COUNTRY_ZOOM_MAX
@@ -853,10 +888,30 @@ function applyChoroplethZoom(map: maplibregl.Map) {
 // /api/zones/geojson по ids регионов; значения — ряд regions API
 // (ppsm_minor = средневзвешенная sum price / sum area). Обводки
 // толще municipal-уровня (Valuo: толстые тёмно-серые контуры).
-// Кликабельность: municipal-слой на близких зумах сохраняет переход
-// на карточку зоны (PB-1); у региональных полигонов клик-переход не
-// добавлен — additive-рендеринг, не новый UX.
-function ensureRegionLayers(map: maplibregl.Map, gj: GeoJSON.FeatureCollection | null) {
+// PB task2 (пункт 1): hover региона — подсветка Valuo (fillOpacity ×1.8
+// + зелёная обводка #247e43 через feature-state 'hover') + тултип
+// «название + Průměrná cena: X Kč/m²» (DOM-элемент в контейнере карты).
+// PB task2 (пункт 2): клик по региону — drill-down: fitBounds по bbox
+// полигона (плавный зум) + onDrill → перезагрузка выборки на moveend
+// (легенда ppsm_stats пересчитывается под новый вид — bbox-scoped;
+// вложенный уровень — municipal-choropleth при z > CHORO_COUNTRY_ZOOM_MAX).
+// Listeners с layerId живут на карте и после removeLayer (style-смена
+// base/plain пересоздаёт слои) — прежние хендлеры снимаются явно
+// (regionLayerHandlersRef), иначе дубли тултипа после смены стиля.
+const regionLayerHandlersRef = new WeakMap<
+  maplibregl.Map,
+  {
+    move: (e: maplibregl.MapLayerMouseEvent) => void
+    out: () => void
+    click: (e: maplibregl.MapLayerMouseEvent) => void
+  }
+>()
+
+function ensureRegionLayers(
+  map: maplibregl.Map,
+  gj: GeoJSON.FeatureCollection | null,
+  ctrl?: { onDrill?: () => void },
+) {
   const cs = getComputedStyle(document.documentElement)
   const accent = cs.getPropertyValue('--dev-neg').trim() || '#177245'
   const accentHi = cs.getPropertyValue('--dev-pos').trim() || '#b42318'
@@ -874,23 +929,116 @@ function ensureRegionLayers(map: maplibregl.Map, gj: GeoJSON.FeatureCollection |
         'fill-color': fillColor as string,
         // Valuo: региональный choropleth ПОЛУПРОЗРАЧЕН (fill-opacity
         // ≈0.373 на всех зумах) — подписи базовой карты просвечивают,
-        // полигоны выглядят пастельными.
-        'fill-opacity': 0.37,
+        // полигоны выглядят пастельными. PB task2 (пункт 1): hover —
+        // ×1.8 (0.37 → 0.67) через feature-state 'hover'.
+        'fill-opacity': [
+          'case',
+          ['boolean', ['feature-state', 'hover'], false],
+          REGION_HOVER_FILL_OPACITY,
+          CHORO_REGION_FILL_OPACITY,
+        ],
       },
     })
     // PB-18 (пункт 2): толстые серые границы регионов (Valuo: толстые
     // тёмно-серые контуры) — слой НАД fill, как у municipal-уровня.
     // PB-19 (пункт 3): шире и темнее (CHORO_REGION_BORDER/_W).
+    // PB task2 (пункт 1): hover-обводка — зелёная #247e43, +1px.
     map.addLayer({
       id: 'pb-regions-line',
       type: 'line',
       source: 'pb-regions',
       paint: {
-        'line-color': choroRegionBorder(),
-        'line-width': CHORO_REGION_BORDER_W,
+        'line-color': [
+          'case',
+          ['boolean', ['feature-state', 'hover'], false],
+          choroRegionHover(),
+          choroRegionBorder(),
+        ],
+        'line-width': [
+          'case',
+          ['boolean', ['feature-state', 'hover'], false],
+          CHORO_REGION_BORDER_W + 1,
+          CHORO_REGION_BORDER_W,
+        ],
         'line-opacity': 1,
       },
     })
+    // --- PB task2 (пункт 1): hover региона — подсветка + тултип.
+    // Тултип — DOM-элемент в контейнере карты (pointer-events: none —
+    // карту не перехватывает; позиция следует за курсором). Подсветка —
+    // feature-state 'hover' (paint-выражения выше); id фичи — верхний
+    // GeoJSON-id (/api/zones/geojson отдаёт id и в properties).
+    const prev = regionLayerHandlersRef.get(map)
+    if (prev) {
+      map.off('mousemove', 'pb-regions-fill', prev.move)
+      map.off('mouseout', 'pb-regions-fill', prev.out)
+      map.off('click', 'pb-regions-fill', prev.click)
+    }
+    map.getContainer().querySelectorAll('.map-region-tip').forEach((el) => el.remove())
+    const tip = document.createElement('div')
+    tip.className = 'map-region-tip'
+    tip.setAttribute('role', 'tooltip')
+    const tipName = document.createElement('div')
+    tipName.className = 'map-region-tip-name'
+    const tipPrice = document.createElement('div')
+    tipPrice.className = 'map-region-tip-price'
+    tip.append(tipName, tipPrice)
+    let hoverId: number | string | null = null
+    const move = (e: maplibregl.MapLayerMouseEvent) => {
+      const f = e.features?.[0]
+      if (!f) return
+      if (f.id != null && f.id !== hoverId) {
+        if (hoverId != null) {
+          map.setFeatureState({ source: 'pb-regions', id: hoverId }, { hover: false })
+        }
+        map.setFeatureState({ source: 'pb-regions', id: f.id }, { hover: true })
+        hoverId = f.id
+      }
+      map.getCanvas().style.cursor = 'pointer'
+      const p = f.properties as { name?: string; price_txt?: string | null } | undefined
+      tipName.textContent = p?.name ?? ''
+      if (p?.price_txt) {
+        tipPrice.textContent = `Průměrná cena: ${p.price_txt}`
+        tipPrice.style.display = ''
+      } else {
+        tipPrice.style.display = 'none'
+      }
+      if (!tip.parentElement) map.getContainer().append(tip)
+      const cw = map.getContainer().clientWidth
+      const tw = tip.offsetWidth
+      const x = e.point.x + 14 + tw > cw ? e.point.x - tw - 14 : e.point.x + 14
+      const y = Math.max(4, e.point.y - tip.offsetHeight - 10)
+      tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+    }
+    const out = () => {
+      if (hoverId != null) {
+        map.setFeatureState({ source: 'pb-regions', id: hoverId }, { hover: false })
+        hoverId = null
+      }
+      map.getCanvas().style.cursor = ''
+      tip.remove()
+    }
+    map.on('mousemove', 'pb-regions-fill', move)
+    map.on('mouseout', 'pb-regions-fill', out)
+    // --- PB task2 (пункт 2): клик по региону — drill-down: fitBounds
+    // по bbox полигона (плавная анимация) + перезагрузка выборки на
+    // moveend (onDrill → reloadAfterMoveRef; легенда пересчитается).
+    const click = (e: maplibregl.MapLayerMouseEvent) => {
+      const f = e.features?.[0]
+      if (!f) return
+      const ext = featureExtent(f.geometry)
+      if (!ext) return
+      map.fitBounds(
+        [
+          [ext[0], ext[1]],
+          [ext[2], ext[3]],
+        ],
+        { padding: 48, maxZoom: 10, duration: 600 },
+      )
+      ctrl?.onDrill?.()
+    }
+    map.on('click', 'pb-regions-fill', click)
+    regionLayerHandlersRef.set(map, { move, out, click })
   } else {
     src.setData(gj ?? EMPTY_FC)
     map.setPaintProperty('pb-regions-fill', 'fill-color', fillColor as string)
@@ -1024,6 +1172,9 @@ export default function MapPage({
   // PB-23 (пункт 3): ref маркеров per-object round-пинов (отдельно от
   // zonePinMarkersRef — пины зон не трогаем).
   const objectPointMarkersRef = useRef<maplibregl.Marker[]>([])
+  // PB task2 (пункт 3): ref центрального bubble цен (отдельно от
+  // пинов зон и per-object-пинов).
+  const areaBubbleMarkersRef = useRef<maplibregl.Marker[]>([])
   const [data, setData] = useState<MapResponse | null>(null)
   const [moved, setMoved] = useState(false)
   const [q, setQ] = useState('')
@@ -1301,7 +1452,12 @@ export default function MapPage({
         location.hash = `#/zones/${id}`
       })
       // PB-18 (пункт 1): восстановление слоя регионов после смены стиля.
-      ensureRegionLayers(map, regionGjRef.current)
+      // PB task2 (пункт 2): ctrl — drill-down (перезагрузка на moveend).
+      ensureRegionLayers(map, regionGjRef.current, {
+        onDrill: () => {
+          reloadAfterMoveRef.current = true
+        },
+      })
     })
     // PB-17 (пункт 5a) + PB-18 (пункты 1, 3): UI зума страны — уровень
     // choropleth (регион/municipal), подпись «Česko» и подписи городов;
@@ -1310,8 +1466,9 @@ export default function MapPage({
     // скрыта; подписи городов — тот же порог.
     const updateCountryUI = () => {
       applyChoroplethZoom(map)
-      // PB-21: зум карты для порога пинов зон (z ≥ 16) — обновление на
-      // каждом moveend (единая точка с choropleth-переключением).
+      // PB-21: зум карты для порога пинов зон (z ≥ ZONE_PIN_MIN_ZOOM) —
+      // обновление на каждом moveend (единая точка с
+      // choropleth-переключением).
       setMapZoom(map.getZoom())
       const el = wrapRef.current
       if (map.getZoom() > CHORO_COUNTRY_ZOOM_MAX || !el) {
@@ -1416,7 +1573,21 @@ export default function MapPage({
       const path = raw.split('?')[0]
       if (path !== '/map' && path !== '/' && path !== '') return
       const next = parseMapState(meta)
-      const h = serializeMapState(next, viewOf(mapRef.current), sheetRef.current)
+      // PB task2 (пункт 4): нормализация — от целевого вида (lat/lng/zoom
+      // из разобранного hash), а не от старой позиции карты: иначе h
+      // совпадает с urlRef.current (последняя записанная URL-запись), и
+      // guard считает ВНЕШНИЙ hashchange (deep-link/вставка в той же
+      // вкладке, back/forward) «своим» и блокирует восстановление
+      // (flyTo + load не выполняются).
+      const view =
+        next.lat && next.lng
+          ? {
+              lat: parseFloat(next.lat).toFixed(5),
+              lng: parseFloat(next.lng).toFixed(5),
+              zoom: next.zoom,
+            }
+          : viewOf(mapRef.current)
+      const h = serializeMapState(next, view, sheetRef.current)
       if (h === urlRef.current) return
       urlRef.current = h
       // Нормализация URL при внешнем переходе (back/forward/вставка ссылки):
@@ -1441,6 +1612,10 @@ export default function MapPage({
           Math.abs(c.lng - lng) > 1e-6 ||
           Math.abs(map.getZoom() - zoom) > 1e-6
         ) {
+          // PB task2 (пункт 4): после полёта — перезагрузка выборки на
+          // moveend (reloadAfterMoveRef): ppsm_stats/choropleth
+          // соответствуют восстановленному виду deep-link'а.
+          reloadAfterMoveRef.current = true
           map.flyTo({ center: [lng, lat], zoom })
         }
       }
@@ -1613,10 +1788,17 @@ export default function MapPage({
     } else {
       const byRid = new Map<number, MapDistrict>()
       for (const d of data.regions ?? []) byRid.set(d.zone_id, d)
+      // PB task2 (пункт 1): цена для hover-тултипа — валюта рынка страны.
+      const curR = stateRef.current.country
+        ? meta.market_currencies[stateRef.current.country]
+        : null
       void getZonesGeoJSON(regionIds)
         .then((fc) => {
           const features = fc.features.map((f) => {
             const d = byRid.get(f.properties.id)
+            // Цена тултипа — то же значение, что красит choropleth
+            // (regionFillColor: ppsm_med_minor ?? ppsm_minor).
+            const priceV = d?.ppsm_med_minor ?? d?.ppsm_minor
             return {
               ...f,
               geometry: f.geometry as GeoJSON.Geometry,
@@ -1629,12 +1811,23 @@ export default function MapPage({
                 // PB-19 (пункт 1): winsorized-медиана муниципалитетов —
                 // value-источник binningа уровня регионов (regionFillColor).
                 ppsm_med_minor: d?.ppsm_med_minor ?? null,
+                // PB task2 (пункт 1): «Průměrná cena: X Kč/m²» — формат
+                // по локали/валюте (прецедент KPI/легенды, PB-8).
+                price_txt:
+                  priceV != null && priceV > 0 && curR
+                    ? `${formatNumberOnly(priceV, curR, expOf(curR), locale)} ${currencySymbol(curR)}/m²`
+                    : null,
               },
             }
           })
           const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
           regionGjRef.current = gj
-          ensureRegionLayers(map, gj)
+          // PB task2 (пункт 2): ctrl — drill-down (перезагрузка на moveend).
+          ensureRegionLayers(map, gj, {
+            onDrill: () => {
+              reloadAfterMoveRef.current = true
+            },
+          })
         })
         .catch(() => {
           // Региональный уровень — additive-слой; при сбое выборки
@@ -1650,8 +1843,9 @@ export default function MapPage({
 
   // --- PB-21: пины зон на близком зуме + левая боковая панель.
   // Active-объекты видимого bbox — красный акцент пинов зон с продажей
-  // ( Valuo: активные объявления выделены). Выборка только при z ≥ 16
-  // (пины видимы); пересчёт при смене данных/фильтров.
+  // ( Valuo: активные объявления выделены). Выборка только при
+  // z ≥ ZONE_PIN_MIN_ZOOM (пины видимы); пересчёт при смене
+  // данных/фильтров.
   useEffect(() => {
     if (mapZoom < ZONE_PIN_MIN_ZOOM || !data) return
     const map = mapRef.current
@@ -1677,8 +1871,9 @@ export default function MapPage({
     }
   }, [mapZoom, data])
 
-  // PB-21/PB-22 §2: пины зон (z ≥ 16) — additive к choropleth, не
-  // трогают PB-11-маркеры (отдельный ref/классы). PB-22 §2: composite
+  // PB-21/PB-22 §2: пины зон (z ≥ ZONE_PIN_MIN_ZOOM; PB task2 пункт 3:
+  // порог 15 — пузыри цен на городском зуме) — additive к choropleth,
+  // не трогают PB-11-маркеры (отдельный ref/классы). PB-22 §2: composite
   // Valuo (white-card + chip 22×22 + лейбл Helvetica/Arial 12px):
   //  • estimate-пин — «Ø Y tis. Kč/m²» (цена за м² зоны в тысячах,
   //    districts ppsm_minor), chip violet + house-иконка;
@@ -1686,7 +1881,8 @@ export default function MapPage({
   //    tag-иконка; red-light, если в зоне есть active-объекты
   //    (Valuo: красный = активные объявления).
   // Позиция — центроид полигона зоны (municipal-геометрия). На зуме
-  // страны (z < 16) пины полностью скрыты (Valuo: на виде страны пинов нет).
+  // страны (z < ZONE_PIN_MIN_ZOOM) пины полностью скрыты (Valuo: на
+  // виде страны пинов нет).
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -1784,17 +1980,20 @@ export default function MapPage({
   }, [mapZoom, areaGjV, activeZoneIds, zoneSel, state.deal_type, state.country, meta, locale, openZoneSidebar])
 
   // PB-23 (пункт 3): per-object estimate-пины на городском зуме
-  // (PB-29: z ≥ 15 — порог Valuo; ранее z ≥ 16). Additive к пирам зон:
-  // отдельный ref/классы. Ряд object_points API (active
-  // building/street с ценой и площадью; пуст при z < 15 — бэкенд
-  // objectPointsMinZoom). Клик — полная карточка объекта (SheetCard) в
-  // средней шторке: точный адрес + цена.
+  // (PB-29: порог OBJECT_PIN_MIN_ZOOM = ZONE_PIN_MIN_ZOOM = 15 —
+  // Valuo показывает per-object пины уже на z15). Valuo: круглый
+  // маркер — white-кольцо
+  // + цветной круг с house-иконкой; только active — решение владельца
+  // 10.12. Additive к пирам зон: отдельный ref/классы. Ряд object_points
+  // API (active building/street с ценой и площадью; пуст при z < 15 — PB-29).
+  // Клик — полная карточка объекта (SheetCard) в средней шторке: точный
+  // адрес + цена.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     for (const m of objectPointMarkersRef.current) m.remove()
     objectPointMarkersRef.current = []
-    if (mapZoom < ZONE_PIN_MIN_ZOOM) return
+    if (mapZoom < OBJECT_PIN_MIN_ZOOM) return
     const ops = data?.object_points
     if (!ops || ops.length === 0) return
     const countryCur = stateRef.current.country
@@ -1854,6 +2053,83 @@ export default function MapPage({
     }
     // eslint-disable-line react-hooks/exhaustive-deps
   }, [mapZoom, data, meta, locale, state.country])
+
+  // PB task2 (пункт 3): центральный bubble средней цены на глубоком
+  // зуме (Valuo: пурпурный bubble «Ø X tis. Kč/m²», markerBoundaryLevel
+  // = 15) — средняя цена за м² текущего вида (ppsm_stats.avg_minor —
+  // bbox-scoped, тот же источник, что легенда/KPI). Позиция — центр
+  // extent зон с продажами (districts_all count > 0 + municipal-
+  // геометрия); клик — zoom к содержимому кластера (fitBounds по
+  // extent). На зуме страны (z < 15) bubble нет (вид чистый); без
+  // данных — bubble нет (nodata-вид чистый, прецедент PB-16).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    for (const m of areaBubbleMarkersRef.current) m.remove()
+    areaBubbleMarkersRef.current = []
+    if (mapZoom < ZONE_PIN_MIN_ZOOM) return
+    const st = data?.ppsm_stats
+    const gj = areaGjRef.current
+    if (!st || st.avg_minor == null || !gj) return
+    const byId = new Map<number, MapDistrict>()
+    for (const d of data?.districts_all ?? data?.districts ?? []) byId.set(d.zone_id, d)
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    let n = 0
+    for (const f of gj.features) {
+      const id = Number((f.properties as { id?: number } | null)?.id)
+      if (!Number.isFinite(id)) continue
+      const d = byId.get(id)
+      if (!d || (d.count ?? 0) <= 0) continue
+      const ext = featureExtent(f.geometry)
+      if (!ext) continue
+      minX = Math.min(minX, ext[0])
+      maxX = Math.max(maxX, ext[2])
+      minY = Math.min(minY, ext[1])
+      maxY = Math.max(maxY, ext[3])
+      n += d.count ?? 0
+    }
+    if (!Number.isFinite(minX)) return
+    const currency = stateRef.current.country
+      ? meta.market_currencies[stateRef.current.country]
+      : null
+    const sym = currencySymbol(currency ?? 'CZK')
+    const y = Math.round(st.avg_minor / 100 / 1000)
+    const text = `Ø ${y.toLocaleString(locale)} tis. ${sym}/m²`
+    // Лексика Valuo фиксирована вне локали (прецедент chrome PB-8);
+    // склонение — czPlural (прецедент PB-21).
+    const deal = stateRef.current.deal_type
+    const word =
+      deal === 'rent'
+        ? czPlural(n, 'pronájem', 'pronájmy', 'pronájmů')
+        : deal === 'sale'
+          ? czPlural(n, 'prodej', 'prodeje', 'prodejů')
+          : czPlural(n, 'objekt', 'objekty', 'objektů')
+    const el = document.createElement('button')
+    el.type = 'button'
+    el.className = 'map-pin-area-bubble'
+    el.textContent = text
+    el.setAttribute('aria-label', `${text}, ${n} ${word}`)
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      // Клик по bubble — zoom к содержимому кластера (Valuo: zoom к
+      // кластеру зданий); maxZoom — порог городского зума (пины зон).
+      map.fitBounds(
+        [
+          [minX, minY],
+          [maxX, maxY],
+        ],
+        { padding: 48, maxZoom: 16, duration: 500 },
+      )
+    })
+    const mk = new maplibregl.Marker({ element: el })
+      .setLngLat([(minX + maxX) / 2, (minY + maxY) / 2])
+      .addTo(map)
+    areaBubbleMarkersRef.current.push(mk)
+    // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mapZoom, data, areaGjV, meta, locale, state.country, state.deal_type])
 
   // PB-21: данные боковой панели — карточка зоны (статистика) + первый
   // объект зоны (блок «Vlastnosti»: комнаты, тип). Ошибка выборки —
@@ -2313,10 +2589,9 @@ export default function MapPage({
               .map-search остаётся в DOM и интерактивен для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
-          {/* PB-13 (пункт 2): frosted-шапка — подложка РАЗЛИЧИМА сквозь
-              панель (Valuo: map tints bleed through): альфа /30 и blur
-              sm (8px) — надписи карты читаемы сквозь панель; border и
-              функциональность — как были. */}
+          {/* PB-13 (пункт 2) / PB task1: шапка НЕПРОЗРАЧНА — bg-card без
+              альфы и backdrop-blur (opaque — новый дизайн, решение
+              владельца 12.12); border и функциональность — как были. */}
           <div className="map-header-panel pointer-events-none -mx-3 -mt-2 flex flex-col gap-2 border-x-0 border-t-0 border-border bg-card px-3 py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
             {/* PB task1 §1: ряд 1 — вордмарк + сабтйтл слева, heart
                 справа (flex с justify-between). */}
@@ -2331,9 +2606,11 @@ export default function MapPage({
               <span className="h-6 w-px shrink-0 bg-[var(--pb-header-divider)]" aria-hidden="true" />
               {/* 320×568: сабтйтл скрыт — панель остаётся компактной. */}
               {/* PB-8 (пункт 3): подпись как у Valuo — чешская лексика
-                  фиксирована вне локали; цвет/размер claim — Valuo
-                  (#728890, 11px, две строки). */}
-              <span className="text-[11px] leading-snug text-[var(--valuo-grey-green)] max-[360px]:hidden">
+                  фиксирована вне локали; размер — Valuo (11px, две
+                  строки). Цвет — --pb-claim-fg: в light затемнённый
+                  Valuo #728890 (axe color-contrast 3.72 < 4.5 на белом
+                  card), в dark — сам Valuo-токен. */}
+              <span className="text-[11px] leading-snug text-[var(--pb-claim-fg)] max-[360px]:hidden">
                 mapa nemovitostí
               </span>
             </span>
