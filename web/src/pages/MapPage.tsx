@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-10
+// Last modified: 2026-12-12
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -43,6 +43,7 @@ import {
   History,
   Home,
   Info,
+  Layers,
   Locate,
   Minus,
   Plus,
@@ -119,8 +120,9 @@ const ONBOARD_KEY = 'pb.onboardingInzerat'
 // PB-4 (пункт 2): круглая icon-кнопка правого края (44px — зона касания).
 // PB-5 (пункт 1): ИСТИННО круглые белые кнопки Valuo — без обводки,
 // с мягкой тенью (border у Valuo нет; круг читается формой и тенью).
+// PB task1 §3: класс-хук map-ctrl — инвариант control-кнопок (U36).
 const ROUND_CTRL =
-  'flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md'
+  'map-ctrl flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md'
 
 // Кадастр ČÚZK (RUIAN, слои участков): публичный ArcGIS REST с CORS.
 const CUZK_PARCEL_URL = 'https://ags.cuzk.cz/arcgis/rest/services/RUIAN/MapServer/5/query'
@@ -357,14 +359,16 @@ function rangeBad(min: string, max: string): boolean {
 // тёплое красное ядро (C3). Направление green→yellow→orange→red
 // сохранено (эталон Valuo — не холодная палитра PB-15/16). C0 —
 // одновременно nodata (PB-16, пункт 2: сплошное покрытие).
-// PB-20 (пункт 1): нижний стоп C0 сдвинут из бирюзы (#7fd1c0) в
-// зелёно-lime семейство (#b2d8a0) — низкие значения читаются как
-// зелёный; пастельность (sat/lum) сохранена; C1/C2/C3 — как в PB-19.
+// PB task1 §2: палитра Valuo — зелёный→жёлто-зелёный→жёлтый→оранжевый→
+// красный (5 стопов); розово-красное ядро PB-17/19/20 заменено на
+// истинный красный. Hex здесь — fallback; источник истины — токены
+// --pb-choro-c0..c4 в index.css.
 const choroColors = (): readonly string[] => [
-  cssVar('--pb-choro-c0', '#b2d8a0'),
-  cssVar('--pb-choro-c1', '#d8e68c'),
-  cssVar('--pb-choro-c2', '#e9a76b'),
-  cssVar('--pb-choro-c3', '#d94f6e'),
+  cssVar('--pb-choro-c0', '#52b374'),
+  cssVar('--pb-choro-c1', '#87d92f'),
+  cssVar('--pb-choro-c2', '#d1ff00'),
+  cssVar('--pb-choro-c3', '#ffd500'),
+  cssVar('--pb-choro-c4', '#ff3300'),
 ]
 // PB-17/18: полупрозрачность municipal-уровня на близких зумах.
 // PB-19 (пункт 4): на зуме страны fill НЕПРОЗРАЧЕН (opacity 1) —
@@ -389,7 +393,7 @@ const CHORO_COUNTRY_ZOOM_MAX = 7.6
 // (пункт 2): тон границы — нейтрально-серый #757575 (без синего
 // оттенка #6b7280); municipal-уровень сохраняет #9aa2ac width 1
 // (PB-17: на близких зумах принят).
-const choroRegionBorder = (): string => cssVar('--pb-choro-region-border', '#757575')
+const choroRegionBorder = (): string => cssVar('--pb-choro-region-border', '#838383')
 const CHORO_REGION_BORDER_W = 3
 // PB-18 (пункт 3): крупные города Чехии — additive-подписи поверх
 // choropleth на зуме страны (Valuo: названия городов поверх полигонов).
@@ -548,10 +552,13 @@ function nodataCase(inner: unknown): unknown {
   return ['case', ['==', ['get', 'count'], 0], choroColors()[0], inner]
 }
 
-// Квантили p25/p50/p75 выборки значений (PB-18: обобщение расчёта
-// areaFillColor — те же корзины радужной шкалы на обоих уровнях;
-// single source of truth). null — выборка мала или границы вырождены.
-function quantileBins(vals: number[]): { b25: number; b50: number; b75: number } | null {
+// Квантили p20/p40/p60/p80 выборки значений (PB-18: обобщение расчёта
+// areaFillColor; single source of truth). PB task1 §2: палитра на
+// 5 стопов — 4 корзины квантилей. null — выборка мала или границы
+// вырождены.
+function quantileBins(
+  vals: number[],
+): { b20: number; b40: number; b60: number; b80: number } | null {
   if (vals.length < 4) return null
   vals.sort((a, b) => a - b)
   const at = (p: number): number => {
@@ -560,12 +567,12 @@ function quantileBins(vals: number[]): { b25: number; b50: number; b75: number }
     const hi = Math.ceil(i)
     return vals[lo] + (vals[hi] - vals[lo]) * (i - lo)
   }
-  const b25 = at(0.25)
-  const b50 = at(0.5)
-  const b75 = at(0.75)
-  const bmax = at(1)
-  if (!(b25 < b50 && b50 < b75 && b75 < bmax)) return null
-  return { b25, b50, b75 }
+  const b20 = at(0.2)
+  const b40 = at(0.4)
+  const b60 = at(0.6)
+  const b80 = at(0.8)
+  if (!(b20 < b40 && b40 < b60 && b60 < b80)) return null
+  return { b20, b40, b60, b80 }
 }
 
 function areaFillColor(
@@ -594,13 +601,15 @@ function areaFillColor(
   const c = choroColors()
   return nodataCase([
     'case',
-    ['<', ppsm, bins.b25],
+    ['<', ppsm, bins.b20],
     c[0],
-    ['<', ppsm, bins.b50],
+    ['<', ppsm, bins.b40],
     c[1],
-    ['<', ppsm, bins.b75],
+    ['<', ppsm, bins.b60],
     c[2],
+    ['<', ppsm, bins.b80],
     c[3],
+    c[4],
   ])
 }
 
@@ -640,18 +649,21 @@ function regionFillColor(
     return vals[lo] + (vals[hi] - vals[lo]) * (i - lo)
   }
   const top = at(1)
-  // PB-24 (пункт 1): C2 — только near-top (≥75% top-1); orange/red не
-  // достаются ранжированному second без запаса (Valuo: orange/red —
-  // компактное ядро Праги, центральный край — лайм).
+  // PB-24 (пункт 1): оранжевый/красный — только near-top и топ-регион
+  // (компактное ядро Праги). PB task1 §2: палитра Valuo на 5 стопов —
+  // жёлтая полоса (≥60% выборки) между лаймом и оранжевым.
   const nearTop = top * 0.75
+  const p60 = at(0.6)
   const p25 = at(0.25)
   const ppsm = ['coalesce', ['get', 'ppsm_med_minor'], ['get', 'ppsm_minor'], -1]
   const c = choroColors()
   return nodataCase([
     'case',
     ['>=', ppsm, top],
-    c[3],
+    c[4],
     ['>=', ppsm, nearTop],
+    c[3],
+    ['>=', ppsm, p60],
     c[2],
     ['>=', ppsm, p25],
     c[1],
@@ -848,10 +860,10 @@ function ensureRegionLayers(map: maplibregl.Map, gj: GeoJSON.FeatureCollection |
       source: 'pb-regions',
       paint: {
         'fill-color': fillColor as string,
-        // PB-19 (пункт 4): региональный слой всегда НЕПРОЗРАЧЕН —
-        // подписи базовой карты (OpenFreeMap) не просвечивают под
-        // choropleth и не коллидируют с DOM-подписями городов.
-        'fill-opacity': 1,
+        // Valuo: региональный choropleth ПОЛУПРОЗРАЧЕН (fill-opacity
+        // ≈0.373 на всех зумах) — подписи базовой карты просвечивают,
+        // полигоны выглядят пастельными.
+        'fill-opacity': 0.37,
       },
     })
     // PB-18 (пункт 2): толстые серые границы регионов (Valuo: толстые
@@ -2137,15 +2149,14 @@ export default function MapPage({
   // PB-4 (пункт 3): градиентная pill — диапазон цены за м² по всему
   // отфильтрованному множеству (те же ppsm_stats, что у KPI). При n = 0
   // или отсутствии агрегатов pill скрыта (как KPI).
-  // PB-5 (пункт 2): «реалистичный» диапазон — квантили p02–p98 сервера
-  // (сырые min/max — выбросы единичных объектов: 1 Kč/м² и миллионы);
-  // fallback на min/max, если квантилей в ответе нет (старый сервер/мок).
+  // PB task1 §2: endpoint'ы — фактические min/max сервера для текущего
+  // вида (задание владельца; квантили p02–p98 PB-5 заменены).
   // PB-12 (пункт 3): единица показывается у КАЖДОГО endpoint — как у Valuo.
   const grad = (() => {
     const st = data?.ppsm_stats
     if (!st || st.n <= 0 || st.currency == null) return null
-    const lo = st.ppsm_p02_minor ?? st.min_minor
-    const hi = st.ppsm_p98_minor ?? st.max_minor
+    const lo = st.min_minor
+    const hi = st.max_minor
     if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)
@@ -2283,123 +2294,50 @@ export default function MapPage({
       </div>
       <div className="pointer-events-none absolute inset-0 z-[4] flex flex-col pb-[calc(56px+env(safe-area-inset-bottom))]">
         <div className="flex flex-col gap-2 px-3 pt-2">
-          {/* PB-5 (пункт 3) + PB-6 (пункт 3): единый видимый поиск-бар —
-              chrome rounded-поле Valuo, INLINE в панели шапки
-              (.map-search внутри .map-header-panel; раньше — отдельный
-              full-width топ-бар). PB-7 (пункт 1): поиск — отдельная строка
-              по ЦЕНТРУ панели (обёртка basis-full + justify-center, кап
-              max-w-xl на"label): X-центр поиска = X-центр панели на любой
-              ширине (как у Valuo); на ≤390 поле и раньше занимало
-              отдельную строку во всю ширину.
+          {/* PB task1 §1: шапка в два ряда как у Valuo — ряд 1: вордмарк +
+              сабтйтл слева, heart справа; ряд 2: поиск на всю ширину
+              (лупа слева, «×» и иконка фильтров справа). Сегмент
+              Koupě/Pronájem перенесён в диалог фильтров (task1 §1).
               .map-search остаётся в DOM и интерактивен для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
-          {/* PB-13 (пункт 2): frosted-шапка — подложка РАЗЛИЧИМА сквозь
-              панель (Valuo: map tints bleed through): /50+blur-lg(16px)
-              vision-модель видит как молочную плоскость; альфа снижена
-              /50 → /30 и blur ослаблен lg → sm (8px) — надписи карты
-              (Dresden/Prague) и tint заливки читаемы сквозь панель на
-              1440/390/320; border и функциональность — как были. */}
-          <div className="map-header-panel pointer-events-none flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card/30 px-3 py-2 backdrop-blur-sm lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center">
-            {/* PB-4 (пункт 1) + PB-6 (пункт 3): вордмарк, сегмент-пилюди
-                существующего фильтра deal_type, heart, Filtrovat — внутри
-                единой панели шапки (раньше — отдельные full-width блоки).
-                PB-8 (пункт 1): на ≥lg панель — ОДНОУРОВНЕВАЯ «пилюля»
-                Valuo: grid 1fr/auto/1fr — вордмарк слева, поиск по ЦЕНТРУ
-                (auto-колонка между равными 1fr), правая группа справа;
-                на <lg — прежняя переносная раскладка (строка 1: вордмарк +
-                правая группа, строка 2: поиск по центру). Порядок детей
-                задан order-утилитами, DOM-порядок сохранён. */}
-            <span className="order-1 flex flex-col leading-tight lg:justify-self-start">
+          {/* PB-13 (пункт 2) / PB task1: шапка НЕПРОЗРАЧНА — bg-card без
+              альфы и backdrop-blur (opaque — новый дизайн, решение
+              владельца 12.12); border и функциональность — как были. */}
+          <div className="map-header-panel pointer-events-none -mx-3 -mt-2 flex flex-col gap-2 border-x-0 border-t-0 border-border bg-card px-3 py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
+            {/* PB task1 §1: ряд 1 — вордмарк + сабтйтл слева, heart
+                справа (flex с justify-between). */}
+            <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
               <span className="text-[15px] font-semibold lowercase tracking-tight text-foreground">
                 propertyboss
               </span>
-              {/* 320×568: сабтйтл скрыт — панель остаётся компактной, чтобы
-                  не накрывать центр карты: пины должны оставаться видимыми
-                  и кликабельными (поиск — inline в этой же панели). */}
+              {/* Вертикальный разделитель между вордмарком и claim —
+                  как у Valuo (header__logo-wrap: лого + claim через
+                  разделитель). */}
+              <span className="h-6 w-px shrink-0 bg-[var(--pb-header-divider)]" aria-hidden="true" />
+              {/* 320×568: сабтйтл скрыт — панель остаётся компактной. */}
               {/* PB-8 (пункт 3): подпись как у Valuo — чешская лексика
-                  фиксирована вне локали (прецедент Koupě/Pronájem):
-                  однородная латиница без кириллицы в шапке. */}
-              <span className="text-[11px] text-muted-foreground max-[360px]:hidden">
+                  фиксирована вне локали; цвет/размер claim — Valuo
+                  (#728890, 11px, две строки). */}
+              <span className="text-[11px] leading-snug text-[var(--valuo-grey-green)] max-[360px]:hidden">
                 mapa nemovitostí
               </span>
             </span>
-            {/* PB-8 (пункт 1): правая группа (segment-пилюля + heart +
-                Filtrovat) — один flex-элемент; на <lg order-2 (после
-                вордмарка, до поиска), на ≥lg order-3 (правая колонка
-                grid'а). */}
-            <span className="order-2 flex items-center gap-x-3 lg:order-3 lg:justify-self-end">
-            {/* PB-14 (пункт 3): pill-контейнер как у Valuo — серая
-                подложка (bg-muted) без обводки; PB-24 (пункт 3):
-                активный сегмент — белый highlight (.map-deal-seg-active,
-                --valuo-white + лёгкая тень) вместо bg-card. */}
-            <span
-              className="flex overflow-hidden rounded-full bg-muted"
-              role="group"
-              aria-label="Prodej / pronájem"
-            >
-              {/* h-11: тач-таргет ≥44 (U41); визуально сегмент-пилюля
-                  остаётся компактной (PB-6 пункт 3). */}
-              <button
-                type="button"
-                aria-pressed={state.deal_type === 'sale'}
-                className={cn(
-                  'pointer-events-auto flex h-11 cursor-pointer items-center px-3 text-sm text-foreground',
-                  state.deal_type === 'sale' && 'map-deal-seg-active',
-                )}
-                onClick={() => setDealType('sale')}
-              >
-                Koupě
-              </button>
-              <button
-                type="button"
-                aria-pressed={state.deal_type === 'rent'}
-                className={cn(
-                  'pointer-events-auto flex h-11 cursor-pointer items-center px-3 text-sm text-foreground',
-                  state.deal_type === 'rent' && 'map-deal-seg-active',
-                )}
-                onClick={() => setDealType('rent')}
-              >
-                Pronájem
-              </button>
-            </span>
-            {/* PB-5 (пункт 3): текстовая кнопка как у Valuo («Filtrovat»);
-                на <sm остаётся компактной icon-only (min-w-touch ≥44).
-                PB-14 (пункт 2): глиф — SlidersHorizontal (три горизонтальные
-                линии с ручками), не воронка (Valuo). */}
-            <button
-              type="button"
-              aria-label="Filtrovat"
-              className="pointer-events-auto flex h-11 min-w-touch cursor-pointer items-center justify-center gap-2 px-3 text-sm text-foreground"
-              onClick={openFilters}
-            >
-              <SlidersHorizontal className="size-4" />
-              <span className="hidden sm:inline">Filtrovat</span>
-            </button>
-            {/* PB-12 (пункт 3): порядок правых контролов как у Valuo —
-                segment → Filtrovat → heart (перестановка DOM-порядка;
-                класс-инвариант .map-heart и функционал сохранены). */}
+            {/* PB task1 §1: в ряду 1 справа ТОЛЬКО heart (PB-12:
+                класс-инвариант .map-heart сохранён). */}
             <span className="map-heart text-muted-foreground" aria-hidden="true">
               <Heart className="size-4" />
             </span>
-            </span>
-            {/* PB-7 (пункт 1): строка-обёртка с basis-full (без капа) всегда
-                начинает новую flex-строку панели, justify-center центрирует
-                её; кап max-w-xl — на внутреннем label. Кап НА САМОМ
-                flex-элементе с basis-full 100% уменьшал бы гипотетический
-                размер и на широких вьюпортах поиск оставался бы в первой
-                строке (найдено приёмкой на 1440).
-                PB-8 (пункт 1): на ≥lg обёртка — средняя колонка grid
-                (order-2): поиск остаётся по ЦЕНТРУ панели; basis-full
-                сброшен, ширина — min(36rem, 34vw): авто-колонка получает
-                определённую ширину (валуовская «вала» поиска) и не сжимается
-                до содержимого input'а. */}
-            <div className="order-3 flex w-full basis-full justify-center lg:order-2 lg:w-[min(36rem,34vw)] lg:basis-auto lg:justify-self-center">
-              {/* PB-12 (пункт 3): borderless-поле как у Valuo — без
-                  обводки/фона (поле INLINE в frosted-панели, trailing «×»
-                  clear ниже); класс-инвариант .map-search, лупа, input,
-                  автодополнение и URL-state сохранены. */}
-              <label className="map-search pointer-events-auto relative flex w-full max-w-xl items-center gap-2 rounded-lg bg-transparent px-3">
+            </div>
+            {/* PB task1 §1: ряд 2 — поиск на всю ширину + иконка
+                фильтров справа. */}
+            <div className="flex items-center gap-2">
+            {/* PB task1 §1: поиск — на всю ширину ряда 2 (flex-1);
+                borderless-поле как у Valuo (класс-инвариант .map-search,
+                лупа, input, автодополнение и URL-state сохранены). */}
+            <div className="flex min-w-0 flex-1 items-center">
+              <label className="map-search pointer-events-auto relative flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-transparent px-3">
           {/* PB-10 (пункт 1): a11y-подписи поиска — chrome карты, чешская
               лексика фиксирована вне локали (прецедент placeholder PB-8). */}
           <span className="sr-only">Hledat adresu</span>
@@ -2499,6 +2437,18 @@ export default function MapPage({
           )}
               </label>
             </div>
+            {/* PB task1 §1: иконка фильтров справа от поиска — тот же
+                глиф SlidersHorizontal (PB-14); aria-label «Filtrovat» —
+                инвариант для тестов; map-ctrl — хук control-кнопок (U36). */}
+            <button
+              type="button"
+              aria-label="Filtrovat"
+              className="map-ctrl pointer-events-auto flex h-11 min-w-touch shrink-0 cursor-pointer items-center justify-center px-2 text-foreground"
+              onClick={openFilters}
+            >
+              <SlidersHorizontal className="size-5" />
+            </button>
+            </div>
           </div>
           {/* Ошибка зон — в плавающей колонке: на 320×568 не перекрывает
               фиксированный tabbar, кнопка «Повторить» достижима */}
@@ -2548,23 +2498,25 @@ export default function MapPage({
         {/* PB-4 (пункт 3): градиентная legend-pill справа-сверху — шкала
             green→yellow→orange→red + диапазон цены за м². KPI-полоса и
             легенда отклонений сохранены (соседствуют).
-            PB-5 (пункт 2): pill крупнее (px-4/py-2, text-sm, жирный текст)
-            и на «реалистичном» диапазоне квантилей p02–p98 (grad выше):
-            сырые min/max — выбросы, шкала на них нечитаема. */}
+            PB task1 §2: endpoint'ы — фактические min/max сервера (grad
+            выше); квантили p02–p98 из PB-5 заменены (указание владельца). */}
         {grad && (
           <div
-            className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums"
+            className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border-0 bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums shadow-[0_4px_14px_rgba(0,0,0,0.12)]"
             aria-label="Rozsah ceny za m²"
           >
             {/* PB-12 (пункт 3): endpoint-значения ПО ОБЕ СТОРОНЫ градиента
-                (Valuo: «30 129 Kč/m² [gradient] 104 041 Kč/m²»); данные
-                p02/p98 и единица сохранены — меняется только рендер. */}
+                с единицей (Valuo-формат); PB task1 §2: значения — min/max
+                сервера (не квантили p02/p98). Единица «Kč/m²» — серая
+                и мельче числа, как у Valuo. */}
             <span>
-              {grad.min} {grad.unit}
+              {grad.min}{' '}
+              <span className="text-xs text-muted-foreground">{grad.unit}</span>
             </span>
             <span className="map-grad h-3 w-24 shrink-0 rounded-full" aria-hidden="true" />
             <span>
-              {grad.max} {grad.unit}
+              {grad.max}{' '}
+              <span className="text-xs text-muted-foreground">{grad.unit}</span>
             </span>
           </div>
         )}
@@ -2734,11 +2686,12 @@ export default function MapPage({
             PB-5 (пункт 1): эта колонка — визуальный основной ряд правого
             края (белые круги Valuo); прямоугольный ряд под картой на ≥sm
             приглушён в текстовые ссылки (в DOM ради тестов PB1). */}
-        {/* 320×568: на карте не остаётся места для колонки из 4 кнопок под
-            шапкой/KPI/pill (высота ~200px при карте ~320px) — на этой ширине
-            колонка скрыта, zoom проверяется тестами на 390/430; в PB-4 до
-            этой задачи круглых контролов не было вовсе. */}
-        <div className="pointer-events-auto absolute right-2 top-1/2 z-[3] flex -translate-y-1/2 flex-col gap-2 max-[360px]:hidden">
+        {/* 320×568: колонка из 5 кнопок (~252px) по центру карты перекрывает
+            legend-pill — на этой ширине она прижата под pill (top-[13rem],
+            translate сброшен): шапка+pill сверху (до ~186px), колонка
+            208–460px, атрибуция снизу (от ~504px) — без наложений (замер
+            12.12). На ≥360px — прежняя вертикальная центровка. */}
+        <div className="pointer-events-auto absolute right-2 top-1/2 z-[3] flex -translate-y-1/2 flex-col gap-2 max-[360px]:top-[13rem] max-[360px]:translate-y-0">
           <button
             type="button"
             aria-label="Geolokace"
@@ -2772,6 +2725,18 @@ export default function MapPage({
           >
             <Minus className="size-5" />
           </button>
+          {/* PB task1 §3: доступ к слоям — иконка в правом стеке
+              (решение владельца); поповер Vrstvy — без изменений. */}
+          <button
+            type="button"
+            aria-label="Vrstvy"
+            aria-expanded={layersOpen}
+            aria-haspopup="true"
+            className={ROUND_CTRL}
+            onClick={() => setLayersOpen((v) => !v)}
+          >
+            <Layers className="size-5" />
+          </button>
         </div>
         {aboutOpen && (
           <div
@@ -2799,52 +2764,30 @@ export default function MapPage({
             ))}
           </div>
         )}
-      {/* PB-5 (пункт 1): с 360px (там же, где появляется колонка круглых
-          контролов) ряд приглушён — прозрачные фон/обводка, muted-текст;
-          круглые контролы правого края визуальный основной. Кнопки
-          остаются в DOM и кликабельны (PB1-тесты: Filtry/Vrstvy); на <360
-          колонка скрыта, поэтому ряд остаётся основным. */}
+      {/* PB task1 §3: текстовые кнопки нижнего ряда удалены (Valuo: внизу
+          пусто); «Hledat v této oblasti» — плавающая pill при движении
+          карты; слои — иконка Vrstvy в правом стеке. */}
       <div className="pointer-events-none relative flex flex-wrap gap-2 px-3 pt-1">
-        <button
-          type="button"
-          className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
-          onClick={myLocation}
-        >
-          Moje umístění
-        </button>
         {moved && (
           <button
             type="button"
-            className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
+            className="map-ctrl pointer-events-auto mx-auto min-h-touch cursor-pointer rounded-full border border-border bg-card px-4 text-sm text-foreground shadow-md"
             onClick={() => mapRef.current && void load(mapRef.current)}
           >
             Hledat v této oblasti
           </button>
         )}
-        <button
-          type="button"
-          className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
-          onClick={openFilters}
-        >
-          Filtry
-        </button>
-        <button
-          type="button"
-          className="map-ctrl pointer-events-auto min-h-touch cursor-pointer rounded-lg border border-border bg-card px-3 text-sm text-foreground min-[360px]:border-transparent min-[360px]:bg-transparent min-[360px]:text-muted-foreground"
-          aria-expanded={layersOpen}
-          aria-haspopup="true"
-          onClick={() => setLayersOpen((v) => !v)}
-        >
-          Vrstvy
-        </button>
         {/* PB-1 (пункт 5): панель слоёв — поповер над кнопкой (bottom-full),
             не блок в потоке: в потоке она отнимала ~150px вертикального
             бюджета, и на 320×568 её нижние строки уходили под фиксированный
             tabbar (чекбокс «Тепловая карта» недостижим). Состояние — в URL
-            (layers=…). */}
+            (layers=…). PB task1 §3: right-16 (не right-3) — кнопка Vrstvy
+            теперь в правом стеке; поповер не должен накрывать саму кнопку,
+            иначе второй клик (закрытие) ловит чекбокс вместо неё (замер
+            12.12: на 320 и 390 поповер перекрывал кнопку на 40×44px). */}
         {layersOpen && (
           <div
-            className="map-layers pointer-events-auto absolute bottom-full left-3 right-3 z-[6] mb-1 rounded-lg border border-border bg-card px-3 py-2 shadow-lg"
+            className="map-layers pointer-events-auto absolute bottom-full left-3 right-16 z-[6] mb-1 rounded-lg border border-border bg-card px-3 py-2 shadow-lg"
             role="group"
             aria-label="Vrstvy"
           >
@@ -3033,17 +2976,40 @@ export default function MapPage({
               ))}
             </select>
           </label>
-          <label className="block text-sm text-muted-foreground">
-            {t('map.filter_deal')}
-            <select value={draft.deal_type} onChange={(e) => setDraftField('deal_type', e.target.value)}>
-              <option value="">{t('objects.all_deal_types')}</option>
-              {meta.deal_types.map((d) => (
-                <option key={d} value={d}>
-                  {t(`search.deal_${d}`, { defaultValue: d })}
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* PB task1 §1: сегмент Koupě/Pronájem — из шапки в диалог
+              фильтров; поведение как в шапке (setDealType: сразу,
+              URL + синхронизация черновика диалога). */}
+          <div className="block text-sm text-muted-foreground">
+            <span className="mb-1 block">{t('map.filter_deal')}</span>
+            <span
+              className="flex overflow-hidden rounded-full bg-muted"
+              role="group"
+              aria-label="Prodej / pronájem"
+            >
+              <button
+                type="button"
+                aria-pressed={state.deal_type === 'sale'}
+                className={cn(
+                  'flex h-11 flex-1 cursor-pointer items-center justify-center px-3 text-sm text-foreground',
+                  state.deal_type === 'sale' && 'map-deal-seg-active',
+                )}
+                onClick={() => setDealType('sale')}
+              >
+                Koupě
+              </button>
+              <button
+                type="button"
+                aria-pressed={state.deal_type === 'rent'}
+                className={cn(
+                  'flex h-11 flex-1 cursor-pointer items-center justify-center px-3 text-sm text-foreground',
+                  state.deal_type === 'rent' && 'map-deal-seg-active',
+                )}
+                onClick={() => setDealType('rent')}
+              >
+                Pronájem
+              </button>
+            </span>
+          </div>
           <label className="block text-sm text-muted-foreground">
             {t('map.filter_property_type')}
             <select

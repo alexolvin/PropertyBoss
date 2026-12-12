@@ -153,9 +153,11 @@ test.beforeEach(async ({ page }) => {
   mockPB7(page)
 })
 
-// --- Пункт 1: поиск — по центру плавающей панели шапки (X-центр поиска =
-// X-центр панели; поиск не смещён вправо, как до PB-7).
-test('PB7-1: поиск по центру панели шапки (X-центр поиска = X-центр панели)', async ({ page }) => {
+// --- Пункт 1: поиск — PB task1 §1: шапка в два ряда, поиск в ряду 2
+// на всю ширину (левый край у левого края панели — поиск не смещён
+// вправо, как до PB-7); функционал (автодополнение, URL-state,
+// сегмент-pill) цел.
+test('PB7-1: поиск в ряду 2 на всю ширину (левый край у панели, не смещён вправо)', async ({ page }) => {
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const panel = page.locator('.map-header-panel')
@@ -166,17 +168,23 @@ test('PB7-1: поиск по центру панели шапки (X-центр 
   expect(pb).not.toBeNull()
   expect(sb).not.toBeNull()
   // Поиск не шире панели и внутри неё по горизонтали.
-  expect(sb!.width).toBeLessThanOrEqual(pb!.width + 1)
   expect(sb!.x).toBeGreaterThanOrEqual(pb!.x - 1)
   expect(sb!.x + sb!.width).toBeLessThanOrEqual(pb!.x + pb!.width + 1)
-  // X-центры совпадают (допуск 2px — симметрия px-паддингов панели).
-  const cxPanel = pb!.x + pb!.width / 2
-  const cxSearch = sb!.x + sb!.width / 2
-  expect(Math.abs(cxSearch - cxPanel)).toBeLessThanOrEqual(2)
+  // PB task1 §1: поиск — во втором ряду (ниже ряда вордмарка), левый
+  // край у левого края панели (не смещён вправо).
+  const wordmark = panel.locator('span').first()
+  const wb = await wordmark.boundingBox()
+  expect(wb).not.toBeNull()
+  expect(sb!.y).toBeGreaterThan(wb!.y + wb!.height)
+  expect(sb!.x - pb!.x).toBeLessThanOrEqual(20)
+  // Поиск занимает бо́льшую часть ширины ряда (flex-1; Filtrovat —
+  // узкая иконка справа).
+  expect(sb!.width).toBeGreaterThanOrEqual(pb!.width * 0.6)
 })
 
 // --- Пункт 1 (регрессия функционала): автодополнение и сегмент-pill
 // Koupě/Pronájem (aria-pressed + deal_type в URL) после перестановки.
+// PB task1 §1: сегмент переехал из шапки в диалог «Filtrovat».
 test('PB7-2: функционал поиска и сегмент-pill целы (автодополнение, deal_type)', async ({ page }) => {
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
@@ -186,9 +194,12 @@ test('PB7-2: функционал поиска и сегмент-pill целы (
   const list = page.locator('#pb-ac-list')
   await expect(list).toBeVisible({ timeout: 10_000 })
   await expect(list.locator('[role="option"]')).toHaveCount(2)
-  // Сегмент-pill: активное состояние + deal_type в URL + повторный тап —
-  // сброс (второе репрезентирование фильтра).
-  const rent = page.getByRole('button', { name: 'Pronájem', exact: true })
+  // Сегмент-pill в диалоге фильтров: активное состояние + deal_type в
+  // URL + повторный тап — сброс (второе репрезентирование фильтра).
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  const rent = dlg.getByRole('button', { name: 'Pronájem', exact: true })
   await expect(rent).toHaveAttribute('aria-pressed', 'false')
   await rent.click()
   await expect(rent).toHaveAttribute('aria-pressed', 'true')
@@ -263,37 +274,40 @@ test.describe('choropleth-навигация', () => {
   })
 })
 
-// --- Пункт 1 (регрессия широкого вьюпорта): PB-8 (пункт 1) — на 1440
-// шапка ОДНОУРОВНЕВАЯ «пилюля» Valuo (grid 1fr/auto/1fr): вордмарк слева,
-// поиск по ЦЕНТРУ, правая группа справа — панель ниже 80px (одна строка).
-// До PB-8 панель была двухуровой (высота > 80) — приёмка PB7-5 закрыла
-// ловушку капа max-w-xl на basis-full; теперь фиксируется новая схема.
+// --- Пункт 1 (регрессия широкого вьюпорта): PB task1 §1 — на 1440
+// шапка ДВУХРЯДНАЯ (flex-column): ряд 1 вордмарк+heart, ряд 2 поиск +
+// Filtrovat; поиск в ряду 2 на всю ширину. Прежняя одноуровневая grid-
+// схема PB-8 (поиск по центру) заменена на двухрядную Valuo.
 test.describe('широкий вьюпорт', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('PB7-5: одноуровневая шапка — поиск по центру панели на 1440', async ({ page }) => {
+  test('PB7-5: двухрядная шапка на 1440 — поиск в ряду 2 на всю ширину', async ({ page }) => {
     await page.goto('/')
     await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
     const panel = page.locator('.map-header-panel')
+    // PB task1 §1: шапка — flex-column (два ряда), не grid одной строки.
+    expect(await panel.evaluate((el) => getComputedStyle(el).display)).toBe('flex')
+    expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('column')
     const search = page.locator('.map-header-panel .map-search')
     await expect(search).toHaveCount(1)
     const pb = await panel.boundingBox()
     const sb = await search.boundingBox()
     expect(pb).not.toBeNull()
     expect(sb).not.toBeNull()
-    // PB-8: одна строка (вордмарк + поиск + правая группа) — высота < 80.
-    expect(pb!.height).toBeLessThan(80)
-    // X-центры совпадают (допуск 2px — симметрия px-паддингов панели;
-    // grid 1fr/auto/1fr центрирует среднюю колонку).
-    const cxPanel = pb!.x + pb!.width / 2
-    const cxSearch = sb!.x + sb!.width / 2
-    expect(Math.abs(cxSearch - cxPanel)).toBeLessThanOrEqual(2)
-    // Правая группа (Filtrovat) — справа от поиска в той же строке.
+    // Поиск — во втором ряду (ниже вордмарка), на всю ширину.
+    const wordmark = panel.locator('span').first()
+    const wb = await wordmark.boundingBox()
+    expect(wb).not.toBeNull()
+    expect(sb!.y).toBeGreaterThan(wb!.y + wb!.height)
+    expect(sb!.width).toBeGreaterThanOrEqual(pb!.width * 0.6)
+    // Filtrovat — правее поиска в том же ряду 2.
     const filt = page.getByRole('button', { name: 'Filtrovat', exact: true })
     const fb = await filt.boundingBox()
     expect(fb).not.toBeNull()
-    expect(fb!.y).toBeGreaterThanOrEqual(pb!.y - 1)
-    expect(fb!.y + fb!.height).toBeLessThanOrEqual(pb!.y + pb!.height + 1)
     expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
+    expect(Math.abs(fb!.y + fb!.height / 2 - (sb!.y + sb!.height / 2))).toBeLessThanOrEqual(12)
+    // Сегмент Koupě/Pronájem в шапке отсутствует (переехал в диалог).
+    await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
   })
 })

@@ -5,7 +5,8 @@
 //    — проверка ПИКСЕЛЯМИ canvas-скриншота (WebGL не читается из DOM);
 // 2. full-bleed: холст на весь вьюпорт, chrome плавает над картой, вкладки
 //    — полупрозрачный плавающий оверлей и доступны;
-// 3. поиск inline в панели шапки + сегмент-pill Koupě/Pronájem;
+// 3. поиск inline в панели шапки + сегмент-pill Koupě/Pronájem (PB task1
+//    §1: сегмент переехал из шапки в диалог фильтров — пункт 3 ниже);
 // 4. легенда: градиентная pill — главный элемент, KPI/%-легенда приглушены,
 //    данные сохранены.
 // Локаль закреплена ru (как в pb1.spec.ts): текст KPI утверждается точно.
@@ -221,18 +222,25 @@ function decodePNG(buf: Buffer): {
 }
 
 // Ожидаемый цвет = fill (0.75, CHORO_FILL_OPACITY) поверх фона стиля
-// #f4f5f7 (0.25). PB-17 (пункт 1): рампа CHORO_COLORS — радужная шкала
-// green→yellow→orange→red-розовый:
-// C0 #b2d8a0, C1 #d8e68c, C2 #e9a76b, C3 #d94f6e (PB-20).
+// #f4f5f7 (0.25). PB task1 §2: рампа CHORO_COLORS — палитра Valuo
+// green→yellow-green→yellow→orange→true-red:
+// C0 #52b374, C1 #87d92f, C2 #d1ff00, C3 #ffd500, C4 #ff3300.
 const BLEND = {
-  c0: [195, 223, 182],
-  c1: [223, 234, 167],
-  c2: [236, 187, 142],
-  c3: [224, 121, 144],
+  c0: [147, 205, 129],
+  c1: [180, 210, 124],
+  c2: [235, 212, 98],
+  c3: [231, 171, 102],
+  c4: [224, 99, 90],
 } as const
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп
 // рампы (blend); инвариант hull сохранён как страховка.
-const RAMP_BLENDS: Array<readonly number[]> = [BLEND.c0, BLEND.c1, BLEND.c2, BLEND.c3]
+const RAMP_BLENDS: Array<readonly number[]> = [
+  BLEND.c0,
+  BLEND.c1,
+  BLEND.c2,
+  BLEND.c3,
+  BLEND.c4,
+]
 function inRampHull(s: readonly number[], tol = 28): boolean {
   return RAMP_BLENDS.some((w) => near(s, w, tol))
 }
@@ -271,8 +279,8 @@ test.describe('choropleth', () => {
     expect(img.width).toBe(Math.round(box!.width * 2))
     expect(img.height).toBe(Math.round(box!.height * 2))
     // Сэмплы — центр каждой широтной полосы (CSS y 169/338/506/674 → ×2).
-    // PB-16: interpolate — цвета полос лежат где-то в рампе (lerp);
-    // инварианты: не basemap + hull рампы (≤28 от ближайшего стопа).
+    // PB-17: step — цвета полос = точные стопы рампы; инварианты:
+    // не basemap + hull рампы (≤28 от ближайшего стопа).
     const x = Math.round(box!.width) // device-pixel центр по X
     for (const [name, y] of [
       ['северная', 338],
@@ -377,11 +385,16 @@ test('PB6-4: поиск inline в панели шапки, автодополн�
 })
 
 // --- Пункт 3: сегмент-pill Koupě/Pronájem (aria-pressed + URL deal_type).
-test('PB6-5: сегмент-pill в шапке: активное состояние и deal_type в URL', async ({ page }) => {
+// PB task1 §1: сегмент переехал из шапки в диалог фильтров — открывается
+// кнопкой Filtrovat, утверждения внутри диалога.
+test('PB6-5: сегмент-pill в диалоге: активное состояние и deal_type в URL', async ({ page }) => {
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
-  const rent = page.getByRole('button', { name: 'Pronájem', exact: true })
-  const sale = page.getByRole('button', { name: 'Koupě', exact: true })
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  const rent = dlg.getByRole('button', { name: 'Pronájem', exact: true })
+  const sale = dlg.getByRole('button', { name: 'Koupě', exact: true })
   await expect(rent).toHaveAttribute('aria-pressed', 'false')
   await rent.click()
   await expect(rent).toHaveAttribute('aria-pressed', 'true')

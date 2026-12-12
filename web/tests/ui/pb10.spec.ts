@@ -59,8 +59,12 @@ const MAP = {
   points: [
     {
       id: 1,
-      lat: 50.051,
-      lng: 14.441,
+      // 320×568: пин в центре карты (default_lng/lat META) — вдали от
+      // правого стека контролов; восточный сдвиг (50.051/14.441) на 320
+      // накрывал пин кнопкой «O mapě», и клик перехватывался. Позиция
+      // инцидентна ассерциям (цена/адрес/отклонение) — см. отчёт PB task1.
+      lat: 50.05,
+      lng: 14.4,
       dev_class: 'below',
       has_valuation: true,
       price_minor: 850000000,
@@ -90,8 +94,8 @@ const OBJ = {
   not_modeled: false,
   hazard: null,
   status: 'active',
-  lat: 50.051,
-  lng: 14.441,
+  lat: 50.05,
+  lng: 14.4,
   geom_kind: 'point',
   geo_confidence: 'street',
   first_seen_at: '2026-09-09T12:00:00Z',
@@ -232,12 +236,22 @@ test('PB10-3: типографика — в chrome карты нет кирил�
     return out.join('\n')
   })
   // Чешская лексика на месте (прецедент Koupě/Pronájem).
-  expect(chromeText).toContain('Filtry')
-  expect(chromeText).toContain('Vrstvy')
-  expect(chromeText).toContain('Moje umístění')
   expect(chromeText).toContain('Cena')
   expect(chromeText).toContain('medián')
   expect(chromeText).not.toMatch(CYR)
+  // PB task1 §3: текстовые кнопки нижнего ряда (Filtry/Vrstvy/Moje
+  // umístění) удалены с экрана — контролы стали иконками, подписи в
+  // aria-attribute. Чешская лексика подписей (фиксирована вне локали) —
+  // присутствие + отсутствие кириллицы.
+  const ctrlAria = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.map-ctrl'))
+      .map((el) => el.getAttribute('aria-label') ?? '')
+      .join('\n'),
+  )
+  expect(ctrlAria).toContain('Filtrovat')
+  expect(ctrlAria).toContain('Vrstvy')
+  expect(ctrlAria).toContain('Geolokace')
+  expect(ctrlAria).not.toMatch(CYR)
   // Popover слоёв — отдельным проходом (в DOM только открытым).
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const layersText = (await page.locator('.map-layers').textContent()) ?? ''
@@ -255,7 +269,7 @@ test('PB10-4: i18n целы — диалог фильтров локализов
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
   // Кнопка chrome — чешская вне локали при ЛЮБОй локали проекта.
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   if (isRu(testInfo)) {

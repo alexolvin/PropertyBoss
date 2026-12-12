@@ -32,8 +32,8 @@ const META = {
 }
 
 // ppsm_stats — те же агрегаты, что питают KPI-полосу и градиентную pill.
-// PB-5 (пункт 2): квантили p02/p98 — «реалистичный» диапазон pill;
-// сырые min–max (950…2 600) остаются в KPI-полосе.
+// PB task1 §2: endpoints pill — фактические min/max (950…2 600 Kč/m²);
+// квантили p02/p98 в фикстуре — для полноты API-ряда (pill их не читает).
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -161,8 +161,12 @@ const ROOMS_OPTIONS_RU = [
 
 // --- Пункт 1: шапка — branding chrome присутствет, существующие поиск/
 // фильтры сохранены (additive-only).
+// PB task1 §1: шапка — два ряда (Valuo): ряд 1 лого+сабтйтл / справа
+// ТОЛЬКО heart; ряд 2 поиск на всю ширину / справа Filtrovat. Сегмент
+// Koupě/Pronájem и текстовая кнопка «Filtry» из шапки удалены —
+// сегмент deal-type живёт в диалоге фильтров (проверяется PB4-2/PB4-5).
 
-test('PB4-1: шапка — лого/сабтйтл/тогл/heart/Filtrovat/rounded-поиск + существующий поиск цел', async ({ page }) => {
+test('PB4-1: шапка — лого/сабтйтл/heart/Filtrovat/rounded-поиск; сегмент в шапке отсутствует', async ({ page }) => {
   pinRu(page)
   mockPB4(page)
   await page.goto('/')
@@ -170,8 +174,10 @@ test('PB4-1: шапка — лого/сабтйтл/тогл/heart/Filtrovat/rou
   const panel = page.locator('.map-header-panel')
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('propertyboss')
-  await expect(page.getByRole('button', { name: 'Koupě', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Pronájem', exact: true })).toBeVisible()
+  // PB task1 §1: сегмент deal-type в шапке отсутствует (переехал в
+  // диалог фильтров) — в шапке right-side только heart.
+  await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
   await expect(panel.locator('.map-heart')).toBeVisible()
   // 320×568: панель компактна — сабтйтл и поле поиска шапки скрыты
@@ -201,8 +207,10 @@ test('PB4-1: шапка — лого/сабтйтл/тогл/heart/Filtrovat/rou
 })
 
 // --- Пункт 1: тогл Koupě/Pronájem управляет существующим deal_type.
+// PB task1 §1: сегмент переехал из шапки в диалог «Filtrovat» —
+// открываем диалог и кликаем сегмент внутри него.
 
-test('PB4-2: тогл — Pronájem ставит deal_type=rent в API/URL, повторный клик снимает', async ({ page }) => {
+test('PB4-2: тогл в диалоге — Pronájem ставит deal_type=rent в API/URL, повторный клик снимает', async ({ page }) => {
   pinRu(page)
   const m = mockPB4(page)
   await page.goto('/')
@@ -210,36 +218,34 @@ test('PB4-2: тогл — Pronájem ставит deal_type=rent в API/URL, по
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'Pronájem', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  await dlg.getByRole('button', { name: 'Pronájem', exact: true }).click()
   await expect(page).toHaveURL(/deal_type=rent/, { timeout: 10_000 })
   await expect
     .poll(() => m.mapCalls[m.mapCalls.length - 1]?.get('deal_type'), { timeout: 10_000 })
     .toBe('rent')
-  await page.getByRole('button', { name: 'Pronájem', exact: true }).click()
+  await dlg.getByRole('button', { name: 'Pronájem', exact: true }).click()
   await expect
     .poll(() => m.mapCalls[m.mapCalls.length - 1]?.get('deal_type'), { timeout: 10_000 })
     .toBeNull()
 })
 
 // --- Пункт 2: круглые контролы; zoom работает; info-поповер открывается.
+// PB task1 §3: в правом вертикальном стеке 5 круглых контролов —
+// Geolokace/O mapě/Přiblížit/Oddálит/Vrstvy (иконка Layers).
 
-test('PB4-3: круглые контролы — locate/info/zoom+/zoom−; zoom меняет URL', async ({ page }) => {
+test('PB4-3: круглые контролы — locate/info/zoom+/zoom−/vrstvy; zoom меняет URL', async ({ page }) => {
   pinRu(page)
   mockPB4(page)
   await page.goto('/')
   await page.waitForSelector('.map-search input', { timeout: 20_000 })
-  // 320×568: колонка из 4 кнопок (~200px) не помещается под шапкой/KPI/pill
-  // на карте ~320px — на этой ширине контролы скрыты (max-[360px]:hidden),
-  // zoom и info-поповер проверяются на 390/430.
-  const small = (page.viewportSize()?.width ?? 0) < 360
   // PB-10 (пункт 1): aria-подписи контролов — чешская лексика вне локали.
-  const names = ['Geolokace', 'O mapě', 'Přiblížit', 'Oddálit']
-  if (small) {
-    for (const name of names) {
-      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
-    }
-    return
-  }
+  // PB task1 §3: стек из 5 контролов виден на любой ширине — на 320×568 он
+  // прижат под legend-pill (top-[13rem]), колонка целиком помещается на
+  // карте без наложений (замер 12.12), поэтому проверки полные везде.
+  const names = ['Geolokace', 'O mapě', 'Přiblížit', 'Oddálit', 'Vrstvy']
   for (const name of names) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
   }
@@ -255,16 +261,10 @@ test('PB4-3: круглые контролы — locate/info/zoom+/zoom−; zoom
     expect(geo.radius).toBeGreaterThanOrEqual(geo.w / 2 - 1)
     expect(geo.border).toBe('0px')
   }
-  // PB-5 (пункт 1): на ≥sm прямоугольный ряд приглушён в текстовые
-  // ссылки (прозрачные фон/обводка) — круглый край визуальный основной.
-  const rectStyle = await page
-    .getByRole('button', { name: 'Filtry', exact: true })
-    .evaluate((el) => {
-      const cs = getComputedStyle(el)
-      return { bg: cs.backgroundColor, border: cs.borderTopColor }
-    })
-  expect(rectStyle.bg).toBe('rgba(0, 0, 0, 0)')
-  expect(rectStyle.border).toBe('rgba(0, 0, 0, 0)')
+  // PB task1 §3: текстовые кнопки нижнего ряда (Filtry/Vrstvy/Moje
+  // umístění) удалены с экрана — на ≥sm остался только плавающий
+  // «Hledat v této oblasti» при смещении карты (отдельные тесты).
+  await expect(page.getByRole('button', { name: 'Filtry', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Přiblížit', exact: true }).click()
   await expect(page).toHaveURL(/zoom=12/, { timeout: 10_000 })
   const info = page.getByRole('button', { name: 'O mapě', exact: true })
@@ -294,11 +294,11 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию — включается
   // чекбоксом «Легенда отклонений» в поповере «Слои» (PB8-тесты).
   await expect(page.locator('.map-legend')).toHaveCount(0)
-  // PB-5 (пункт 2): pill показывает реалистичный диапазон квантилей
-  // p02–p98 (мок: 1 050 … 2 400 Kč/m²), а не сырые min–max (950…2 600).
-  await expect(pill).toContainText(/1\s050/)
-  await expect(pill).toContainText(/2\s400/)
-  await expect(pill).not.toContainText(/9\s50/)
+  // PB task1 §2: pill показывает фактические min/max сервера
+  // (мок: 950 … 2 600 Kč/m²), а не квантили p02–p98 (1 050 … 2 400).
+  await expect(pill).toContainText(/950/)
+  await expect(pill).toContainText(/2[\s,]600/)
+  await expect(pill).not.toContainText(/1[\s,]050/)
 })
 
 test('PB4-4b: без ppsm_stats градиентная pill скрыта; легенда отклонений opt-in', async ({ page }) => {
@@ -312,8 +312,9 @@ test('PB4-4b: без ppsm_stats градиентная pill скрыта; лег
 })
 
 // --- Пункт 1: Filtrovat открывает тот же диалог с прежними опциями.
+// PB task1 §1: в диалоге теперь и сегмент deal-type Koupě/Pronájem.
 
-test('PB4-5: Filtrovat открывает фильтры; опции «Комнаты» прежние', async ({ page }) => {
+test('PB4-5: Filtrovat открывает фильтры; сегмент deal-type в диалоге; опции «Комнаты» прежние', async ({ page }) => {
   pinRu(page)
   mockPB4(page)
   await page.goto('/')
@@ -321,6 +322,9 @@ test('PB4-5: Filtrovat открывает фильтры; опции «Комн�
   await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
+  // PB task1 §1: сегмент deal-type переехал в диалог фильтров.
+  await expect(dlg.getByRole('button', { name: 'Koupě', exact: true })).toBeVisible()
+  await expect(dlg.getByRole('button', { name: 'Pronájem', exact: true })).toBeVisible()
   await expect(dlg.getByLabel('Комнаты').locator('option')).toHaveText(ROOMS_OPTIONS_RU)
 })
 

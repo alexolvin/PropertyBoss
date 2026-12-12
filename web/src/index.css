@@ -93,13 +93,17 @@
   --valuo-olive: #a5b635;
   --valuo-pink: #f0a3b5;
   /* Data-viz (choropleth + слои карты) — theme-инвариантны; единственный
-     источник для MapPage (choroColors/choroBorder/…) и .map-grad. */
-  --pb-choro-c0: #b2d8a0;
-  --pb-choro-c1: #d8e68c;
-  --pb-choro-c2: #e9a76b;
-  --pb-choro-c3: #d94f6e;
+     источник для MapPage (choroColors/choroBorder/…) и .map-grad.
+     PB task1 §2: палитра Valuo — зелёный→жёлто-зелёный→жёлтый→оранжевый→
+     красный (5 стопов); розово-красное ядро PB-17/19/20 заменено. */
+  --pb-choro-c0: #52b374;
+  --pb-choro-c1: #87d92f;
+  --pb-choro-c2: #d1ff00;
+  --pb-choro-c3: #ffd500;
+  --pb-choro-c4: #ff3300;
   --pb-choro-border: #9aa2ac;
-  --pb-choro-region-border: #757575;
+  --pb-choro-region-border: #838383;
+  --pb-header-divider: #d8e1e3;
   --pb-map-plain-bg: #e9edf1;
   --pb-cadastral-line: #c2410c;
 }
@@ -359,23 +363,16 @@
   /* --- PB-4 (пункт 3): градиент-шкала цены — визуализация данных, не
      семантический токен UI (прецедент: палитра heatmap-color);
      градиент утилитами не выражается.
-     PB-17 (пункт 1): истинный облик Valuo — радужная шкала цен
-     green→yellow→orange→red-розовый (стопы = CHORO_COLORS MapPage);
-     направление PB-15/16 (охлаждение палитры) откатано.
-     PB-19 (пункт 2): мягкая пастельная гамма — стопы синхронизированы
-     с CHORO_COLORS MapPage; PB-20 (пункт 1): C0 — зелёно-lime
-     (#b2d8a0/#d8e68c/#e9a76b/#d94f6e). */
+     PB task1 §2: рампа Valuo green→yellow→red — 5 стопов
+     (= CHORO_COLORS MapPage), равные позиции 0/25/50/75/100%. */
   .map-grad {
-    /* PB-24 (пункт 4): явная orange-переходная секция — стопы с
-       позициями (0/40/60/80%): lime до 40%, orange-секция 60–80%
-       (переход lime→orange), red-стоп 80%+; цветовая рампа не
-       тронута (4 стопа = CHORO_COLORS, pb15/pb16/pb24). */
     background: linear-gradient(
       90deg,
       var(--pb-choro-c0) 0%,
-      var(--pb-choro-c1) 40%,
-      var(--pb-choro-c2) 60%,
-      var(--pb-choro-c3) 80%
+      var(--pb-choro-c1) 25%,
+      var(--pb-choro-c2) 50%,
+      var(--pb-choro-c3) 75%,
+      var(--pb-choro-c4) 100%
     );
   }
 

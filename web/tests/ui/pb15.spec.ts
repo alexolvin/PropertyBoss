@@ -1,9 +1,9 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
 // Last modified: 2026-12-09
 // PB-15 — приёмочные тесты четырёх пунктов:
-// 1. палитра: заливка data-зон — в десатурированной рампе CHORO_COLORS
-//    (HSL-насыщенность стоп < 0.20; верхний стоп — тёплый rose-gray,
-//    НЕ красный/розовый); legend-градиент (.map-grad) = та же рампа;
+// 1. палитра: заливка data-зон — в рампе CHORO_COLORS (PB task1 §2:
+//    Valuo green→yellow-green→yellow→orange→true-red, 5 стопов);
+//    legend-градиент (.map-grad) = та же рампа (5 стопов);
 // 2. покрытие: зона count=0 крашена самым светлым tint CHORO_NODATA
 //    (белые «дырки» закрыты); choropleth читает districts_all (ВСЕ
 //    CZ-муниципалитеты, включая count=0), старый ряд districts —
@@ -69,33 +69,40 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа PB-17 (пункт 1) — как CHORO_COLORS/CHORO_NODATA в MapPage:
-// радужная шкала green→yellow→orange→red-розовый (истинный Valuo;
-// hue-позиции из Valuo-рампы PB-6, верхний стоп — розово-красный).
+// Рампа PB task1 §2 — как CHORO_COLORS/CHORO_NODATA в MapPage:
+// палитра Valuo green→yellow-green→yellow→orange→true-red (5 стопов;
+// розово-красное ядро PB-17/19/20 заменено на истинный красный).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
-  [216, 230, 140], // C1 #d8e68c (PB-19: светло-жёлто-зелёный)
-  [233, 167, 107], // C2 #e9a76b (PB-19: мягкий песочный оранжевый)
-  [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
+  [82, 179, 116], // C0 #52b374 (зелёный; nodata)
+  [135, 217, 47], // C1 #87d92f (лайм)
+  [209, 255, 0], // C2 #d1ff00 (жёлто-жёлтый)
+  [255, 213, 0], // C3 #ffd500 (жёлтый)
+  [255, 51, 0], // C4 #ff3300 (истинно-красное ядро)
 ]
 // PB-16 (пункт 2) сохранён: nodata = C0 рампы — зоны count=0 неотличимы
-// от самых дешёвых (белых «дырок» нет); C0 — нижний стоп рампы (PB-20:
-// светлый зелёно-lime).
-const NODATA_RGB: [number, number, number] = [178, 216, 160] // #b2d8a0
+// от самых дешёвых (белых «дырок» нет); C0 — нижний стоп рампы (зелёный).
+const NODATA_RGB: [number, number, number] = [82, 179, 116] // #52b374
 
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND15 = {
-  c0: [195, 223, 182],
-  c1: [223, 234, 167],
-  c2: [236, 187, 142],
-  c3: [224, 121, 144],
-  nodata: [195, 223, 182],
+  c0: [123, 196, 149],
+  c1: [162, 224, 97],
+  c2: [218, 253, 62],
+  c3: [252, 221, 62],
+  c4: [252, 100, 62],
+  nodata: [123, 196, 149],
 } as const
 
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп
 // рампы (blend); инвариант hull сохранён как страховка.
-const RAMP_BLENDS: Array<readonly number[]> = [BLEND15.c0, BLEND15.c1, BLEND15.c2, BLEND15.c3]
+const RAMP_BLENDS: Array<readonly number[]> = [
+  BLEND15.c0,
+  BLEND15.c1,
+  BLEND15.c2,
+  BLEND15.c3,
+  BLEND15.c4,
+]
 function inRampHull(s: readonly number[], tol = 28): boolean {
   return RAMP_BLENDS.some((w) => near(s, w, tol))
 }
@@ -174,7 +181,8 @@ const near = (got: readonly number[], want: readonly number[], tol = 8): boolean
   want.every((w, i) => Math.abs(got[i] - w) <= tol)
 
 // HSL-насыщенность (S) и тон (H) для rgb-кортежа — проверка hue-семейств
-// радужной рампы PB-17 (зелёный/жёлтый/оранжевый/розово-красный).
+// рампы Valuo PB task1 §2 (зелёный/жёлто-зелёный/жёлтый/оранжевый/
+// истинно-красный).
 function hslS([r, g, b]: readonly number[]): number {
   const max = Math.max(r, g, b)
   const min = Math.min(r, g, b)
@@ -242,10 +250,10 @@ function mockPB15(page: Page, fx: Fixture) {
 // CHORO_NODATA. Старый ряд districts — БЕЗ z4/z5: если фронт откатится
 // на districts, квантилей будет 3 (<4 → fallback dev_class) и пиксели
 // не совпадут с рампой — тест ловит регрессию.
-// Сглаживание (ядро PB-15/PB-16, R=60 км) сохраняет порядок цен:
-// z1 900000→~609k, z2 400000→~591k, z3 200000→~633k, z5 100000→~363k —
-// квантили b25/b50/b75/bmax расщеплены; PB-16 interpolate: полосы
-// лежат где-то в рампе (lerp), z4 (count=0) — C0.
+// Сглаживание (ядро PB-17, R=10 км, своё ×10) сохраняет порядок цен:
+// z1 900000→~853k, z2 400000→~417k, z3 200000→~229k, z5 100000→100k —
+// квантили b20/b40/b60/b80 (177k/267k/379k/591k) расщеплены:
+// z1→C4, z2→C3, z3→C1, z5→C0; z4 (count=0) — C0 nodata.
 const BANDS_F1 = [
   { id: 1, y0: 50.085, y1: 50.13 },
   { id: 2, y0: 50.05, y1: 50.085 },
@@ -276,13 +284,12 @@ const FX1: Fixture = {
 }
 
 // --- Фикстура F2 (пункт 3): соседние видимые полосы z1/z2 с РАЗНЫМИ
-// raw-ценами (900000 против 100000 — без сглаживания это high/low рядом,
-// разные квартильные корзины). z2 — count=1, z1 — count=400: ядро
-// (w·count, своё ×0.5, R=60 км) тянет z2 к цене z1: ppsm_smooth
-// z1 ≈ 898k, z2 ≈ 899k — обе ≥ b75 (≈720k) → обе ≈ C3, пиксель без
-// скачка. Остальные 6 зон — за кадром (юг); соседние южные пары
-// (шаг 0.4° ≈ 44.5 км < R) взаимодействуют слабо (w ≈ 0.33), квантили
-// расщеплены.
+// raw-ценами (900000 против 100000 — high/low рядом). Лёгкое
+// сглаживание (R=10 км, своё ×10) не стирает собственное значение:
+// ppsm_smooth z1 ≈ 850k (≥ b80 660k → C4), z2 ≈ 150k (< b20 240k →
+// C0) — шаг между соседями виден (Valuo красит per-municipality).
+// Остальные 6 зон — за кадром (юг, шаг ≥0.4° ≈ 44.5 км > R —
+// взаимодействия нет); квантили b20/b40/b60/b80 = 240k/380k/520k/660k.
 const BANDS_F2 = [
   { id: 1, y0: 50.085, y1: 50.13 },
   { id: 2, y0: 50.05, y1: 50.085 },
@@ -362,10 +369,10 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
     return got
   }
 
-  // Пункт 1 (a): заливка data-зон — радужная рампа (PB-17): пиксель
+  // Пункт 1 (a): заливка data-зон — рампа Valuo (PB task1 §2): пиксель
   // каждой видимой data-полосы = точный стоп рампы (step per-
-  // municipality): полоса 1 (high) — C3 розово-красный, 2 — C2
-  // оранжевый, 3 — C1 жёлтый.
+  // municipality): полоса 1 (high) — C4 истинно-красный, 2 — C3
+  // оранжевый, 3 — C1 жёлто-зелёный.
   test('PB15-2: заливка data-зон — радужная рампа (точные стопы)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, FX1, [1, 2, 3, 4, 5])
     const shot = await canvasShot(page)
@@ -377,17 +384,15 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
       expect(near(s, [244, 245, 247], 8), `заливка ${name} НЕ голый basemap`).toBe(false)
       expect(inRampHull(s), `заливка ${name} в hull рампы (≤28 от ближайшего стопа)`).toBe(true)
     }
-    expect(near(b1, BLEND15.c3, 8), 'полоса 1 (high) — C3 розово-красный').toBe(true)
-    expect(near(b2, BLEND15.c2, 8), 'полоса 2 — C2 оранжевый').toBe(true)
-    expect(near(b3, BLEND15.c1, 8), 'полоса 3 — C1 жёлтый').toBe(true)
-    expect(hslH(b1), 'C3 hue — розово-красный 330–360°').toBeGreaterThanOrEqual(330)
-    expect(hslH(b1)).toBeLessThanOrEqual(360)
-    expect(hslH(b2), 'C2 hue — оранжевый 15–35°').toBeGreaterThanOrEqual(15)
-    expect(hslH(b2)).toBeLessThanOrEqual(35)
-    // PB-19 (пункт 2): C1 — светло-жёлто-зелёный стоп (≈69°),
-    // диапазон hue расширен под новые стопы.
-    expect(hslH(b3), 'C1 hue — жёлто-зелёный 60–80°').toBeGreaterThanOrEqual(60)
-    expect(hslH(b3)).toBeLessThanOrEqual(80)
+    expect(near(b1, BLEND15.c4, 8), 'полоса 1 (high) — C4 истинно-красный').toBe(true)
+    expect(near(b2, BLEND15.c3, 8), 'полоса 2 — C3 оранжевый').toBe(true)
+    expect(near(b3, BLEND15.c1, 8), 'полоса 3 — C1 жёлто-зелёный').toBe(true)
+    expect(hslH(b1), 'C4 hue — истинно-красный ≤20°').toBeLessThanOrEqual(20)
+    expect(hslH(b2), 'C3 hue — жёлтый 45–55°').toBeGreaterThanOrEqual(45)
+    expect(hslH(b2)).toBeLessThanOrEqual(55)
+    // PB task1 §2: C1 — жёлто-зелёный стоп (≈80°).
+    expect(hslH(b3), 'C1 hue — жёлто-зелёный 70–90°').toBeGreaterThanOrEqual(70)
+    expect(hslH(b3)).toBeLessThanOrEqual(90)
   })
 
   // Пункт 2: зона count=0 — C0 зелёный конец рампы (без белых
@@ -400,12 +405,12 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
     // (case-враппер, без lerp): near с tol 4 (рендер-раундинг ±2).
     expect(near(b4, BLEND15.nodata, 4), 'полоса 4 (count=0) — CHORO_NODATA = C0').toBe(true)
     expect(near(b4, [244, 245, 247], 8), 'полоса 4 НЕ голый basemap (нет белой дырки)').toBe(false)
-    expect(hslH(b4), 'C0 hue — зелёно-lime 90–115°').toBeGreaterThanOrEqual(90)
-    expect(hslH(b4)).toBeLessThanOrEqual(115)
+    expect(hslH(b4), 'C0 hue — зелёный 130–150°').toBeGreaterThanOrEqual(130)
+    expect(hslH(b4)).toBeLessThanOrEqual(150)
   })
 
   // Пункт 3 (PB-17 пункт 2): лёгкое сглаживание (своё ×10) — соседние
-  // high/low raw-зоны крашутся ПО СВОИМ корзинам: полоса 1 (high) — C3,
+  // high/low raw-зоны крашутся ПО СВОИМ корзинам: полоса 1 (high) — C4,
   // полоса 2 (low raw) — C0; шаг между соседями видим (Valuo красит
   // per-municipality, «слитная поверхность» не цель).
   test('PB15-4: лёгкое сглаживание — шаг high/low по собственным корзинам', async ({ page }, testInfo) => {
@@ -413,18 +418,18 @@ test.describe('PB-15 choropleth palette, coverage, smoothing', () => {
     const shot = await canvasShot(page)
     const b1 = shot.px(195, 169)
     const b2 = shot.px(195, 338)
-    expect(near(b1, BLEND15.c3), 'полоса 1 (high) — C3').toBe(true)
+    expect(near(b1, BLEND15.c4), 'полоса 1 (high) — C4').toBe(true)
     expect(near(b2, BLEND15.c0), 'полоса 2 (low raw) — C0: своё значение сохранено').toBe(true)
     const step = Math.hypot(b1[0] - b2[0], b1[1] - b2[1], b1[2] - b2[2])
     expect(step, 'шаг между соседними полосами видим (>50)').toBeGreaterThan(50)
   })
 })
 
-// Пункты 1 (d) + 1 (a): legend-градиент — та же радужная рампа (PB-17):
-// computed background-image = 4 стопы RAMP_RGB (точное совпадение);
-// каждая saturated (sat > 0.4); порядок hue green→yellow→orange→
-// red-розовый; верхний стоп — розово-красный (hue 330–360°).
-test('PB15-1: legend-градиент = радужная рампа (4 стопа, розово-красный верх)', async ({ page }, testInfo) => {
+// Пункты 1 (d) + 1 (a): legend-градиент — та же рампа Valuo (PB task1 §2):
+// computed background-image = 5 стопов RAMP_RGB (точное совпадение);
+// каждая saturated (sat > 0.4); порядок hue green→yellow-green→yellow→
+// orange→true-red; верхний стоп — истинно-красный (hue ≤20°).
+test('PB15-1: legend-градиент = рампа Valuo (5 стопов, истинно-красный верх)', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB15(page, FX1)
   await page.goto('/')
@@ -435,22 +440,22 @@ test('PB15-1: legend-градиент = радужная рампа (4 стоп�
     Number(m[2]),
     Number(m[3]),
   ])
-  expect(stops.length, `градиент должен иметь 4 стопы, получено ${stops.length} (${bg})`).toBe(4)
+  expect(stops.length, `градиент должен иметь 5 стопов, получено ${stops.length} (${bg})`).toBe(5)
   stops.forEach((s, i) => {
     expect(near(s, RAMP_RGB[i], 0), `стопа ${i} legend-градиента = CHORO_COLORS`).toBe(true)
-    expect(hslS(s), `стопа ${i} насыщена (sat > 0.4)`).toBeGreaterThan(0.4)
+    expect(hslS(s), `стопа ${i} насыщена (sat > 0.35)`).toBeGreaterThan(0.35)
   })
-  // Порядок радуги: green → yellow → orange → red-розовый.
+  // Порядок палитры Valuo: green → yellow-green → yellow → orange → true-red.
   const hues = stops.map((s) => hslH(s))
-  expect(hues[0], `C0 hue ${hues[0]}° — зелёно-lime 90–115°`).toBeGreaterThanOrEqual(90)
-  expect(hues[0]).toBeLessThanOrEqual(115)
-  // PB-19 (пункт 2): C1 — светло-жёлто-зелёный стоп (≈69°).
-  expect(hues[1], `C1 hue ${hues[1]}° — жёлто-зелёный 60–80°`).toBeGreaterThanOrEqual(60)
-  expect(hues[1]).toBeLessThanOrEqual(80)
-  expect(hues[2], `C2 hue ${hues[2]}° — оранжевый 15–35°`).toBeGreaterThanOrEqual(15)
-  expect(hues[2]).toBeLessThanOrEqual(35)
-  const h = hues[3]
-  expect(h, `верхний стоп hue ${h}° — розово-красный 330–360°`).toBeGreaterThanOrEqual(330)
-  expect(h).toBeLessThanOrEqual(360)
-  expect(hslS(NODATA_RGB), 'nodata C0 — насыщенный зелёный').toBeGreaterThan(0.4)
+  expect(hues[0], `C0 hue ${hues[0]}° — зелёный 130–150°`).toBeGreaterThanOrEqual(130)
+  expect(hues[0]).toBeLessThanOrEqual(150)
+  expect(hues[1], `C1 hue ${hues[1]}° — жёлто-зелёный 70–90°`).toBeGreaterThanOrEqual(70)
+  expect(hues[1]).toBeLessThanOrEqual(90)
+  expect(hues[2], `C2 hue ${hues[2]}° — жёлто-жёлтый 65–75°`).toBeGreaterThanOrEqual(65)
+  expect(hues[2]).toBeLessThanOrEqual(75)
+  expect(hues[3], `C3 hue ${hues[3]}° — жёлтый 45–55°`).toBeGreaterThanOrEqual(45)
+  expect(hues[3]).toBeLessThanOrEqual(55)
+  const h = hues[4]
+  expect(h <= 20 || h >= 340, `верхний стоп hue ${h}° — истинно-красный ≤20°/≥340°`).toBe(true)
+  expect(hslS(NODATA_RGB), 'nodata C0 — насыщенный зелёный').toBeGreaterThan(0.35)
 })

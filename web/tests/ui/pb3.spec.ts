@@ -168,7 +168,7 @@ test('PB3-1: комнаты — «6+» добавлена в конец, фил�
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
   // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали.
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   const sel = dlg.getByLabel('Комнаты')
   // Additive-only: существующие опции и порядок сохранены, новые — в конце.
@@ -197,7 +197,7 @@ test('PB3-2: комнаты — kk-нотация выбираема и филь
   for (const value of ['1kk', '2plus1', '5kk']) {
     if (await page.getByRole('dialog').isHidden()) {
       // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали.
-      await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+      await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
     }
     const dlg = page.getByRole('dialog')
     const sel = dlg.getByLabel('Комнаты')
@@ -221,7 +221,7 @@ test('PB3-3: состояние — «до реконструкции» выби
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
   // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали.
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   const sel = dlg.getByLabel('Состояние')
   await expect(sel.locator('option')).toHaveText([
@@ -258,7 +258,7 @@ test('PB3-4: deep-link — rooms=6plus и condition=preReconstruction восст
     )
     .toBe(true)
   // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали.
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByLabel('Комнаты')).toHaveValue('6plus')
   await expect(dlg.getByLabel('Состояние')).toHaveValue('preReconstruction')
@@ -292,7 +292,7 @@ test('PB3-6: регрессия — числовое rooms=3 выбираемо 
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
   // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали.
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByLabel('Комнаты').selectOption('3')
   await dlg.getByRole('button', { name: 'Применить' }).click()

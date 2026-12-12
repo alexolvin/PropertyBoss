@@ -300,14 +300,17 @@ test('PB1-2: фильтры — применение даёт параметры
     .toBeGreaterThan(0)
   // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
   // сам диалог остаётся локализованным (i18n ru/en сохранены).
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg).toBeVisible()
   await expect(dlg).toHaveAttribute('aria-label', 'Фильтры')
+  // PB task1 §1: сделка — сегмент Koupě/Pronájem в диалоге (селекта
+  // «Сделка» больше нет); клик ставит deal_type=sale сразу (URL +
+  // синхронизация черновика — «Применить» выбор не затирает).
+  await dlg.getByRole('button', { name: 'Koupě', exact: true }).click()
   // Select'ы внутри <label> без aria-label: текст label включает
   // option'ы, поэтому точное совпадение невозможно — поиск по
   // подстроке (имена уникальны в рамках диалога).
-  await dlg.getByLabel('Сделка').selectOption('sale')
   await dlg.getByLabel('Тип объекта').selectOption('flat')
   await dlg.getByLabel('Цена, мин (CZK)', { exact: true }).fill('1000000')
   await dlg.getByLabel('Цена, макс (CZK)', { exact: true }).fill('5000000')
@@ -353,7 +356,7 @@ test('PB1-2: фильтры — невалидный диапазон блоки
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByLabel('Цена, мин (CZK)', { exact: true }).fill('5000000')
   await dlg.getByLabel('Цена, макс (CZK)', { exact: true }).fill('1000000')
@@ -440,7 +443,7 @@ test('PB1-4: deep-link — мусор отбрасывается, «назад»
     .poll(() => m.mapCalls.some((c) => c.get('condition') === 'good'), { timeout: 10_000 })
     .toBe(true)
   // Применение фильтра — push в историю навигации.
-  await page.getByRole('button', { name: 'Filtry', exact: true }).click()
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.getByLabel('Состояние').selectOption('renovated')
   await dlg.getByRole('button', { name: 'Применить' }).click()

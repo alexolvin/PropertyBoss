@@ -8,10 +8,11 @@
 // 2. frosted-шапка: PB-12 bg-card/50 + backdrop-blur-lg; PB-13 ослаблена
 //    до bg-card/30 + blur-sm (надписи карты читаются сквозь панель);
 //    функциональность шапки сохранена;
-// 3. chrome-parity: порядок правых контролов segment → Filtrovat →
-//    heart; endpoint-значения легенды ПО ОБЕ СТОРОНЫ градиента с
-//    единицей; borderless-поиск с trailing «×» (PB-13: видна всегда,
-//    disabled при пустом input).
+// 3. chrome-parity: PB task1 §1 — шапка двухрядная; правые контролы:
+//    heart (ряд 1) + Filtrovat (ряд 2), сегмент Koupě/Pronájem переехал
+//    в диалог фильтров; endpoint-значения легенды ПО ОБЕ СТОРОНЫ
+//    градиента с единицей; borderless-поиск с trailing «×» (PB-13:
+//    видна всегда, disabled при пустом input).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -41,7 +42,9 @@ const META = {
   },
 }
 
-// Квантили как у Valuo (30 129 … 104 041 Kč/m²) — endpoints legend-pill.
+// PB task1 §2: endpoints legend-pill — фактические min/max сервера
+// (950 … 2 600 Kč/m²); p02/p98 в фикстуре — для полноты API-ряда (pill
+// их не читает).
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -162,19 +165,17 @@ test('PB12-1: choropleth читает districts — geojson по district-id', a
   expect([...ids].sort((a, b) => a - b)).toEqual([1, 2])
 })
 
-// --- Пункт 2: frosted-шапка — фон читается сквозь (bg-card/50 +
-// backdrop-blur-lg); функциональность шапки цела.
+// --- Пункт 2: белая шапка (Valuo) — сплошной белый фон, без blur;
+// функциональность шапки цела.
 
-test('PB12-2: frosted-шапка — bg-card/30 + blur-sm, функциональность цела', async ({ page }, testInfo) => {
+test('PB12-2: белая шапка — bg-card + без blur, функциональность цела', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // Альфа фона — хвост «0.3)» (Chrome сериализует color-mix как
-  // rgba()/oklab()/color(srgb …)); blur — применённый backdrop-blur-sm
-  // (Tailwind v4: --blur-sm = 8px; PB-13 ослабил lg→sm, надписи
-  // карты читаются сквозь панель).
+  // Сплошной белый фон (Valuo header) — без альфа-канала и без
+  // backdrop-blur.
   const styles = await header.evaluate((el) => {
     const cs = getComputedStyle(el)
     return {
@@ -182,8 +183,8 @@ test('PB12-2: frosted-шапка — bg-card/30 + blur-sm, функционал�
       blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
     }
   })
-  expect(styles.bg, `backgroundColor должен быть bg-card/30 (альфа 0.3), получено ${styles.bg}`).toMatch(/0\.3\)$/)
-  expect(styles.blur).toContain('blur(8px)')
+  expect(styles.bg, `backgroundColor должен быть сплошным белым, получено ${styles.bg}`).toMatch(/^rgb\(255, 255, 255\)$/)
+  expect(styles.blur === '' || styles.blur === 'none').toBe(true)
   // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
@@ -191,28 +192,33 @@ test('PB12-2: frosted-шапка — bg-card/30 + blur-sm, функционал�
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
 })
 
-// --- Пункт 3: порядок правых контролов как у Valuo —
-// segment → Filtrovat → heart (DOM-порядок; класс-инварианты целы).
+// --- Пункт 3: правые контролы шапки как у Valuo — PB task1 §1: шапка
+// двухрядная; в ряду 1 справа heart, в ряду 2 справа Filtrovat. Сегмент
+// Koupě/Pronájem переехал в диалог фильтров (в шапке отсутствует).
 
-test('PB12-3: порядок правых контролов — segment → Filtrovat → heart', async ({ page }, testInfo) => {
+test('PB12-3: правые контролы шапки — heart (ряд 1) + Filtrovat (ряд 2); сегмент переехал в диалог', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
+  // PB task1 §1: сегмент deal-type Koupě/Pronájem переехал в диалог
+  // фильтров — в шапке отсутствует.
+  await expect(header.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
   const seq = await header.evaluate((el) => {
-    const seg = el.querySelector('[role="group"][aria-label="Prodej / pronájem"]')
     const filt = el.querySelector('button[aria-label="Filtrovat"]')
     const heart = el.querySelector('.map-heart')
-    const found = [seg, filt, heart].filter(Boolean).length
-    const nodes = el.querySelectorAll('[role="group"], button[aria-label="Filtrovat"], .map-heart')
+    const found = [filt, heart].filter(Boolean).length
+    const nodes = el.querySelectorAll('button[aria-label="Filtrovat"], .map-heart')
     return {
       found,
-      order: Array.from(nodes).map((n) => (n === seg ? 'segment' : n === filt ? 'filtrovat' : 'heart')),
+      order: Array.from(nodes).map((n) => (n === heart ? 'heart' : 'filtrovat')),
     }
   })
-  expect(seq.found).toBe(3)
-  expect(seq.order).toEqual(['segment', 'filtrovat', 'heart'])
+  expect(seq.found).toBe(2)
+  // DOM-порядок двухрядной шапки: heart (ряд 1) раньше Filtrovat (ряд 2).
+  expect(seq.order).toEqual(['heart', 'filtrovat'])
 })
 
 // --- Пункт 3: legend endpoints — значения ПО ОБЕ СТОРОНЫ градиента,
@@ -231,12 +237,12 @@ test('PB12-4: legend endpoints — значения по обе стороны �
   const gradSpan = spans.nth(1)
   const maxSpan = spans.nth(2)
   await expect(gradSpan).toHaveClass(/map-grad/)
-  // Endpoint-значения с единицей — квантили p02/p98 (мок: 30 129 и
-  // 104 041). Разделитель тысяч зависит от локали проекта (ru: пробел/
-  // узкий пробел, en: запятая) — принимается любой из них.
-  await expect(minSpan).toContainText(/30[\s,]129/)
+  // PB task1 §2: endpoint-значения с единицей — фактические min/max
+  // сервера (мок: 950 и 2 600 Kč/m²). Разделитель тысяч зависит от локали
+  // проекта (ru: пробел/узкий пробел, en: запятая) — принимается любой.
+  await expect(minSpan).toContainText(/950/)
   await expect(minSpan).toContainText('Kč/m²')
-  await expect(maxSpan).toContainText(/104[\s,]041/)
+  await expect(maxSpan).toContainText(/2[\s,]600/)
   await expect(maxSpan).toContainText('Kč/m²')
   // Горизонтальный порядок: min → градиент → max.
   const b0 = await minSpan.boundingBox()

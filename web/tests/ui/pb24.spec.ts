@@ -1,7 +1,7 @@
 // Last modified: 2026-12-10
 // PB-22 §4 — палитра + типографика:
 // 1. Палитра Valuo := CSS-токены :root (index.css) — 14 --valuo-* +
-//    8 --pb-* (choro/borders/map/cadastral для слоёв MapPage);
+//    9 --pb-* (choro c0..c4/borders/map/cadastral для слоёв MapPage);
 // 2. Типографика: body Montserrat 14px (Valuo §0.5/§4); легенда-
 //    градиент (.map-grad) и disabled-state кнопки сайдбара читаются
 //    из токенов; пины 12px (§2) и сайдбар (§3) — регрессия pb22/pb23;
@@ -243,7 +243,8 @@ async function cssOf(page: Page, selector: string, prop: string): Promise<string
   return page.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
 }
 
-// Палитра владельца §4(а): 14 Valuo-токенов + 8 токенов слоёв карты.
+// Палитра владельца §4(а): 14 Valuo-токенов + 9 токенов слоёв карты
+// (PB task1 §2: choro-растра на 5 стопов c0..c4).
 const TOKENS: Record<string, string> = {
   '--valuo-red-light': '#ff7585',
   '--valuo-yellow-light': '#ffeeb4',
@@ -259,18 +260,19 @@ const TOKENS: Record<string, string> = {
   '--valuo-ink': '#0f2830',
   '--valuo-dark-teal': '#014751',
   '--valuo-white': '#ffffff',
-  '--pb-choro-c0': '#b2d8a0',
-  '--pb-choro-c1': '#d8e68c',
-  '--pb-choro-c2': '#e9a76b',
-  '--pb-choro-c3': '#d94f6e',
+  '--pb-choro-c0': '#52b374',
+  '--pb-choro-c1': '#87d92f',
+  '--pb-choro-c2': '#d1ff00',
+  '--pb-choro-c3': '#ffd500',
+  '--pb-choro-c4': '#ff3300',
   '--pb-choro-border': '#9aa2ac',
-  '--pb-choro-region-border': '#757575',
+  '--pb-choro-region-border': '#838383',
   '--pb-map-plain-bg': '#e9edf1',
   '--pb-cadastral-line': '#c2410c',
 }
 
 test.describe('PB-22 §4 — палитра и типографика', () => {
-  // Пункт 1: палитра Valuo := токены :root — все 22 значения
+  // Пункт 1: палитра Valuo := токены :root — все 23 значения
   // резолвятся и совпадают со спецификацией владельца.
   test('PB24-1: токены палитры :root := Valuo', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
@@ -286,13 +288,14 @@ test.describe('PB-22 §4 — палитра и типографика', () => {
     // Body: Montserrat (гарнитура chrome PB-5) + 14px (Valuo §0.5/§4).
     expect(await cssOf(page, 'body', 'font-size')).toBe('14px')
     expect(await cssOf(page, 'body', 'font-family')).toContain('Montserrat')
-    // Легенда-градиент: стопы = токены --pb-choro-c0..c3 (computed
+    // Легенда-градиент: стопы = токены --pb-choro-c0..c4 (computed
     // резолвит var() в rgb).
     const grad = await cssOf(page, '.map-grad', 'background-image')
-    expect(grad).toContain('rgb(178, 216, 160)')
-    expect(grad).toContain('rgb(216, 230, 140)')
-    expect(grad).toContain('rgb(233, 167, 107)')
-    expect(grad).toContain('rgb(217, 79, 110)')
+    expect(grad).toContain('rgb(82, 179, 116)')
+    expect(grad).toContain('rgb(135, 217, 47)')
+    expect(grad).toContain('rgb(209, 255, 0)')
+    expect(grad).toContain('rgb(255, 213, 0)')
+    expect(grad).toContain('rgb(255, 51, 0)')
     // Сайдбар: disabled «Doplnit údaje» — grey-light из токена.
     // Estimate-пины — по district'ам с dev_class (моки: above + near).
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })

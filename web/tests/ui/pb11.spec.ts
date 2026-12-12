@@ -10,8 +10,8 @@
 // 2. полупрозрачность шапки: фон .map-header-panel — translucent
 //    (PB-11: bg-card/70; PB-12: bg-card/50 + blur-lg; PB-13 ослаблена
 //    до bg-card/30 + blur-sm — надписи карты читаются сквозь панель),
-//    вся функциональность шапки (вордмарк, поиск, сегмент, heart,
-//    Filtrovat) сохранена.
+//    функциональность шапки (вордмарк, поиск, heart, Filtrovat) сохранена;
+//    PB task1 §1: сегмент Koupě/Pronájem переехал в диалог фильтров.
 // Additive-only: areas в ответе API не удалены, чекбоксы не удалены.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -198,18 +198,17 @@ test('PB11-2: маркеры opt-in — чекбокс включает и ск�
   await expect(page.locator('.map-pin')).toHaveCount(0, { timeout: 10_000 })
 })
 
-// --- Пункт 2: шапка полупрозрачна (Valuo) и функциональность цела.
+// --- Пункт 2: шапка — сплошная белая полоса (Valuo: белый header с
+// тенью), функциональность цела.
 
-test('PB11-3: шапка translucent (bg-card/30 + blur), функциональность цела', async ({ page }, testInfo) => {
+test('PB11-3: шапка opaque-white (Valuo), функциональность цела', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB11(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // Полупрозрачность: фон с альфой 0.3 (PB-13 ослабил с 0.5 — надписи
-  // карты читаются сквозь; Chrome сериализует color-mix как
-  // rgba()/oklab()/color(srgb …) — утверждаем хвост «0.3)») и
-  // применённый backdrop-blur.
+  // Сплошная белая подложка (Valuo header = белый блок с тенью):
+  // backgroundColor без альфа-KANALA и без backdrop-blur.
   const styles = await header.evaluate((el) => {
     const cs = getComputedStyle(el)
     return {
@@ -217,15 +216,16 @@ test('PB11-3: шапка translucent (bg-card/30 + blur), функциональ
       blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
     }
   })
-  expect(styles.bg, `backgroundColor должен быть полупрозрачным (альфа 0.3), получено ${styles.bg}`).toMatch(/0\.3\)$/)
-  expect(styles.blur).toContain('blur')
-  // Функциональность сохранена: вордмарк, поиск, сегмент, heart, Filtrovat.
+  expect(styles.bg, `backgroundColor должен быть сплошным белым, получено ${styles.bg}`).toMatch(/^rgb\(255, 255, 255\)$/)
+  expect(styles.blur === '' || styles.blur === 'none').toBe(true)
+  // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
-  const rent = header.getByRole('button', { name: 'Pronájem', exact: true })
-  await expect(rent).toBeVisible()
-  await rent.click()
-  await expect(rent).toHaveAttribute('aria-pressed', 'true')
+  // PB task1 §1: сегмент deal-type Koupě/Pronájem переехал из шапки в
+  // диалог фильтров — в шапке отсутствует (функционал сегмента
+  // утверждается в pb4-2/pb7-2/pb27-3 внутри диалога).
+  await expect(header.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
   await expect(header.locator('.map-heart')).toBeVisible()
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
 })

@@ -2,21 +2,20 @@
 // Last modified: 2026-12-10
 // PB-24 — приёмочные тесты palette-polish choropleth country
 // (рычаг country 8→9), четыре пункта:
-// 1. binning: orange/red зарезервированы за пиковым ядром — C2 только
-//    near-top (≥75% top-1); ранжированный second, далёкий от top
-//    (ratio < 0.75), понижен в C1 (лайм; зафиксировано pb18-1/pb19-1).
-//    Здесь зафиксирована ДРУГАЯ сторона правила: second с ratio ≥ 0.75
-//    по-прежнему получает C2 — порог относительный (квантилизация
-//    ранга), а не «вне top — всё лайм»;
+// 1. binning: красный зарезервирован за топ-регионом (C4), оранжевый —
+//    за near-top (C3, ≥75% top-1); ранжированный second, далёкий от
+//    top (ratio < 0.75), понижен в C1 (лайм; зафиксировано pb18-1/
+//    pb19-1). Здесь зафиксирована ДРУГАЯ сторона правила: second с
+//    ratio ≥ 0.75 по-прежнему получает C3 (оранжевый) — порог
+//    относительный (квантилизация ранга), а не «вне top — всё лайм»;
 // 2. подпись «Česko» — крупная чёрная жирная с белой обводкой
 //    (.map-cesko): --foreground + 8-направленный halo --valuo-white,
 //    text-2xl (24px) extrabold (800);
 // 3. pill Koupě/Pronájem — активный сегмент белый highlight
-//    (.map-deal-seg-active: --valuo-white + лёгкая тень), не bg-card;
-// 4. legend-градиент — явная orange-переходная секция: стопы на
-//    позициях 0/40/60/80% (широкая lime-база, сжатый красный пик
-//    в 80%+);
-//    цвета = CHORO_COLORS (pb15/pb16/pb24).
+//    (.map-deal-seg-active: --valuo-white + лёгкая тень), не bg-card
+//    (PB task1 §1: сегмент переехал из шапки в диалог фильтров);
+// 4. legend-градиент — палитра Valuo из 5 стопов на позициях
+//    0/25/50/75/100%; цвета = CHORO_COLORS (pb15/pb16/pb24).
 // Пиксельные проверки — canvas-скриншот + минимальный PNG-декодер
 // (прецедент PB-6..PB-19); проекция эмпирическая (z7, центр
 // [15.0, 49.82]: границы регионов → CSS y ≈ 75/216/357/498/639;
@@ -75,12 +74,14 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа — как CHORO_COLORS/CHORO_NODATA в MapPage (PB-19/PB-20).
+// Рампа PB task1 §2 — как CHORO_COLORS/CHORO_NODATA в MapPage:
+// палитра Valuo green→yellow-green→yellow→orange→true-red (5 стопов).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [178, 216, 160], // C0 #b2d8a0
-  [216, 230, 140], // C1 #d8e68c
-  [233, 167, 107], // C2 #e9a76b
-  [217, 79, 110], // C3 #d94f6e
+  [82, 179, 116], // C0 #52b374 (зелёный; nodata)
+  [135, 217, 47], // C1 #87d92f (лайм)
+  [209, 255, 0], // C2 #d1ff00 (жёлто-жёлтый)
+  [255, 213, 0], // C3 #ffd500 (жёлтый)
+  [255, 51, 0], // C4 #ff3300 (истинно-красное ядро)
 ]
 
 // hex-токен → 'rgb(r, g, b)' (прецедент hexToRgb в pb13/pb14).
@@ -172,7 +173,7 @@ interface Fixture {
 
 // Региональные полосы (зум страны): геометрия PB-18/PB-19 — 5 регионов
 // по 0.5° широты. Значения PB-24: vals(med) = 100k/400k/700k/900k →
-// top 900k (102) C3; nearTop 675k: 700k (103, ratio 0.78) — C2
+// top 900k (102) C4; nearTop 675k: 700k (103, ratio 0.78) — C3
 // (контроль: near-top сохраняет orange); p25 325k: 400k (101,
 // ratio 0.44) — C1 (понижение second); 105 (100k) — C0; 104 count=0 —
 // nodata C0.
@@ -303,16 +304,16 @@ test.describe('PB-24 choropleth country — binning near-top (пункт 1)', ()
     return { px: (cssX, cssY) => img.px(Math.floor(cssX * rx), Math.floor(cssY * ry)) }
   }
 
-  test('PB27-1: binning — C2 только near-top; second ratio < 0.75 понижен в C1', async ({ page }, testInfo) => {
+  test('PB27-1: binning — C3 только near-top; second ratio < 0.75 понижен в C1', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     const shot = await canvasShot(page)
     // vals(med) = 100k/400k/700k/900k: top 900k, nearTop 675k,
-    // p25 325k. y 120/300/450/600 — полосы 101/102/103/104 (вдали от
-    // границ регионов 75/216/357/498/639).
+    // p60 640k, p25 325k. y 120/300/450/600 — полосы 101/102/103/104
+    // (вдали от границ регионов 75/216/357/498/639).
     const bands: Array<[number, readonly number[], string]> = [
       [120, RAMP_RGB[1], 'регион 101 (400k, ratio 0.44) — C1'],
-      [300, RAMP_RGB[3], 'регион 102 (900k = top) — C3'],
-      [450, RAMP_RGB[2], 'регион 103 (700k, ratio 0.78 ≥ 0.75) — C2'],
+      [300, RAMP_RGB[4], 'регион 102 (900k = top) — C4'],
+      [450, RAMP_RGB[3], 'регион 103 (700k, ratio 0.78 ≥ 0.75) — C3'],
       [600, RAMP_RGB[0], 'регион 104 (count=0) — C0 nodata'],
     ]
     for (const [y, want, label] of bands) {
@@ -354,16 +355,21 @@ test('PB27-2: «Česko» — text-2xl extrabold, foreground + белый halo', 
 })
 
 // Пункт 3: pill Koupě/Pronájem — активный сегмент белый highlight.
+// PB task1 §1: сегмент переехал из шапки в диалог фильтров —
+// открываем «Filtrovat» и меряем сегмент внутри диалога.
 test('PB27-3: pill — активный сегмент белый highlight (--valuo-white + тень)', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB27(page, FX)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Filtrovat', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible({ timeout: 10_000 })
   const tokens = await page.evaluate(() => ({
     valuoWhite: getComputedStyle(document.documentElement).getPropertyValue('--valuo-white').trim(),
   }))
-  const rent = page.getByRole('button', { name: 'Pronájem', exact: true })
-  const sale = page.getByRole('button', { name: 'Koupě', exact: true })
+  const rent = dialog.getByRole('button', { name: 'Pronájem', exact: true })
+  const sale = dialog.getByRole('button', { name: 'Koupě', exact: true })
   await rent.click()
   await expect(rent).toHaveAttribute('aria-pressed', 'true')
   expect(await rent.evaluate((el) => el.classList.contains('map-deal-seg-active'))).toBe(true)
@@ -378,19 +384,19 @@ test('PB27-3: pill — активный сегмент белый highlight (--v
   expect(await sale.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
 })
 
-// Пункт 4: legend-градиент — явная orange-переходная секция: стопы на
-// позициях 0/40/60/80% (lime до 40%, orange-секция 60–80%, красный
-// пик 80%+), цвета = CHORO_COLORS.
-test('PB27-4: legend-градиент — стопы 0/40/60/80% (orange-секция)', async ({ page }, testInfo) => {
+// Пункт 4: legend-градиент — палитра Valuo из 5 стопов на позициях
+// 0/25/50/75/100% (зелёный → жёлто-зелёный → жёлтый → оранжевый →
+// истинно-красный), цвета = CHORO_COLORS.
+test('PB27-4: legend-градиент — 5 стопов 0/25/50/75/100% (палитра Valuo)', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB27(page, FX)
   await page.goto('/')
   await page.waitForSelector('.map-grad', { timeout: 20_000 })
   const bg = await page.locator('.map-grad').evaluate((el) => getComputedStyle(el).backgroundImage)
   const stops = [...bg.matchAll(/(rgba?\([^)]+\))\s+([\d.]+)%/g)]
-  expect(stops.length, `градиент должен иметь 4 стопа, получено ${stops.length} (${bg})`).toBe(4)
+  expect(stops.length, `градиент должен иметь 5 стопов, получено ${stops.length} (${bg})`).toBe(5)
   const positions = stops.map((m) => Number(m[2]))
-  expect(positions, 'позиции стопов 0/40/60/80 — orange-переходная секция').toEqual([0, 40, 60, 80])
+  expect(positions, 'позиции стопов 0/25/50/75/100 — рампа Valuo').toEqual([0, 25, 50, 75, 100])
   stops.forEach((m, i) => {
     const rgb = (m[1].match(/\d+/g) ?? []).map(Number)
     expect(near(rgb, RAMP_RGB[i], 0), `стопа ${i} legend-градиента = CHORO_COLORS`).toBe(true)

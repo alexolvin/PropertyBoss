@@ -89,7 +89,7 @@ function hexToRgb(hex: string): string {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
 }
 
-test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo; placeholder — «Zadejte adresu»', async ({ page }) => {
+test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo в диалоге; placeholder — «Zadejte adresu»', async ({ page }) => {
   mockPB14(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
@@ -107,14 +107,14 @@ test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo; pla
   })
   expect(glyph.count).toBeGreaterThanOrEqual(6)
   expect(glyph.diagonal).toBe(0)
-  // Функционал цел: клик открывает диалог фильтров; Escape закрывает.
+  // Функционал цел: клик открывает диалог фильтров.
   await filt.click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
 
-  // Пункт 3: pill-контейнер — серая подложка (--muted) без обводки.
-  const seg = page.locator('[role="group"][aria-label="Prodej / pronájem"]')
+  // Пункт 3 (PB task1 §1: сегмент переехал из шапки в диалог):
+  // pill-контейнер — серая подложка (--muted) без обводки.
+  const seg = dlg.locator('[role="group"][aria-label="Prodej / pronájem"]')
   await expect(seg).toBeVisible()
   const tokens = await page.evaluate(() => {
     const root = getComputedStyle(document.documentElement)
@@ -139,8 +139,8 @@ test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo; pla
   expect(segStyles.radius).toBeGreaterThanOrEqual(segStyles.half)
   // PB-24 (пункт 3): активный сегмент — белый highlight
   // (--valuo-white); неактивный — прозрачный.
-  const rent = page.getByRole('button', { name: 'Pronájem', exact: true })
-  const sale = page.getByRole('button', { name: 'Koupě', exact: true })
+  const rent = dlg.getByRole('button', { name: 'Pronájem', exact: true })
+  const sale = dlg.getByRole('button', { name: 'Koupě', exact: true })
   await rent.click()
   await expect(rent).toHaveAttribute('aria-pressed', 'true')
   await expect(sale).toHaveAttribute('aria-pressed', 'false')
@@ -151,6 +151,9 @@ test('PB14-1: Filtrovat — sliders-глиф; сегмент — pill Valuo; pla
   // Повторный клик по активному — сброс (регрессия PB6-5).
   await rent.click()
   await expect(rent).toHaveAttribute('aria-pressed', 'false')
+  // Escape закрывает диалог.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // Пункт 4: placeholder поиска — чешская формулировка Valuo.
   await expect(page.locator('.map-search input')).toHaveAttribute('placeholder', 'Zadejte adresu')

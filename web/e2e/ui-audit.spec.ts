@@ -595,8 +595,10 @@ async function scenEmpty(context: BrowserContext, dir: string, rec: ScenarioResu
     await page.goto(`${BASE}/#/`, { timeout: 60_000 })
     await page.waitForSelector('.map-canvas', { timeout: 45_000 })
     await page.waitForTimeout(1_500)
-    // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали.
-    await page.locator('.map-ctrl', { hasText: 'Filtry' }).click()
+    // PB-10 (пункт 1): кнопка chrome карты — чешская лексика вне локали;
+    // PB task1 §1: кнопка стала иконкой (SlidersHorizontal), подпись —
+    // в aria-label «Filtrovat» (текстового «Filtry» больше нет).
+    await page.locator('.map-ctrl[aria-label="Filtrovat"]').click()
     await page.waitForSelector('[role="dialog"]', { timeout: 10_000 })
     await page.locator('[role="dialog"] select').selectOption('IT')
     await page.locator('[role="dialog"] button', { hasText: 'Применить' }).click()

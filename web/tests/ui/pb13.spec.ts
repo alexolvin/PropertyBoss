@@ -1,14 +1,14 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-09
+// Last modified: 2026-12-12
 // PB-13 — приёмочные тесты трёх пунктов:
 // 1. intermediate-гранулярность: choropleth читает `districts`
 //    (municipality-агрегат); regions в API сохранён, но не источник.
 //    PB-14 (пункт 1): полное покрытие — все зоны с count≥1 (включая
 //    count < zone_color_min_n = 30) красятся ценовым step-выражением;
 //    neutral-враппер (muted при count<N) ОТМЕНЁН;
-// 2. frosted-шапка: bg-card/30 + backdrop-blur-sm (8px) — подложка
-//    РАЗЛИЧИМА сквозь панель (панель не opaque: пиксель сквозь неё
-//    между фоном стиля и card); функциональность шапки цела;
+// 2. белая шапка (Valuo, PB task1): панель НЕПРОЗРАЧНА — bg-card без
+//    альфы и blur; пиксель в padding-зоне = сплошной card-токен
+//    текущей темы (light #ffffff / dark #16191e); функционал шапки цел;
 // 3. search «×» виден ВСЕГДА: при пустом input — disabled
 //    (aria-disabled + cursor-default), при тексте — активная очистка.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
@@ -53,8 +53,8 @@ const PPSM = {
 }
 
 // Districts-фикстура (PB-13 + PB-14): 4 зоны с разными ценами — шкала
-// C0..C3 по СГЛАЖЕННЫМ ppsm_smooth (PB-15 пункт 3; PB-16: непрерывный
-// interpolate по квантилям b25/b50/b75/bmax). Зона 2 —
+// C0..C4 по СГЛАЖЕННЫМ ppsm_smooth (PB-15 пункт 3; PB task1 §2: 5-цветная
+// палитра Valuo, step по квантилям b20/b40/b60/b80). Зона 2 —
 // count 5 < N=30: PB-14 красит её градиентом (нейтрализации нет).
 // regions — другие zone-id (11-14): доказательство, что choropleth
 // читает districts, не regions.
@@ -96,7 +96,7 @@ const MIN_STYLE = {
 }
 
 // Четыре широтные полосы вокруг центра (14.4, 50.05, z11) на 390×844
-// (та же геометрия, что у PB-6): север→юг C3/C2/C1/C0. Границы —
+// (та же геометрия, что у PB-6): север→юг C4/C3/C2/C1. Границы —
 // эмпирические скан-замеры PB-6: CSS y 169/338/506/674 — середины полос.
 const BANDS = [
   { id: 1, y0: 50.085, y1: 50.13 },
@@ -226,19 +226,26 @@ const hexRGB = (hex: string): [number, number, number] => {
 }
 
 // fill-opacity 0.75 (CHORO_FILL_OPACITY) поверх фона стиля #f4f5f7
-// (прецедент PB-6 BLEND); PB-17 (пункт 1): рампа CHORO_COLORS —
-// радужная шкала green→yellow→orange→red-розовый:
-// C0 #b2d8a0, C1 #d8e68c, C2 #e9a76b, C3 #d94f6e (PB-20).
+// (прецедент PB-6 BLEND); PB task1 §2: рампа CHORO_COLORS — палитра
+// Valuo green→yellow-green→yellow→orange→true-red:
+// C0 #52b374, C1 #87d92f, C2 #d1ff00, C3 #ffd500, C4 #ff3300.
 const BLEND13 = {
-  c0: [195, 223, 182],
-  c1: [223, 234, 167],
-  c2: [236, 187, 142],
-  c3: [224, 121, 144],
+  c0: [123, 196, 149],
+  c1: [162, 224, 97],
+  c2: [218, 253, 62],
+  c3: [252, 221, 62],
+  c4: [252, 100, 62],
 } as const
 
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп
 // рампы (blend); инвариант hull сохранён как страховка.
-const RAMP_BLENDS: Array<readonly number[]> = [BLEND13.c0, BLEND13.c1, BLEND13.c2, BLEND13.c3]
+const RAMP_BLENDS: Array<readonly number[]> = [
+  BLEND13.c0,
+  BLEND13.c1,
+  BLEND13.c2,
+  BLEND13.c3,
+  BLEND13.c4,
+]
 function inRampHull(s: readonly number[], tol = 28): boolean {
   return RAMP_BLENDS.some((w) => near(s, w, tol))
 }
@@ -284,8 +291,8 @@ test.describe('intermediate granularity', () => {
     const x = Math.floor(img.width / 2)
     // PB-14 (пункт 1): полное покрытие — все 4 зоны в градиенте
     // (zone2 count=5 < N=30 тоже крашется; neutral muted отсутствует).
-    // PB-16: interpolate — цвета полос лежат где-то в рампе (lerp);
-    // инварианты: не basemap + hull рампы (≤28 от ближайшего стопа).
+    // PB-17: step — цвета полос = точные стопы рампы; инварианты:
+    // не basemap + hull рампы (≤28 от ближайшего стопа).
     for (const [name, y] of [
       ['zone1', 169],
       ['zone2 count<N', 338],
@@ -301,11 +308,10 @@ test.describe('intermediate granularity', () => {
   })
 })
 
-// --- Пункт 2: frosted-шапка — подложка РАЗЛИЧИМА сквозь панель:
-// класс-инварианты (альфа 0.3 + blur-sm 8px), пиксель сквозь панель
-// лежит МЕЖДУ подложкой карты и card (панель не opaque), функционал цел.
+// --- Пункт 2: белая шапка (Valuo) — панель НЕПРОЗРАЧНА: пиксель в
+// padding-зоне = сплошной card; функционал цел.
 
-test('PB13-2: frosted-шапка — подложка различима сквозь (bg-card/30 + blur-sm)', async ({ page }, testInfo) => {
+test('PB13-2: белая шапка — панель непрозрачна (bg-card, без blur)', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB13(page)
   await page.goto('/')
@@ -319,19 +325,22 @@ test('PB13-2: frosted-шапка — подложка различима скв�
       card: getComputedStyle(document.documentElement).getPropertyValue('--card').trim(),
     }
   })
-  expect(styles.bg, `backgroundColor должен быть bg-card/30 (альфа 0.3), получено ${styles.bg}`).toMatch(/0\.3\)$/)
-  expect(styles.blur).toContain('blur(8px)')
+  // Панель непрозрачна в ЛЮБОЙ теме: фон = сплошной card-токен
+  // (light #ffffff → rgb(255, 255, 255); dark #16191e → rgb(22, 25, 30)),
+  // а не захардкоженный белый.
+  const card = hexRGB(styles.card)
+  const bgCh = (styles.bg.match(/\d+/g) ?? []).map(Number)
+  expect(bgCh.length, `backgroundColor должен быть rgb-кортином, получено ${styles.bg}`).toBeGreaterThanOrEqual(3)
+  expect(near(bgCh.slice(0, 3), card, 0), `backgroundColor должен быть сплошным card-токеном ${styles.card}, получено ${styles.bg}`).toBe(true)
+  expect(styles.blur === '' || styles.blur === 'none').toBe(true)
   // Функциональность шапки сохранена (до пиксель-проверки: она прячет
   // панель через addStyleTag).
   await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
   await expect(header.locator('.map-heart')).toBeVisible()
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
-  // Пиксель сквозь панель (padding-зона, без контролов): подложка —
-  // живая карта, поэтому B снимается тем же клипом при СКРЫТОЙ
-  // панели; сквозь панель видно P ≈ 0.3*card + 0.7*B (панель не
-  // opaque: P ≠ B и P ≠ card).
-  const card = hexRGB(styles.card)
+  // Пиксель в padding-зоне панели (px-3: x+6 CSS, вне детей) —
+  // сплошной card (панель непрозрачна; card — токен светлой/тёмной темы).
   const hb = await header.boundingBox()
   expect(hb).not.toBeNull()
   const clip = { x: hb!.x, y: hb!.y, width: hb!.width, height: hb!.height }
@@ -339,26 +348,10 @@ test('PB13-2: frosted-шапка — подложка различима скв�
   const img = decodePNG(Buffer.from(shot))
   const rx = img.width / hb!.width
   const ry = img.height / hb!.height
-  // Точка в padding-зоне панели (border + px-3: x+6 CSS — внутри
-  // отступа, вне детей); y — середина панели.
   const sx = Math.round(6 * rx)
   const sy = Math.round((hb!.height / 2) * ry)
   const sample = img.px(sx, sy)
-  await page.addStyleTag({ content: '.map-header-panel{display:none!important}' })
-  await page.waitForTimeout(300)
-  const shotBg = await page.screenshot({ clip })
-  const backdrop = decodePNG(Buffer.from(shotBg)).px(sx, sy)
-  const expectBlend: [number, number, number] = [
-    Math.round(card[0] * 0.3 + backdrop[0] * 0.7),
-    Math.round(card[1] * 0.3 + backdrop[1] * 0.7),
-    Math.round(card[2] * 0.3 + backdrop[2] * 0.7),
-  ]
-  expect(
-    near(sample, expectBlend, 4),
-    `пиксель сквозь панель ≈ blend(card 0.3 + подложка 0.7), получено ${sample} (подложка ${backdrop})`,
-  ).toBe(true)
-  expect(near(sample, backdrop, 1), 'панель НЕ прозрачна насквозь (≠ подложка)').toBe(false)
-  expect(near(sample, card, 1), 'панель НЕ сплошная card').toBe(false)
+  expect(near(sample, card, 2), `пиксель панели = сплошной card, получено ${sample}`).toBe(true)
 })
 
 // --- Пункт 3: «×» виден всегда — при пустом input disabled

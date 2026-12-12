@@ -1,9 +1,10 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
 // Last modified: 2026-12-09
 // PB-17 — приёмочные тесты соответствия ИСТИННОМУ облику Valuo:
-// 1. палитра: радужная шкала green→yellow→orange→red-розовый; пиксель
-//    каждой видимой data-полосы = точный стоп рампы (step per-
-//    municipality: свои ×10, шаг между соседями видим и допустим);
+// 1. палитра: шкала Valuo green→yellow-green→yellow→orange→true-red
+//    (PB task1 §2); пиксель каждой видимой data-полосы = точный стоп
+//    рампы (step per-municipality: свои ×10, шаг между соседями видим
+//    и допустим);
 // 2. покрытие: сплошное — зона count=0 крашится C0 (зелёный конец
 //    рампы), белых «дырок» нет;
 // 3. обводки: видимые серые границы муниципалитетов (CHORO_BORDER
@@ -79,23 +80,24 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа PB-19 (пункт 2) — как CHORO_COLORS/CHORO_NODATA в MapPage:
-// мягкая пастельная гамма; направление green→yellow→orange→red
-// сохранено (эталон Valuo, ground truth).
+// Рампа PB task1 §2 — как CHORO_COLORS/CHORO_NODATA в MapPage:
+// палитра Valuo green→yellow-green→yellow→orange→true-red (5 стопов).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
-  [216, 230, 140], // C1 #d8e68c (светло-жёлто-зелёный)
-  [233, 167, 107], // C2 #e9a76b (мягкий песочный оранжевый)
-  [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
+  [82, 179, 116], // C0 #52b374 (зелёный; nodata)
+  [135, 217, 47], // C1 #87d92f (лайм)
+  [209, 255, 0], // C2 #d1ff00 (жёлто-жёлтый)
+  [255, 213, 0], // C3 #ffd500 (жёлтый)
+  [255, 51, 0], // C4 #ff3300 (истинно-красное ядро)
 ]
 
 // Ожидаемый пиксель = fill (fill-opacity 0.75) поверх фона стиля
 // #f4f5f7 (0.25): 0.75*stop + 0.25*bg.
 const BLEND17 = {
-  c0: [195, 223, 182],
-  c1: [223, 234, 167],
-  c2: [236, 187, 142],
-  c3: [224, 121, 144],
+  c0: [123, 196, 149],
+  c1: [162, 224, 97],
+  c2: [218, 253, 62],
+  c3: [252, 221, 62],
+  c4: [252, 100, 62],
 } as const
 
 // PB-17 (пункт 3): видимая серая граница (CHORO_BORDER #9aa2ac).
@@ -175,7 +177,7 @@ const near = (got: readonly number[], want: readonly number[], tol = 8): boolean
   want.every((w, i) => Math.abs(got[i] - w) <= tol)
 
 // HSL-насыщенность (S) и тон (H) для rgb-кортежа — проверка hue-семейств
-// радужной рампы (PB-17: green→yellow→orange→red-розовый).
+// рампы Valuo (PB task1 §2: green→yellow-green→yellow→orange→true-red).
 function hslS([r, g, b]: readonly number[]): number {
   const max = Math.max(r, g, b)
   const min = Math.min(r, g, b)
@@ -219,10 +221,10 @@ function bandsFixture(bands: Array<{ id: number; y0: number; y1: number }>): Fix
   }
 }
 
-// Фикстура FX: 4 видимые полосы (разные корзины радуги) + 5-я зона за
-// кадром (юг). Сглаживание PB-17 (своё ×10, R=10 км): z1 ≈ 868k,
-// z2 ≈ 416k, z3 ≈ 214k, z5 ≈ 100k — квантили расщеплены: z1 ≥ b75 (C3),
-// z2 ≥ b50 (C2), z3 ≥ b25 (C1), z4 (count=0) — nodata C0.
+// Фикстура FX: 4 видимые полосы (разные корзины) + 5-я зона за кадром
+// (юг). Сглаживание PB-17 (своё ×10, R=10 км): z1 ≈ 853k, z2 ≈ 417k,
+// z3 ≈ 229k, z5 = 100k — квантили b20/b40/b60/b80 (177k/267k/379k/
+// 591k) расщеплены: z1→C4, z2→C3, z3→C1, z5→C0; z4 (count=0) — nodata C0.
 const BANDS = [
   { id: 1, y0: 50.085, y1: 50.13 },
   { id: 2, y0: 50.05, y1: 50.085 },
@@ -303,32 +305,30 @@ test.describe('PB-17 choropleth — истинный облик Valuo', () => {
     return { px: (cssX, cssY) => img.px(Math.floor(cssX * rx), Math.floor(cssY * ry)) }
   }
 
-  // Пункт 1: радужная шкала per-municipality — пиксели полос 1..4 =
-  // точные стопы C3/C2/C1/C0 (step по корзинам, свои ×10); шаг между
-  // соседями видим (>50); hue-семейства по порядку радуги.
-  test('PB17-1: радужная шкала — step per-municipality (C3→C2→C1→C0)', async ({ page }, testInfo) => {
+  // Пункт 1: шкала Valuo per-municipality — пиксели полос 1..4 =
+  // точные стопы C4/C3/C1/C0 (step по корзинам, свои ×10); шаг между
+  // соседями видим (>50); hue-семейства по порядку палитры.
+  test('PB17-1: шкала Valuo — step per-municipality (C4→C3→C1→C0)', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     const shot = await canvasShot(page)
     const b1 = shot.px(195, 169)
     const b2 = shot.px(195, 338)
     const b3 = shot.px(195, 506)
     const b4 = shot.px(195, 674)
-    expect(near(b1, BLEND17.c3, 8), 'полоса 1 (high) — C3 розово-красный').toBe(true)
-    expect(near(b2, BLEND17.c2, 8), 'полоса 2 — C2 оранжевый').toBe(true)
-    expect(near(b3, BLEND17.c1, 8), 'полоса 3 — C1 жёлтый').toBe(true)
+    expect(near(b1, BLEND17.c4, 8), 'полоса 1 (high) — C4 истинно-красный').toBe(true)
+    expect(near(b2, BLEND17.c3, 8), 'полоса 2 — C3 оранжевый').toBe(true)
+    expect(near(b3, BLEND17.c1, 8), 'полоса 3 — C1 жёлто-зелёный').toBe(true)
     expect(near(b4, BLEND17.c0, 8), 'полоса 4 (count=0) — C0 зелёный (nodata = рампа)').toBe(true)
     const step = Math.hypot(b1[0] - b2[0], b1[1] - b2[1], b1[2] - b2[2])
     expect(step, `шаг соседних корзин видим (${step.toFixed(0)} > 50)`).toBeGreaterThan(50)
-    expect(hslH(b1), 'C3 hue — розово-красный 330–360°').toBeGreaterThanOrEqual(330)
-    expect(hslH(b2), 'C2 hue — оранжевый 15–35°').toBeGreaterThanOrEqual(15)
-    expect(hslH(b2)).toBeLessThanOrEqual(35)
-    // PB-19 (пункт 2): стопы смягчены — C1 жёлто-зелёный (≈69°);
-    // PB-20 (пункт 1): C0 зелёно-lime (≈101°); диапазоны hue под
-    // текущие стопы (направление green→yellow→orange→red сохранено).
-    expect(hslH(b3), 'C1 hue — жёлто-зелёный 60–80°').toBeGreaterThanOrEqual(60)
-    expect(hslH(b3)).toBeLessThanOrEqual(80)
-    expect(hslH(b4), 'C0 hue — зелёно-lime 90–115°').toBeGreaterThanOrEqual(90)
-    expect(hslH(b4)).toBeLessThanOrEqual(115)
+    expect(hslH(b1), 'C4 hue — истинно-красный ≤20°').toBeLessThanOrEqual(20)
+    expect(hslH(b2), 'C3 hue — жёлтый 45–55°').toBeGreaterThanOrEqual(45)
+    expect(hslH(b2)).toBeLessThanOrEqual(55)
+    // PB task1 §2: C1 — жёлто-зелёный стоп (≈80°); C0 — зелёный (≈105°).
+    expect(hslH(b3), 'C1 hue — жёлто-зелёный 70–90°').toBeGreaterThanOrEqual(70)
+    expect(hslH(b3)).toBeLessThanOrEqual(90)
+    expect(hslH(b4), 'C0 hue — зелёный 130–150°').toBeGreaterThanOrEqual(130)
+    expect(hslH(b4)).toBeLessThanOrEqual(150)
   })
 
   // Пункт 2: покрытие сплошное — ни одного сэмпла в кадре не голый
@@ -347,7 +347,7 @@ test.describe('PB-17 choropleth — истинный облик Valuo', () => {
   // 50.05/50.015 → CSS y ≈263/422/580, эмпирический пиксель-замер) дают
   // нейтрально-серые ряды (sat < 0.15 близко к #9aa2ac); линия width 1
   // растеризуется в ~1 CSS ряд → ≥3 кластера + точный стоп на первой
-  // границе; заливки по sides границы насыщенные (rainbow).
+  // границе; заливки по sides границы насыщенные (палитра Valuo).
   test('PB17-3: обводки видимы — серая граница муниципалитета', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     const shot = await canvasShot(page)
@@ -380,16 +380,18 @@ test.describe('PB-17 choropleth — истинный облик Valuo', () => {
   })
 })
 
-// Пункт 5 (5б): legend endpoints с разделителем тысяч — p02/p98
-// (1050/2400 Kč/m²) форматируются Intl.NumberFormat по локали:
-// «1,050» (en) / «1 050» (ru, узкий/неразрывный пробел).
+// Пункт 5 (5б): legend endpoints — фактические min/max (PB task1 §2).
+// У max (2 600) разделитель тысяч всегда (Intl.NumberFormat по локали:
+// «2,600» en / «2 600» ru); у min (950 < 1000) разделитель не нужен.
 test('PB17-5: legend endpoints — разделитель тысяч', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB17(page, FX)
   await page.goto('/')
   await page.waitForSelector('.map-grad-pill', { timeout: 20_000 })
   const text = await page.locator('.map-grad-pill').innerText()
-  const grouped = text.match(/\d[,   ]\d{3}/g) ?? []
-  expect(grouped.length, `оба endpoints с разделителем тысяч, получено ${JSON.stringify(text)}`).toBeGreaterThanOrEqual(2)
+  const grouped = text.match(/\d[\s,]\d{3}/g) ?? []
+  // §2: разделитель гарантирован у max (2 600); слитного «2600» быть не должно.
+  expect(grouped.length, `max-endpoint с разделителем тысяч, получено ${JSON.stringify(text)}`).toBeGreaterThanOrEqual(1)
+  expect(text).not.toContain('2600')
   expect(text).toContain('Kč/m²')
 })

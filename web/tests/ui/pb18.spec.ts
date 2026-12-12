@@ -11,7 +11,7 @@
 // 4. подписи крупных городов (Praha/Liberec) видны на зуме страны,
 //    скрыты на городском;
 // 5. обводки регионов толстые (линия width 3 → ≥2 CSS-ряда
-//    нейтрально-серого #757575, PB-20 пункт 2; заливки насыщенные).
+//    нейтрально-серого #838383, PB-20 пункт 2; заливки насыщенные).
 // Пиксельные проверки — canvas-скриншот + минимальный PNG-декодер
 // (прецедент PB-6/PB-13/PB-15/PB-16/PB-17); проекция — эмпирическая
 // (z7, worldSize 512·2^z: 0.005493° lng/px, 0.003545° lat/px при
@@ -79,32 +79,43 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа PB-19 — как CHORO_COLORS/CHORO_NODATA в MapPage (мягкая
-// пастельная гамма PB-19, пункт 2; направление green→yellow→orange→
-// red сохранено).
+// Рампа PB task1 §2 — как CHORO_COLORS/CHORO_NODATA в MapPage
+// (палитра Valuo: green→yellow-green→yellow→orange→true-red, 5 стопов).
 const RAMP_RGB: Array<[number, number, number]> = [
-  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
-  [216, 230, 140], // C1 #d8e68c
-  [233, 167, 107], // C2 #e9a76b
-  [217, 79, 110], // C3 #d94f6e
+  [82, 179, 116], // C0 #52b374 (зелёный; nodata)
+  [135, 217, 47], // C1 #87d92f (лайм)
+  [209, 255, 0], // C2 #d1ff00 (жёлто-жёлтый)
+  [255, 213, 0], // C3 #ffd500 (жёлтый)
+  [255, 51, 0], // C4 #ff3300 (истинно-красное ядро)
 ]
 
 // Ожидаемый пиксель municipal-уровня = fill (opacity 0.75, близкий
 // зум PB-17/18) поверх фона #f4f5f7 (0.25). Зум страны — точные
 // стопы RAMP_RGB (PB-19, пункт 4: fill непрозрачен).
 const BLEND18 = {
-  c0: [195, 223, 182],
-  c1: [223, 234, 167],
-  c2: [236, 187, 142],
-  c3: [224, 121, 144],
+  c0: [123, 196, 149],
+  c1: [162, 224, 97],
+  c2: [218, 253, 62],
+  c3: [252, 221, 62],
+  c4: [252, 100, 62],
 } as const
 
 // PB-18 (пункт 2): серая граница municipal-уровня CHORO_BORDER
 // #9aa2ac (сохранена); PB-19 (пункт 3): граница регионов темнее и
 // толще — CHORO_REGION_BORDER; PB-20 (пункт 2): тон — нейтрально-
-// серый #757575 width 3.
+// серый #838383 width 3.
 const BORDER_RGB: [number, number, number] = [154, 162, 172]
-const REGION_BORDER_RGB: [number, number, number] = [117, 117, 117]
+const REGION_BORDER_RGB: [number, number, number] = [131, 131, 131]
+
+// Региональный уровень: fill-opacity 0.37 (Valuo) поверх #f4f5f7 —
+// пиксели на зуме страны = эти blend-значения точных стопов.
+const REG18: Array<[number, number, number]> = [
+  [184, 221, 199],
+  [204, 235, 173],
+  [231, 249, 156],
+  [248, 233, 156],
+  [248, 173, 156],
+]
 
 // --- Минимальный декодер PNG (прецедент PB-6..PB-17).
 function decodePNG(buf: Buffer): {
@@ -199,7 +210,8 @@ const REGION_IDS = [101, 102, 103, 104, 105]
 // Региональные полосы (зум страны): 5 регионов по 0.5° широты —
 // реальный широтный охват ЧР 48.55–51.05 (вся ЧР в кадре при z7);
 // значения — как municipal-корзины PB-17 (900k/400k/200k/0/100k) →
-// квантили [100k,200k,400k,900k]: b25=175k, b50=300k, b75=525k.
+// vals [100k,200k,400k,900k]: p25=175k, p60=360k, nearTop=675k
+// (PB task1 §2: 5 стопов — C4 top, C3 near-top, C2 ≥ p60).
 const REGIONS = [
   { id: 101, y0: 50.55, y1: 51.05 },
   { id: 102, y0: 50.05, y1: 50.55 },
@@ -328,24 +340,26 @@ test.describe('PB-18 choropleth — агрегация до уровня рег�
   }
 
   // Пункт 1: зум страны — крупные плоские пятна регионов: пиксели
-  // полос = точные стопы рампы (C3/C1/C0-nodata; PB-24: orange
-  // зарезервирован за near-top); flat-цвет на
-  // регион (сэмплы x 100/195/300 равны — нет municipal-шума);
-  // municipal-слой скрыт (в окне его границ x=100 нет серых рядов).
+  // полос = точные стопы рампы (C4/C2/C1/C0-nodata; PB task1 §2:
+  // жёлтый C2 — ≥ p60, orange/red зарезервированы за near-top/top);
+  // flat-цвет на регион (сэмплы x 100/195/300 равны — нет
+  // municipal-шума); municipal-слой скрыт (в окне его границ x=100
+  // нет серых рядов).
   test('PB18-1: зум страны — уровень регионов, municipal скрыт', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
     // y 120/300/450/600 — вдали от подписей городов (Liberec ≈ y148–162
     // при x≈185–230) и региональных границ (75/216/357/498/639).
     // PB-19 (пункт 4): fill непрозрачен → пиксели = точные стопы
-    // рампы. Binning PB-24 (near-top 75%·top, vals 100k/200k/400k/
-    // 900k): 101 (200k ≥ p25 175k) — C1, 102 (900k = top) — C3, 103
-    // (400k, ratio 0.44 < 0.75 — понижен) — C1, 104 — C0 nodata.
+    // рампы. Binning PB task1 §2 (nearTop 75%·top = 675k, p60 360k,
+    // p25 175k; vals 100k/200k/400k/900k): 101 (200k ≥ p25) — C1,
+    // 102 (900k = top) — C4, 103 (400k ≥ p60 360k, < nearTop) — C2,
+    // 104 — C0 nodata.
     const bands: Array<[number, readonly number[], string]> = [
-      [120, RAMP_RGB[1], 'регион 101 — C1'],
-      [300, RAMP_RGB[3], 'регион 102 (Praha/high) — C3'],
-      [450, RAMP_RGB[1], 'регион 103 — C1 (PB-24: second понижен)'],
-      [600, RAMP_RGB[0], 'регион 104 (count=0) — C0 nodata'],
+      [120, REG18[1], 'регион 101 — C1 (blend 0.37)'],
+      [300, REG18[4], 'регион 102 (Praha/high) — C4 ядро (blend)'],
+      [450, REG18[2], 'регион 103 — C2 (≥ p60, < nearTop, blend)'],
+      [600, REG18[0], 'регион 104 (count=0) — C0 nodata (blend)'],
     ]
     for (const [y, want, label] of bands) {
       const s = shot.px(195, y)
@@ -367,13 +381,13 @@ test.describe('PB-18 choropleth — агрегация до уровня рег�
 
   // Пункт 2: близкий зум (z11) — municipal-рендер сохранён (полосы =
   // стопы, как PB17-1); уровень регионов скрыт: кадр straddles
-  // регионы 102/103 (C3/C1) — если бы они были видимы поверх
-  // municipal, сэмплы y338/y674 были бы C1/C1 вместо C2/C0.
+  // регионы 102/103 (C4/C2) — если бы они были видимы поверх
+  // municipal, сэмплы y338/y674 были бы C4/C2 вместо C3/C1.
   test('PB18-2: близкий зум — municipal сохранён, регионы скрыты', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META11)
     const shot = await canvasShot(page)
-    expect(near(shot.px(195, 169), BLEND18.c3, 8), 'полоса 1 (high) — C3').toBe(true)
-    expect(near(shot.px(195, 338), BLEND18.c2, 8), 'полоса 2 — C2 (регионы не видны)').toBe(true)
+    expect(near(shot.px(195, 169), BLEND18.c4, 8), 'полоса 1 (high) — C4').toBe(true)
+    expect(near(shot.px(195, 338), BLEND18.c3, 8), 'полоса 2 — C3 (регионы не видны)').toBe(true)
     expect(near(shot.px(195, 506), BLEND18.c1, 8), 'полоса 3 — C1').toBe(true)
     expect(near(shot.px(195, 674), BLEND18.c0, 8), 'полоса 4 (count=0) — C0 (регионы не видны)').toBe(true)
   })
@@ -406,7 +420,7 @@ test.describe('PB-18 choropleth — агрегация до уровня рег�
 
   // Пункт 5: обводки регионов толстые — граница региона 50.55
   // (→ CSS y ≈ 216) даёт серый кластер (width 3), точный стоп
-  // #757575 (PB-20); заливки по sides (C1/C3) насыщенные.
+  // #838383 (PB-20); заливки по sides (C1/C4) насыщенные.
   test('PB18-5: обводки регионов толстые (серый контур)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
@@ -428,9 +442,9 @@ test.describe('PB-18 choropleth — агрегация до уровня рег�
         thickness++
       }
     }
-    expect(exact, 'пиксель границы — точный #757575').toBe(true)
+    expect(exact, 'пиксель границы — точный #838383').toBe(true)
     expect(thickness, 'толщина контура ≥2 CSS-ряда (Valuo: толстые)').toBeGreaterThanOrEqual(2)
     expect(hslS(shot.px(195, 210)), 'заливка above границы (C1) — насыщенная').toBeGreaterThan(0.3)
-    expect(hslS(shot.px(195, 222)), 'заливка below границы (C3) — насыщенная').toBeGreaterThan(0.3)
+    expect(hslS(shot.px(195, 222)), 'заливка below границы (C4) — насыщенная').toBeGreaterThan(0.3)
   })
 })

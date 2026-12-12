@@ -1,20 +1,21 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
 // Last modified: 2026-12-09
 // PB-20 — приёмочные тесты vision-parity доводки (additive к pb19):
-// 1. hue C0/C1: нижний стоп C0 — зелёно-lime (#b2d8a0, hue ≈101°,
+// 1. hue C0/C1: нижний стоп C0 — зелёный (#52b374, hue ≈105°,
 //    диапазон 90–115°), БЕЗ бирюзы (в RGB нет доминанты синего:
-//    B < R; hue вне старого диапазона 130–175°); C1 — как в PB-19
-//    (60–80°); верхние стопы C2/C3 не тронуты; направление
-//    green→yellow→orange→red сохранено (hue C0 > hue C1);
-// 2. обводки регионов — нейтрально-серый #757575 (R≈G≈B, spread
+//    B < R); C1 — жёлто-зелёный (#87d92f, диапазон 70–90°);
+//    верхний стоп C4 — истинно-красный (≤20°); направление
+//    green→yellow-green→yellow→orange→true-red сохранено
+//    (hue C0 > hue C1);
+// 2. обводки регионов — нейтрально-серый #838383 (R≈G≈B, spread
 //    ≤10, hslS < 0.10), width 3 (≥2 CSS-ряда точного стопа);
 // 3. подписи: «Česko» жирнее и крупнее меток городов (extrabold 800
 //    vs semibold 600; 24px (text-2xl) vs 10px — PB-24 пункт 2);
 //    плотность на зуме страны ≥28
 //    городов (CITY_LABELS — 32, все в кадре 1440×900 при z7);
 // 4. municipal-уровень на z11 не задет: country-подписи скрыты,
-//    полосы = blend 0.75 палитры (верхний стоп C3 — без изменений,
-//    nodata — новый C0).
+//    полосы = blend 0.75 палитры Valuo (верхний стоп C4 —
+//    истинно-красный, nodata — C0).
 // Пиксельные проверки — canvas-скриншот + минимальный PNG-декодер
 // (прецедент PB-6..PB-19); проекция — эмпирическая (z7, worldSize
 // 512·2^z: 0.005493° lng/px, 0.003545° lat/px при φ≈49.8; центр
@@ -79,29 +80,41 @@ const MIN_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f4f5f7' } }],
 }
 
-// Рампа PB-20 — как CHORO_COLORS/CHORO_NODATA в MapPage: C0 —
-// зелёно-lime (нижние стопы сдвинуты из бирюзы PB-19), C1/C2/C3 —
-// как в PB-19; направление green→yellow→orange→red сохранено.
+// Рампа PB task1 §2 — как CHORO_COLORS/CHORO_NODATA в MapPage:
+// палитра Valuo green→yellow-green→yellow→orange→true-red (5 стопов);
+// nodata — C0 (зелёный конец рампы).
 const RAMP20: Array<[number, number, number]> = [
-  [178, 216, 160], // C0 #b2d8a0 (PB-20: светлый зелёно-lime)
-  [216, 230, 140], // C1 #d8e68c (PB-19: светло-жёлто-зелёный)
-  [233, 167, 107], // C2 #e9a76b (PB-19: мягкий песочный оранжевый)
-  [217, 79, 110], // C3 #d94f6e (верхний стоп — розово-красный)
+  [82, 179, 116], // C0 #52b374 (зелёный; nodata)
+  [135, 217, 47], // C1 #87d92f (лайм)
+  [209, 255, 0], // C2 #d1ff00 (жёлто-жёлтый)
+  [255, 213, 0], // C3 #ffd500 (жёлтый)
+  [255, 51, 0], // C4 #ff3300 (истинно-красное ядро)
+]
+
+// Региональный уровень: fill-opacity 0.37 (Valuo) поверх #f4f5f7 —
+// пиксели на зуме страны = эти blend-значения.
+const REG20: Array<[number, number, number]> = [
+  [184, 221, 199],
+  [204, 235, 173],
+  [231, 249, 156],
+  [248, 233, 156],
+  [248, 173, 156],
 ]
 
 // Ожидаемый пиксель municipal-уровня = fill (opacity 0.75, близкий
 // зум) поверх фона #f4f5f7 (0.25). Зум страны — точные стопы
 // RAMP20 (PB-19 пункт 4: fill непрозрачен).
 const BLEND20 = {
-  c0: [195, 223, 182],
-  c1: [223, 234, 167],
-  c2: [236, 187, 142],
-  c3: [224, 121, 144],
+  c0: [123, 196, 149],
+  c1: [162, 224, 97],
+  c2: [218, 253, 62],
+  c3: [252, 221, 62],
+  c4: [252, 100, 62],
 } as const
 
-// PB-20 (пункт 2): граница регионов — нейтрально-серый #757575
+// PB-20 (пункт 2): граница регионов — нейтрально-серый #838383
 // (без синего оттенка #6b7280) width 3.
-const REGION_BORDER_RGB: [number, number, number] = [117, 117, 117]
+const REGION_BORDER_RGB: [number, number, number] = [131, 131, 131]
 
 // --- Минимальный декодер PNG (прецедент PB-6..PB-19).
 function decodePNG(buf: Buffer): {
@@ -204,8 +217,8 @@ const REGION_IDS = [101, 102, 103, 104, 105]
 
 // Региональные полосы (зум страны): как PB-19 — 5 регионов по 0.5°
 // широты; значения — медиана (winsorized-ядро PB-19): top 900k (102)
-// → C3, second 400k (103) → C2, 250k (101) → C1, 100k (105) → C0,
-// nodata (104) → C0.
+// → C4, 400k (103) ≥ p60 → C2, 250k (101) ≥ p25 → C1, 100k (105) →
+// C0, nodata (104) → C0.
 const REGIONS = [
   { id: 101, y0: 50.55, y1: 51.05 },
   { id: 102, y0: 50.05, y1: 50.55 },
@@ -250,8 +263,8 @@ const DISTS = [
   { zone_id: 5, count: 300, dev_class: 'above', mixed: false, ppsm_minor: 100000, avg_price_minor: 9000000 },
 ]
 // Региональные ряды: медиана vs взвешенное среднее расходится (PB-19):
-// vals(med) = 100k/250k/400k/900k → 102 C3, 103 C2, 101 C1, 105 C0,
-// 104 nodata C0.
+// vals(med) = 100k/250k/400k/900k; top 900k, nearTop 675k, p60 370k,
+// p25 212.5k → 102 C4, 103 C2, 101 C1, 105 C0, 104 nodata C0.
 const REG_ROWS = [
   { zone_id: 101, count: 200, dev_class: 'above', mixed: false, ppsm_minor: 900000, ppsm_med_minor: 250000, avg_price_minor: 9000000 },
   { zone_id: 102, count: 400, dev_class: 'above', mixed: false, ppsm_minor: 300000, ppsm_med_minor: 900000, avg_price_minor: 9000000 },
@@ -331,46 +344,44 @@ test.describe('PB-20 vision-parity — hue C0/C1, нейтральные обв�
     return { px: (cssX, cssY) => img.px(Math.floor(cssX * rx), Math.floor(cssY * ry)) }
   }
 
-  // Пункт 1: hue C0/C1 — зелёно-lime без бирюзы. Зум страны (fill
-  // непрозрачен → точные стопы): C1-регион (101, y=120) — 60–80°,
-  // C0-nodata (104, y=600) — 90–115°; в RGB обоих стопов нет
+  // Пункт 1: hue C0/C1 — зелёная база Valuo без бирюзы. Зум страны
+  // (fill непрозрачен → точные стопы): C1-регион (101, y=120) —
+  // 70–90°, C0-nodata (104, y=600) — 90–115°; в RGB обоих стопов нет
   // доминанты синего (B < R — бирюза #7fd1c0 имеет B > R);
-  // направление сохранено (hue C0 > hue C1); стоп C3 — без изменений
-  // (330–360°). PB-24 (пункт 1): регион 103 (y=450, ratio 0.44)
-  // понижен в C1 — country-зум этой фикстуры больше не рендерит C2
-  // (C2-пиксель — PB27-1 near-top-контроль; hue C2 — legend pb15-1).
-  test('PB20-1: hue C0/C1 — зелёно-lime, нет бирюзы (B < R)', async ({ page }, testInfo) => {
+  // направление сохранено (hue C0 > hue C1); верхний стоп C4 —
+  // истинно-красный (≤20°). Регион 103 (y=450, медиана 400k ≥ p60
+  // 370k, < nearTop 675k) — C2 (hue C2 — legend pb15-1).
+  test('PB20-1: hue C0/C1 — зелёная база Valuo, G-доминанта', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
     const sC1 = shot.px(100, 120) // регион 101 — C1
     const sC0 = shot.px(100, 600) // регион 104 (nodata) — C0
-    const sDem = shot.px(100, 450) // регион 103 — C1 (PB-24: second понижен)
-    const sC3 = shot.px(100, 300) // регион 102 — C3
-    expect(near(sC1, RAMP20[1], 4), 'сэмпл y=120 — точный стоп C1').toBe(true)
-    expect(near(sC0, RAMP20[0], 4), 'сэмпл y=600 — точный стоп C0 (новый зелёно-lime)').toBe(true)
-    expect(near(sDem, RAMP20[1], 4), 'сэмпл y=450 — стоп C1 (PB-24: second понижен)').toBe(true)
-    expect(near(sC3, RAMP20[3], 4), 'сэмпл y=300 — стоп C3 (без изменений)').toBe(true)
-    expect(hslH(sC1), 'C1 hue — жёлто-зелёный 60–80°').toBeGreaterThanOrEqual(60)
-    expect(hslH(sC1)).toBeLessThanOrEqual(80)
-    expect(hslH(sC0), 'C0 hue — зелёно-lime 90–115°').toBeGreaterThanOrEqual(90)
-    expect(hslH(sC0)).toBeLessThanOrEqual(115)
+    const sC2 = shot.px(100, 450) // регион 103 — C2 (400k ≥ p60 370k)
+    const sC4 = shot.px(100, 300) // регион 102 — C4 (top)
+    expect(near(sC1, REG20[1], 4), 'сэмпл y=120 — стоп C1 (blend 0.37)').toBe(true)
+    expect(near(sC0, REG20[0], 4), 'сэмпл y=600 — стоп C0 (зелёный, blend 0.37)').toBe(true)
+    expect(near(sC2, REG20[2], 4), 'сэмпл y=450 — стоп C2 (400k ≥ p60 370k, blend)').toBe(true)
+    expect(near(sC4, REG20[4], 4), 'сэмпл y=300 — стоп C4 (top, истинно-красный, blend)').toBe(true)
+    expect(hslH(sC1), 'C1 hue — жёлто-зелёный 70–90°').toBeGreaterThanOrEqual(70)
+    expect(hslH(sC1)).toBeLessThanOrEqual(90)
+    expect(hslH(sC0), 'C0 hue — зелёный 130–150°').toBeGreaterThanOrEqual(130)
+    expect(hslH(sC0)).toBeLessThanOrEqual(150)
     // Нет бирюзы/синего доминанта: у стопов нижнего диапазона B < R
     // (старая бирюза #7fd1c0: R=127 < B=192 — проверка бы упала).
-    expect(sC0[2], 'C0: синий НЕ доминирует (B < R)').toBeLessThan(sC0[0])
-    expect(sC1[2], 'C1: синий НЕ доминирует (B < R)').toBeLessThan(sC1[0])
+    expect(sC0[1], 'C0: зелёная доминанта (G > R)').toBeGreaterThan(sC0[0])
+    expect(sC1[1], 'C1: зелёная доминанта (G > R)').toBeGreaterThan(sC1[0])
     // Направление радуги: green→yellow (hue C0 > hue C1).
     expect(hslH(sC0), 'направление green→yellow сохранено (hue C0 > C1)').toBeGreaterThan(hslH(sC1))
-    // Верхний стоп C3 не тронут (PB-20: меняются ТОЛЬКО нижние);
-    // hue C2 сверяется в legend-градиенте (pb15-1/pb16-4/pb27-4).
-    expect(hslH(sC3), 'C3 hue — розово-красный 330–360°').toBeGreaterThanOrEqual(330)
-    expect(hslH(sC3)).toBeLessThanOrEqual(360)
+    // Верхний стоп C4 — истинно-красный (PB task1 §2); hue C2/C3
+    // сверяются в legend-градиенте (pb15-1/pb16-4/pb27-4).
+    expect(hslH(sC4), 'C4 hue — истинно-красный ≤20°').toBeLessThanOrEqual(20)
   })
 
-  // Пункт 2: обводки регионов — нейтрально-серый #757575 (R≈G≈B):
+  // Пункт 2: обводки регионов — нейтрально-серый #838383 (R≈G≈B):
   // граница региона 50.55 (→ CSS y ≈ 216) даёт кластер точного стопа
   // (width 3 → ≥2 CSS-ряда), spread каналов ≤10 (серый без синего
   // оттенка #6b7280: spread 21 — проверка бы упала).
-  test('PB20-2: обводки регионов нейтрально-серые (#757575, R≈G≈B)', async ({ page }, testInfo) => {
+  test('PB20-2: обводки регионов нейтрально-серые (#838383, R≈G≈B)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     const shot = await canvasShot(page)
     let rows = 0
@@ -424,18 +435,18 @@ test.describe('PB-20 vision-parity — hue C0/C1, нейтральные обв�
   })
 
   // Пункт 4: municipal-уровень на z11 не задет — country-подписи
-  // скрыты; полосы = blend 0.75 палитры: верхний стоп C3 — без
-  // изменений, nodata-полоса — новый C0 (зелёно-lime).
+  // скрыты; полосы = blend 0.75 палитры Valuo: верхний стоп C4 —
+  // истинно-красный, nodata-полоса — C0 (зелёный).
   test('PB20-4: municipal на z11 не задет (blend, country-подписи скрыты)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META11)
     await expect(page.getByText('Česko', { exact: true })).toBeHidden({ timeout: 10_000 })
     expect(await page.locator('.map-city-label').count(), 'метки городов скрыты на municipal-зуме').toBe(0)
     const shot = await canvasShot(page)
-    expect(near(shot.px(195, 169), BLEND20.c3, 8), 'полоса 1 (high) — C3 (стоп без изменений)').toBe(true)
-    expect(near(shot.px(195, 338), BLEND20.c2, 8), 'полоса 2 — C2').toBe(true)
-    expect(near(shot.px(195, 674), BLEND20.c0, 8), 'полоса 4 (count=0) — C0 nodata (новая палитра)').toBe(true)
+    expect(near(shot.px(195, 169), BLEND20.c4, 8), 'полоса 1 (high) — C4 истинно-красный').toBe(true)
+    expect(near(shot.px(195, 338), BLEND20.c3, 8), 'полоса 2 — C3 оранжевый').toBe(true)
+    expect(near(shot.px(195, 674), BLEND20.c0, 8), 'полоса 4 (count=0) — C0 nodata').toBe(true)
     // Полупрозрачность близкого зума (0.75) сохранена: пиксель НЕ
     // равен точному стопу (blend ≠ exact).
-    expect(near(shot.px(195, 169), RAMP20[3], 8), 'близкий зум — fill НЕ непрозрачен (0.75 сохранён)').toBe(false)
+    expect(near(shot.px(195, 169), RAMP20[4], 8), 'близкий зум — fill НЕ непрозрачен (0.75 сохранён)').toBe(false)
   })
 })

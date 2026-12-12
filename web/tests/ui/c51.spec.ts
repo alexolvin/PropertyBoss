@@ -293,7 +293,11 @@ const META = {
 const MAP = {
   mode: 'points',
   total: 1,
-  points: [{ id: 1, lat: 50.051, lng: 14.441, dev_class: 'below', has_valuation: true }],
+  // 320×568: пин в центре карты (default_lng/lat META) — вдали от правого
+  // стека контролов; восточный сдвиг (50.051/14.441) на 320 накрывал пин
+  // кнопкой «O mapě», и клик перехватывался. Позиция инцидентна ассерциям
+  // (цена/адрес/отклонение) — см. отчёт PB task1.
+  points: [{ id: 1, lat: 50.05, lng: 14.4, dev_class: 'below', has_valuation: true }],
   cells: [],
   areas: [],
 }
@@ -325,8 +329,8 @@ const OBJ_RENT = {
   not_modeled: false,
   hazard: null,
   status: 'active',
-  lat: 50.051,
-  lng: 14.441,
+  lat: 50.05,
+  lng: 14.4,
   geom_kind: 'point',
   geo_confidence: 'street',
   first_seen_at: T,
