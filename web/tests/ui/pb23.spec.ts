@@ -4,6 +4,8 @@
 // и empty-state «Historie prodejů» := формулировка Valuo с иконкой.
 // PB-33: heart «Oblíbené» — первая icon-кнопка секции адреса; локальное
 // избранное зон (pb.favoriteZones + aria-pressed + toast).
+// PB-34: header-heart → поповер избранного (список зон + переход);
+// локальный аналог login-gated heart Valuo (probe4/probe5).
 // Приёмка:
 // 1. Панель white #FFF + тень Valuo; адрес h4 24px/500 #0F2830 + p
 //    14px/500 #728890 (grey-green); close 40×40 white radius-8 +
@@ -482,5 +484,56 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     await expect(page.getByText('Zóna odebrána z oblíbených')).toBeVisible()
     const stored2 = await page.evaluate(() => localStorage.getItem('pb.favoriteZones'))
     expect(stored2).toBe('[]')
+  })
+
+  // PB-34: header-heart → поповер избранного (Valuo: header-heart — вход
+  // в избранное; login-gated там — PB локальный аналог PB-33). Открытие —
+  // список зон (имена через /api/zones/{id}, мок ZONE11 → «Praha 5»);
+  // строка — поповер закрывается, сайдбар зоны открыт, URL zone=…;
+  // Esc и клик вне — закрытие.
+  test('PB34-1: header-heart — поповер избранного и переход к зоне', async ({ page }, testInfo) => {
+    await page.addInitScript(() => localStorage.setItem('pb.favoriteZones', '[11]'))
+    await openMap(page, testInfo)
+    const heart = page.locator('.map-header-panel .map-heart')
+    await expect(heart).toHaveAttribute('aria-label', 'Oblíbené zóny')
+    await expect(heart).toHaveAttribute('aria-expanded', 'false')
+    await heart.click()
+    await expect(heart).toHaveAttribute('aria-expanded', 'true')
+    const pop = page.locator('.map-fav-pop')
+    await expect(pop).toBeVisible()
+    await expect(pop.getByRole('button', { name: 'Praha 5' })).toBeVisible()
+    // Esc — закрытие.
+    await page.keyboard.press('Escape')
+    await expect(pop).toHaveCount(0)
+    // Клик вне поповера — закрытие (до открытия сайдбара: на вьюпортах
+    // 320-430 открытый сайдбар перекрывает карту).
+    await heart.click()
+    await expect(pop).toBeVisible()
+    await page.locator('.map-canvas').click({ position: { x: 20, y: 300 } })
+    await expect(pop).toHaveCount(0)
+    // Строка: переход к зоне — поповер закрыт, сайдбар открыт, URL zone=11.
+    await heart.click()
+    await expect(pop).toBeVisible()
+    await pop.getByRole('button', { name: 'Praha 5' }).click()
+    await expect(pop).toHaveCount(0)
+    await expect(page.locator('.map-sidebar-title')).toHaveText('Praha 5')
+    expect(page.url()).toContain('zone=11')
+  })
+
+  // PB-34 §2: пустой список — empty-state; добавление зоны через
+  // sidebar-heart — строка в поповере без перезагрузки (state live).
+  test('PB34-2: поповер избранного — empty-state и live-обновление', async ({ page }, testInfo) => {
+    await openMap(page, testInfo)
+    const heart = page.locator('.map-header-panel .map-heart')
+    await heart.click()
+    const pop = page.locator('.map-fav-pop')
+    await expect(pop).toBeVisible()
+    await expect(pop.getByText('Zatím nejsou žádné oblíbené zóny')).toBeVisible()
+    // Клик по пину — клик вне поповера: закрытие + открытие сайдбара.
+    await openSidebar(page)
+    await expect(pop).toHaveCount(0)
+    await page.locator('.map-sidebar-fav').click()
+    await heart.click()
+    await expect(pop.getByRole('button', { name: 'Praha 5' })).toBeVisible()
   })
 })

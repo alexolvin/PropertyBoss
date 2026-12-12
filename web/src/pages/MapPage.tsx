@@ -1492,6 +1492,71 @@ export default function MapPage({
     else toast.success('Zóna přidána k oblíbeným')
   }, [zoneSel, favZones])
 
+  // PB-34: header-heart → вход в избранное (Valuo: header-heart — вход в
+  // избранное, login-gated там — probe5 12.12; PB — локальный аналог
+  // PB-33, owner-confirmed 12.12). Клик — поповер со списком избранных
+  // зон; строка — перелёт к зоне (fitBounds по bbox полигона, прецедент
+  // drill-down региона) + открытие сайдбара (openZoneSidebar). Имена —
+  // getZone (/api/zones/{id}); fallback «Zóna {id}» (прецедент заголовка
+  // сайдбара). Пустой список — empty-state; загрузка — «Načítám…»
+  // (прецедент skeleton «Nahrávám ...»).
+  const [favOpen, setFavOpen] = useState(false)
+  const [favNames, setFavNames] = useState<Record<number, string> | null>(null)
+  const favWrapRef = useRef<HTMLDivElement>(null)
+
+  // Обновление списка при открытии (Promise.allSettled: один упавший
+  // запрос не ломает список — строке достаётся fallback-имя).
+  useEffect(() => {
+    if (!favOpen) return
+    let alive = true
+    setFavNames(null)
+    void Promise.allSettled(favZones.map((id) => getZone(id))).then((res) => {
+      if (!alive) return
+      const names: Record<number, string> = {}
+      res.forEach((r, i) => {
+        const id = favZones[i]
+        names[id] = r.status === 'fulfilled' ? (r.value.zone?.name ?? `Zóna ${id}`) : `Zóna ${id}`
+      })
+      setFavNames(names)
+    })
+    return () => {
+      alive = false
+    }
+  }, [favOpen, favZones])
+
+  // Закрытие по Esc / клику вне поповера (a11y поповера).
+  useEffect(() => {
+    if (!favOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (!favWrapRef.current?.contains(e.target as Node)) setFavOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFavOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [favOpen])
+
+  const gotoFavorite = useCallback(
+    (id: number) => {
+      setFavOpen(false)
+      openZoneSidebar(id)
+      void getZonesGeoJSON([id]).then((fc) => {
+        const ext = fc.features[0]
+          ? featureExtent(fc.features[0].geometry as GeoJSON.Geometry)
+          : null
+        const map = mapRef.current
+        if (!ext || !map) return
+        map.fitBounds([[ext[0], ext[1]], [ext[2], ext[3]]], { padding: 48, maxZoom: 16, duration: 600 })
+      })
+    },
+    [openZoneSidebar],
+  )
+
   // Кадастр ČÚZK: перелёт bbox при каждом moveend (дебаунс 600 мс) и
   // при включении слоя; упрощение геометрии — maxAllowableOffset.
   const fetchCadastral = useCallback(
@@ -2734,10 +2799,51 @@ export default function MapPage({
               </span>
             </span>
             {/* PB task1 §1: в ряду 1 справа ТОЛЬКО heart (PB-12:
-                класс-инвариант .map-heart сохранён). */}
-            <span className="map-heart text-muted-foreground" aria-hidden="true">
-              <Heart className="size-4" />
-            </span>
+                класс-инвариант .map-heart сохранён). PB-34: heart —
+                button, вход в поповер избранного (Valuo: header-heart
+                — вход в избранное; там login-gated, PB — локальный
+                аналог PB-33). Hit-area 44×44 (size-11, U41.2 тап-
+                таргет); глиф size-4 — визуальный паритет с Valuo. */}
+            <div className="pointer-events-auto relative" ref={favWrapRef}>
+              <button
+                type="button"
+                aria-label="Oblíbené zóny"
+                aria-haspopup="true"
+                aria-expanded={favOpen}
+                className="map-heart flex size-11 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
+                onClick={() => setFavOpen((v) => !v)}
+              >
+                <Heart className="size-4" />
+              </button>
+              {favOpen && (
+                <div className="map-fav-pop absolute right-0 top-full z-[60] mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Oblíbené zóny
+                  </div>
+                  {favZones.length === 0 ? (
+                    <div className="px-3 py-2 text-sm text-muted-foreground">
+                      Zatím nejsou žádné oblíbené zóny
+                    </div>
+                  ) : favNames == null ? (
+                    <div className="px-3 py-2 text-sm text-muted-foreground">Načítám…</div>
+                  ) : (
+                    <ul className="max-h-64 overflow-y-auto">
+                      {favZones.map((id) => (
+                        <li key={id}>
+                          <button
+                            type="button"
+                            className="flex w-full cursor-pointer items-center px-3 py-2 text-left text-sm text-foreground hover:bg-accent"
+                            onClick={() => gotoFavorite(id)}
+                          >
+                            {favNames[id] ?? `Zóna ${id}`}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             </div>
             {/* PB task1 §1: ряд 2 — поиск на всю ширину + иконка
                 фильтров справа. */}
