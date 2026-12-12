@@ -84,6 +84,17 @@ const RAMP_RGB: Array<[number, number, number]> = [
   [255, 51, 0], // C4 #ff3300 (истинно-красное ядро)
 ]
 
+// Пиксель региона на зуме страны (default_zoom 7 ≤ CHORO_COUNTRY_ZOOM_MAX):
+// fill-opacity 0.37 (Valuo, PB task1) поверх фона стиля #f4f5f7 (0.63) —
+// те же blend-значения, что REG19 в pb19.spec.ts (гейт PB19-1).
+const REG_RGB: Array<[number, number, number]> = [
+  [184, 221, 199], // C0 nodata
+  [204, 235, 173], // C1
+  [231, 249, 156], // C2
+  [248, 233, 156], // C3
+  [248, 173, 156], // C4
+]
+
 // hex-токен → 'rgb(r, g, b)' (прецедент hexToRgb в pb13/pb14).
 function hexToRgb(hex: string): string {
   const s = hex.trim().replace('#', '')
@@ -310,11 +321,13 @@ test.describe('PB-24 choropleth country — binning near-top (пункт 1)', ()
     // vals(med) = 100k/400k/700k/900k: top 900k, nearTop 675k,
     // p60 640k, p25 325k. y 120/300/450/600 — полосы 101/102/103/104
     // (вдали от границ регионов 75/216/357/498/639).
+    // Пиксели = REG_RGB (региональный fill-opacity 0.37), не чистые
+    // стопы RAMP_RGB: на зуме страны fill полупрозрачен (Valuo).
     const bands: Array<[number, readonly number[], string]> = [
-      [120, RAMP_RGB[1], 'регион 101 (400k, ratio 0.44) — C1'],
-      [300, RAMP_RGB[4], 'регион 102 (900k = top) — C4'],
-      [450, RAMP_RGB[3], 'регион 103 (700k, ratio 0.78 ≥ 0.75) — C3'],
-      [600, RAMP_RGB[0], 'регион 104 (count=0) — C0 nodata'],
+      [120, REG_RGB[1], 'регион 101 (400k, ratio 0.44) — C1'],
+      [300, REG_RGB[4], 'регион 102 (900k = top) — C4'],
+      [450, REG_RGB[3], 'регион 103 (700k, ratio 0.78 ≥ 0.75) — C3'],
+      [600, REG_RGB[0], 'регион 104 (count=0) — C0 nodata'],
     ]
     for (const [y, want, label] of bands) {
       const s = shot.px(195, y)

@@ -104,6 +104,11 @@
   --pb-choro-border: #9aa2ac;
   --pb-choro-region-border: #838383;
   --pb-header-divider: #d8e1e3;
+  /* Claim «mapa nemovitostí» в шапке: Valuo #728890 на белом card даёт
+     3.72:1 (axe serious, 11px) — в light затемнён в ту же серо-зелёную
+     гамму до ≥4.5:1 (#5d7178 → 5.12:1); dark сохраняет Valuo-токен
+     (#728890 на #16191e → 4.71:1, проходит). */
+  --pb-claim-fg: #5d7178;
   --pb-map-plain-bg: #e9edf1;
   --pb-cadastral-line: #c2410c;
 }
@@ -131,6 +136,8 @@
     --ring: #e7e9ed;
     --dev-neg: #4cc38a;
     --dev-pos: #ff8f80;
+    /* Claim — Valuo-токен без затемнения: на тёмном card 4.71:1. */
+    --pb-claim-fg: #728890;
   }
 }
 

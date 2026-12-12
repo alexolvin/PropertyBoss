@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-09
+// Last modified: 2026-12-12
 // PB-11 — приёмочные тесты обоих пунктов:
 // 1. map aggregation: choropleth заливается по агрегатному ряду всех
 //    объектов зон bbox (PB-11: districts; PB-12 источник — regions), а не
@@ -7,10 +7,10 @@
 //    «Markery objektů» в поповере «Vrstvy» (дефолтный вид Valuo —
 //    choropleth без маркеров); функционал маркеров (попап, aria-label,
 //    шторка) сохранён полностью;
-// 2. полупрозрачность шапки: фон .map-header-panel — translucent
-//    (PB-11: bg-card/70; PB-12: bg-card/50 + blur-lg; PB-13 ослаблена
-//    до bg-card/30 + blur-sm — надписи карты читаются сквозь панель),
-//    функциональность шапки (вордмарк, поиск, heart, Filtrovat) сохранена;
+// 2. шапка (Valuo, PB task1): панель НЕПРОЗРАЧНА — bg-card без альфы и
+//    backdrop-blur (решение владельца 12.12); computed-фон = card-токен
+//    текущей темы (light #ffffff / dark #16191e), функциональность шапки
+//    (вордмарк, поиск, heart, Filtrovat) сохранена;
 //    PB task1 §1: сегмент Koupě/Pronájem переехал в диалог фильтров.
 // Additive-only: areas в ответе API не удалены, чекбоксы не удалены.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
@@ -24,6 +24,19 @@ if (!fs.existsSync(path.join(process.cwd(), 'playwright.config.ts'))) {
 const isRu = (testInfo: TestInfo) => testInfo.project.name.endsWith('-ru')
 function pinLocale(page: Page, testInfo: TestInfo) {
   page.addInitScript((l) => localStorage.setItem('pb.locale', l), isRu(testInfo) ? 'ru' : 'en')
+}
+
+const near = (got: readonly number[], want: readonly number[], tol = 8): boolean =>
+  want.every((w, i) => Math.abs(got[i] - w) <= tol)
+
+const hexRGB = (hex: string): [number, number, number] => {
+  // Компьютид-значение кастом-свойства может прийти шортхендом
+  // (#fff — минифицированный CSS): раскрываем 3-символьный в 6.
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim())
+  expect(m, `цвет должен быть hex, получено «${hex}»`).not.toBeNull()
+  const s = m![1]
+  const v = parseInt(s.length === 3 ? s.split('').map((c) => c + c).join('') : s, 16)
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
 const META = {
@@ -207,16 +220,21 @@ test('PB11-3: шапка opaque-white (Valuo), функциональность 
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // Сплошная белая подложка (Valuo header = белый блок с тенью):
-  // backgroundColor без альфа-KANALA и без backdrop-blur.
+  // Панель непрозрачна в ЛЮБОЙ теме: фон = сплошной card-токен текущей
+  // темы (light #ffffff → rgb(255, 255, 255); dark #16191e → rgb(22, 25, 30)),
+  // без альфа-канала и без backdrop-blur.
   const styles = await header.evaluate((el) => {
     const cs = getComputedStyle(el)
     return {
       bg: cs.backgroundColor,
       blur: cs.backdropFilter || (cs as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter || '',
+      card: getComputedStyle(document.documentElement).getPropertyValue('--card').trim(),
     }
   })
-  expect(styles.bg, `backgroundColor должен быть сплошным белым, получено ${styles.bg}`).toMatch(/^rgb\(255, 255, 255\)$/)
+  const card = hexRGB(styles.card)
+  const bgCh = (styles.bg.match(/\d+/g) ?? []).map(Number)
+  expect(bgCh.length, `backgroundColor должен быть rgb-кортином, получено ${styles.bg}`).toBeGreaterThanOrEqual(3)
+  expect(near(bgCh.slice(0, 3), card, 0), `backgroundColor должен быть сплошным card-токеном ${styles.card}, получено ${styles.bg}`).toBe(true)
   expect(styles.blur === '' || styles.blur === 'none').toBe(true)
   // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()

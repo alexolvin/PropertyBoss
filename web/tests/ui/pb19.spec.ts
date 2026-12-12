@@ -93,8 +93,8 @@ const RAMP_RGB: Array<[number, number, number]> = [
 ]
 
 // Ожидаемый пиксель municipal-уровня = fill (opacity 0.75, близкий
-// зум) поверх фона #f4f5f7 (0.25). Зум страны — точные стопы
-// RAMP_RGB (PB-19, пункт 4: fill непрозрачен).
+// зум) поверх фона #f4f5f7 (0.25). Зум страны — REG19 (fill-opacity
+// 0.37, Valuo: подписи базовой карты просвечивают).
 const BLEND19 = {
   c0: [123, 196, 149],
   c1: [162, 224, 97],
@@ -427,10 +427,11 @@ test.describe('PB-19 choropleth — сжатое ядро + палитра Valuo
 
   // Пункт 4: подписи — «Česko» виден на зуме страны и скрыт на
   // городском; расширенный набор городов (Děčín, Znojmo) подписан;
-  // под fill нет сторонних глифов: сэмпл в якоре basemap-подписи
-  // (Mělník ≈ x99 y273 при z7) = точный цвет fill (fill непрозрачен —
-  // дубли basemap+DOM структурно устранены; live-проверка дублей —
-  // vision по снимку в отчёте).
+  // сэмпл в якоре basemap-подписи (Mělník ≈ x99 y273 при z7) =
+  // региональный blend REG19[4]: fill на зуме страны полупрозрачен
+  // (0.37, Valuo — глифы базовой карты просвечивают), а в тесте стиль
+  // мокирован (глифов нет) — пиксель = точный blend. Assertion всё
+  // равно ловит DOM-дубли поверх fill: DOM над canvas заменяет пиксель.
   test('PB19-4: подписи — «Česko» и города на зуме страны, скрыты на городском', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META)
     await expect(page.getByText('Česko', { exact: true })).toBeVisible({ timeout: 10_000 })
@@ -442,7 +443,7 @@ test.describe('PB-19 choropleth — сжатое ядро + палитра Valuo
     }
     const shot = await canvasShot(page)
     const anchor = shot.px(99, 273)
-    expect(near(anchor, RAMP_RGB[4], 4), 'под fill нет сторонних глифов (якорь basemap-подписи = точный fill)').toBe(true)
+    expect(near(anchor, REG19[4], 8), 'fill в якоре basemap-подписи = региональный blend (0.37)').toBe(true)
     // Близкий зум: подписи страны скрыты.
     await openMap(page, testInfo, META11)
     await expect(page.getByText('Česko', { exact: true })).toBeHidden({ timeout: 10_000 })

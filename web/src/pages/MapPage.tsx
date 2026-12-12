@@ -2318,9 +2318,11 @@ export default function MapPage({
               <span className="h-6 w-px shrink-0 bg-[var(--pb-header-divider)]" aria-hidden="true" />
               {/* 320×568: сабтйтл скрыт — панель остаётся компактной. */}
               {/* PB-8 (пункт 3): подпись как у Valuo — чешская лексика
-                  фиксирована вне локали; цвет/размер claim — Valuo
-                  (#728890, 11px, две строки). */}
-              <span className="text-[11px] leading-snug text-[var(--valuo-grey-green)] max-[360px]:hidden">
+                  фиксирована вне локали; размер — Valuo (11px, две
+                  строки). Цвет — --pb-claim-fg: в light затемнённый
+                  Valuo #728890 (axe color-contrast 3.72 < 4.5 на белом
+                  card), в dark — сам Valuo-токен. */}
+              <span className="text-[11px] leading-snug text-[var(--pb-claim-fg)] max-[360px]:hidden">
                 mapa nemovitostí
               </span>
             </span>
