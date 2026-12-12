@@ -300,14 +300,23 @@ test.describe('широкий вьюпорт', () => {
     expect(wb).not.toBeNull()
     expect(sb!.y).toBeGreaterThan(wb!.y + wb!.height)
     expect(sb!.width).toBeGreaterThanOrEqual(pb!.width * 0.6)
-    // Filtrovat — правее поиска в том же ряду 2.
-    const filt = page.getByRole('button', { name: 'Filtrovat', exact: true })
-    const fb = await filt.boundingBox()
-    expect(fb).not.toBeNull()
-    expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
-    expect(Math.abs(fb!.y + fb!.height / 2 - (sb!.y + sb!.height / 2))).toBeLessThanOrEqual(12)
-    // Сегмент Koupě/Pronájem в шапке отсутствует (переехал в диалог).
-    await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+    // PB-35: иконка Filtrovat ряда 2 — точка входа на <md; на ≥md
+    // скрыта (md:hidden), Valuo-кластер — в ряду 1.
+    const vw = page.viewportSize()?.width ?? 1440
+    if (vw >= 768) {
+      await expect(page.locator('.map-filt-row2')).toBeHidden()
+      const cluster = panel.locator('.map-header-cluster')
+      await expect(cluster).toBeVisible()
+      await expect(cluster.getByRole('button', { name: 'Koupě', exact: true })).toBeVisible()
+      await expect(cluster.getByRole('button', { name: 'Pronájem', exact: true })).toBeVisible()
+    } else {
+      const fb = await page.locator('.map-filt-row2').boundingBox()
+      expect(fb).not.toBeNull()
+      expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
+      expect(Math.abs(fb!.y + fb!.height / 2 - (sb!.y + sb!.height / 2))).toBeLessThanOrEqual(12)
+      // На <md сегмент в шапке скрыт (кластер <md hidden).
+      await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+    }
   })
 })

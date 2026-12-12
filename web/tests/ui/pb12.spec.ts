@@ -216,33 +216,43 @@ test('PB12-2: белая шапка — bg-card + без blur, функцион�
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
 })
 
-// --- Пункт 3: правые контролы шапки как у Valuo — PB task1 §1: шапка
-// двухрядная; в ряду 1 справа heart, в ряду 2 справа Filtrovat. Сегмент
-// Koupě/Pronájem переехал в диалог фильтров (в шапке отсутствует).
+// --- Пункт 3: правые контролы шапки как у Valuo — PB-35 (решение
+// владельца 12.12): на ≥md в ряду 1 кластер [Koupě|Pronájem] [Filtrovat]
+// [heart]; на <md — heart (ряд 1) + иконка Filtrovat (ряд 2).
 
-test('PB12-3: правые контролы шапки — heart (ряд 1) + Filtrovat (ряд 2); сегмент переехал в диалог', async ({ page }, testInfo) => {
+test('PB12-3: правый кластер шапки — сегмент + Filtrovat + heart (≥md); <md — heart + Filtrovat (ряд 2)', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const header = page.locator('.map-header-panel')
-  // PB task1 §1: сегмент deal-type Koupě/Pronájem переехал в диалог
-  // фильтров — в шапке отсутствует.
-  await expect(header.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
-  await expect(header.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
   const seq = await header.evaluate((el) => {
-    const filt = el.querySelector('button[aria-label="Filtrovat"]')
-    const heart = el.querySelector('.map-heart')
-    const found = [filt, heart].filter(Boolean).length
-    const nodes = el.querySelectorAll('button[aria-label="Filtrovat"], .map-heart')
+    const mq = window.matchMedia('(min-width: 768px)').matches
+    // .map-clear («×» поиска, PB-13: видна всегда) — chrome строки
+    // поиска, не правый кластер; утверждается отдельно в PB12-5.
+    const visible = Array.from(el.querySelectorAll('button')).filter((n) => {
+      if (n.classList.contains('map-clear')) return false
+      const r = n.getBoundingClientRect()
+      return r.width > 0 && r.height > 0
+    })
     return {
-      found,
-      order: Array.from(nodes).map((n) => (n === heart ? 'heart' : 'filtrovat')),
+      mq,
+      order: visible.map((n) =>
+        n.classList.contains('map-heart')
+          ? 'heart'
+          : n.getAttribute('aria-label') === 'Filtrovat'
+            ? 'filtrovat'
+            : (n.textContent || '').trim(),
+      ),
     }
   })
-  expect(seq.found).toBe(2)
-  // DOM-порядок двухрядной шапки: heart (ряд 1) раньше Filtrovat (ряд 2).
-  expect(seq.order).toEqual(['heart', 'filtrovat'])
+  if (seq.mq) {
+    // Valuo: сегмент, Filtrovat, heart — heart крайний справа.
+    expect(seq.order).toEqual(['Koupě', 'Pronájem', 'Filtrovat', 'heart'])
+  } else {
+    // <md: кластер скрыт; heart (ряд 1) + иконка Filtrovat (ряд 2).
+    expect(seq.order).toEqual(['heart', 'filtrovat'])
+  }
 })
 
 // --- Пункт 3: legend endpoints — значения ПО ОБЕ СТОРОНЫ градиента,

@@ -239,11 +239,17 @@ test('PB11-3: шапка opaque-white (Valuo), функциональность 
   // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
   await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
-  // PB task1 §1: сегмент deal-type Koupě/Pronájem переехал из шапки в
-  // диалог фильтров — в шапке отсутствует (функционал сегмента
-  // утверждается в pb4-2/pb7-2/pb27-3 внутри диалога).
-  await expect(header.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
-  await expect(header.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+  // PB-35: Valuo-кластер — сегмент Koupě/Pronájem в шапке на ≥md;
+  // на <md кластер скрыт (функционал сегмента утверждается в pb7-2/
+  // pb27-3 внутри диалога, PB35-1/2 — в шапке).
+  const vw = page.viewportSize()?.width ?? 1440
+  if (vw >= 768) {
+    await expect(header.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(1)
+    await expect(header.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(1)
+  } else {
+    await expect(header.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+    await expect(header.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+  }
   await expect(header.locator('.map-heart')).toBeVisible()
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
 })

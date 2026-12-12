@@ -173,11 +173,12 @@ const ROOMS_OPTIONS_RU = [
 // --- Пункт 1: шапка — branding chrome присутствет, существующие поиск/
 // фильтры сохранены (additive-only).
 // PB task1 §1: шапка — два ряда (Valuo): ряд 1 лого+сабтйтл / справа
-// ТОЛЬКО heart; ряд 2 поиск на всю ширину / справа Filtrovat. Сегмент
-// Koupě/Pronájem и текстовая кнопка «Filtry» из шапки удалены —
-// сегмент deal-type живёт в диалоге фильтров (проверяется PB4-2/PB4-5).
+// heart; ряд 2 поиск на всю ширину / справа Filtrovat. PB-35: на ≥md
+// правый кластер ряда 1 — Valuo [Koupě|Pronájem] [Filtrovat] [heart];
+// на <md кластер скрыт, сегмент живёт в диалоге фильтров
+// (проверяется PB4-2/PB4-5; кластер — PB35-1/PB35-2).
 
-test('PB4-1: шапка — лого/сабтйтл/heart/Filtrovat/rounded-поиск; сегмент в шапке отсутствует', async ({ page }) => {
+test('PB4-1: шапка — лого/сабтйтл/heart/Filtrovat/rounded-поиск; сегмент в шапке по вьюпорту', async ({ page }) => {
   pinRu(page)
   mockPB4(page)
   await page.goto('/')
@@ -185,10 +186,16 @@ test('PB4-1: шапка — лого/сабтйтл/heart/Filtrovat/rounded-по
   const panel = page.locator('.map-header-panel')
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('propertyboss')
-  // PB task1 §1: сегмент deal-type в шапке отсутствует (переехал в
-  // диалог фильтров) — в шапке right-side только heart.
-  await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
-  await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+  // PB-35: сегмент deal-type — в Valuo-кластере ряда 1 на ≥md; на <md
+  // кластер скрыт (сегмент в диалоге фильтров).
+  const vw = page.viewportSize()?.width ?? 0
+  if (vw >= 768) {
+    await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(1)
+    await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(1)
+  } else {
+    await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+  }
   await expect(page.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
   await expect(panel.locator('.map-heart')).toBeVisible()
   // 320×568: панель компактна — сабтйтл и поле поиска шапки скрыты

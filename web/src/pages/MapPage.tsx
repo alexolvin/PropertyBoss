@@ -2769,8 +2769,10 @@ export default function MapPage({
           {/* PB task1 §1: шапка в два ряда как у Valuo — ряд 1: вордмарк +
               сабтйтл слева, heart справа; ряд 2: поиск на всю ширину
               (лупа слева, «×» и иконка фильтров справа). Сегмент
-              Koupě/Pronájem перенесён в диалог фильтров (task1 §1).
-              .map-search остаётся в DOM и интерактивен для PB1-регрессии;
+              Koupě/Pronájem: в диалоге фильтров (task1 §1) и в шапке
+              (PB-35: Valuo-кластер на ≥md; в диалоге — вторая
+              репрезентация). .map-search остаётся в DOM и интерактивен
+              для PB1-регрессии;
               панель pointer-events-none, её кликабельные дети — auto (пины
               под фоном панели остаются кликабельными). */}
           {/* PB-13 (пункт 2) / PB task1: шапка НЕПРОЗРАЧНА — bg-card без
@@ -2798,13 +2800,61 @@ export default function MapPage({
                 mapa nemovitostí
               </span>
             </span>
-            {/* PB task1 §1: в ряду 1 справа ТОЛЬКО heart (PB-12:
-                класс-инвариант .map-heart сохранён). PB-34: heart —
-                button, вход в поповер избранного (Valuo: header-heart
-                — вход в избранное; там login-gated, PB — локальный
-                аналог PB-33). Hit-area 44×44 (size-11, U41.2 тап-
-                таргет); глиф size-4 — визуальный паритет с Valuo. */}
-            <div className="pointer-events-auto relative" ref={favWrapRef}>
+            {/* PB-35: правый кластер ряда 1 := Valuo probe6 (12.12):
+                сегмент Koupě/Pronájem + «Filtrovat» + heart (крайний).
+                Сегмент возвращён из диалога фильтров (task1 §1 перенёс
+                его в диалог — решение владельца 12.12 PB-35); общий
+                обработчик setDealType (сразу, URL + синхронизация
+                черновика); «Filtrovat» — тот же openFilters, что и
+                иконка ряда 2. Тап-таргет 44×44 (h-11, U41.2). На <md
+                кластер скрыт — точка входа: иконка ряда 2; на ≥md
+                иконка ряда 2 скрыта (md:hidden) — ровно один
+                «Filtrovat» на вьюпорт (role-локаторы strict-mode). */}
+            <div className="pointer-events-auto flex items-center gap-2">
+            <div className="map-header-cluster hidden items-center gap-2 md:flex">
+              <span
+                className="flex overflow-hidden rounded-xl bg-muted"
+                role="group"
+                aria-label="Prodej / pronájem"
+              >
+                <button
+                  type="button"
+                  aria-pressed={state.deal_type === 'sale'}
+                  className={cn(
+                    'flex h-11 cursor-pointer items-center justify-center rounded-lg px-3 text-sm text-foreground',
+                    state.deal_type === 'sale' && 'map-deal-seg-active',
+                  )}
+                  onClick={() => setDealType('sale')}
+                >
+                  Koupě
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={state.deal_type === 'rent'}
+                  className={cn(
+                    'flex h-11 cursor-pointer items-center justify-center rounded-lg px-3 text-sm text-foreground',
+                    state.deal_type === 'rent' && 'map-deal-seg-active',
+                  )}
+                  onClick={() => setDealType('rent')}
+                >
+                  Pronájem
+                </button>
+              </span>
+              <button
+                type="button"
+                aria-label="Filtrovat"
+                className="flex h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium text-foreground"
+                onClick={openFilters}
+              >
+                <SlidersHorizontal className="size-5" />
+                Filtrovat
+              </button>
+            </div>
+            {/* PB-34: heart — button, вход в поповер избранного (Valuo:
+                header-heart — вход в избранное; там login-gated, PB —
+                локальный аналог PB-33). Hit-area 44×44 (size-11, U41.2
+                тап-таргет); глиф size-4 — визуальный паритет с Valuo. */}
+            <div className="relative" ref={favWrapRef}>
               <button
                 type="button"
                 aria-label="Oblíbené zóny"
@@ -2845,8 +2895,10 @@ export default function MapPage({
               )}
             </div>
             </div>
-            {/* PB task1 §1: ряд 2 — поиск на всю ширину + иконка
-                фильтров справа. */}
+            </div>
+            {/* PB task1 §1: ряд 2 — поиск на всю ширину. PB-35: иконка
+                фильтров справа — точка входа на <md; на ≥md скрыта
+                (md:hidden), кластер в ряду 1. */}
             <div className="flex items-center gap-2">
             {/* PB task1 §1: поиск — на всю ширину ряда 2 (flex-1);
                 borderless-поле как у Valuo (класс-инвариант .map-search,
@@ -2954,11 +3006,13 @@ export default function MapPage({
             </div>
             {/* PB task1 §1: иконка фильтров справа от поиска — тот же
                 глиф SlidersHorizontal (PB-14); aria-label «Filtrovat» —
-                инвариант для тестов; map-ctrl — хук control-кнопок (U36). */}
+                инвариант для тестов; map-ctrl — хук control-кнопок (U36).
+                PB-35: точка входа на <md; на ≥md скрыта (md:hidden) —
+                кластер в ряду 1 (map-header-cluster). */}
             <button
               type="button"
               aria-label="Filtrovat"
-              className="map-ctrl pointer-events-auto flex h-11 min-w-touch shrink-0 cursor-pointer items-center justify-center px-2 text-foreground"
+              className="map-ctrl map-filt-row2 pointer-events-auto flex h-11 min-w-touch shrink-0 cursor-pointer items-center justify-center px-2 text-foreground md:hidden"
               onClick={openFilters}
             >
               <SlidersHorizontal className="size-5" />
@@ -3523,9 +3577,10 @@ export default function MapPage({
               ))}
             </select>
           </label>
-          {/* PB task1 §1: сегмент Koupě/Pronájem — из шапки в диалог
-              фильтров; поведение как в шапке (setDealType: сразу,
-              URL + синхронизация черновика диалога). */}
+          {/* Сегмент Koupě/Pronájem в диалоге (task1 §1) — вторая
+              репрезентация фильтра deal_type; PB-35: в шапке теперь
+              Valuo-кластер (map-header-cluster) с тем же обработчиком
+              setDealType (сразу, URL + синхронизация черновика). */}
           <div className="block text-sm text-muted-foreground">
             <span className="mb-1 block">{t('map.filter_deal')}</span>
             <span

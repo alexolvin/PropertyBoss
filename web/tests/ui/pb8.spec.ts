@@ -175,21 +175,30 @@ test.describe('широкий вьюпорт', () => {
     expect(Math.abs(hb!.y + hb!.height / 2 - (wb!.y + wb!.height / 2))).toBeLessThanOrEqual(12)
     // Heart — у правого края панели (justify-between; px-3 + border).
     expect(pb!.x + pb!.width - (hb!.x + hb!.width)).toBeLessThanOrEqual(16)
-    // Ряд 2: поиск + Filtrovat — ниже ряда 1, Filtrovat правее поиска.
+    // Ряд 2: поиск — ниже ряда 1. PB-35: иконка Filtrovat ряда 2 —
+    // точка входа на <md; на ≥md скрыта (md:hidden), Valuo-кластер —
+    // в ряду 1.
     const search = panel.locator('.map-search')
-    const filt = page.getByRole('button', { name: 'Filtrovat', exact: true })
     const sb = await search.boundingBox()
-    const fb = await filt.boundingBox()
     expect(sb).not.toBeNull()
-    expect(fb).not.toBeNull()
     expect(sb!.y).toBeGreaterThanOrEqual(wb!.y + wb!.height)
-    expect(fb!.y).toBeGreaterThanOrEqual(wb!.y + wb!.height)
-    expect(Math.abs(sb!.y + sb!.height / 2 - (fb!.y + fb!.height / 2))).toBeLessThanOrEqual(12)
-    expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
-    // Сегмент Koupě/Pronájem в шапке отсутствует (PB task1 §1: переехал
-    // в диалог фильтров).
-    await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+    const vw = page.viewportSize()?.width ?? 1440
+    if (vw >= 768) {
+      await expect(panel.locator('.map-filt-row2')).toBeHidden()
+      const cluster = panel.locator('.map-header-cluster')
+      await expect(cluster).toBeVisible()
+      await expect(cluster.getByRole('button', { name: 'Koupě', exact: true })).toBeVisible()
+      await expect(cluster.getByRole('button', { name: 'Pronájem', exact: true })).toBeVisible()
+    } else {
+      const fb = await panel.locator('.map-filt-row2').boundingBox()
+      expect(fb).not.toBeNull()
+      expect(fb!.y).toBeGreaterThanOrEqual(wb!.y + wb!.height)
+      expect(Math.abs(sb!.y + sb!.height / 2 - (fb!.y + fb!.height / 2))).toBeLessThanOrEqual(12)
+      expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
+      // На <md сегмент в шапке скрыт (кластер <md hidden).
+      await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: 'Pronájem', exact: true })).toHaveCount(0)
+    }
   })
 
   test('PB8-2: функционал шапки цел — автодополнение, deal_type, поиск q', async ({ page }) => {
