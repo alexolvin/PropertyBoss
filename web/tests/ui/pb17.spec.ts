@@ -380,9 +380,9 @@ test.describe('PB-17 choropleth — истинный облик Valuo', () => {
   })
 })
 
-// Пункт 5 (5б): legend endpoints — фактические min/max (PB task1 §2).
-// У max (2 600) разделитель тысяч всегда (Intl.NumberFormat по локали:
-// «2,600» en / «2 600» ru); у min (950 < 1000) разделитель не нужен.
+// Пункт 5 (5б): legend endpoints — квантили p02–p98 (PB task3). У обоих
+// endpoint-значений разделитель тысяч есть (Intl.NumberFormat по локали:
+// «1,050»/«2,400» en, «1 050»/«2 400» ru) — слитных форм быть не должно.
 test('PB17-5: legend endpoints — разделитель тысяч', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB17(page, FX)
@@ -390,8 +390,10 @@ test('PB17-5: legend endpoints — разделитель тысяч', async ({ 
   await page.waitForSelector('.map-grad-pill', { timeout: 20_000 })
   const text = await page.locator('.map-grad-pill').innerText()
   const grouped = text.match(/\d[\s,]\d{3}/g) ?? []
-  // §2: разделитель гарантирован у max (2 600); слитного «2600» быть не должно.
-  expect(grouped.length, `max-endpoint с разделителем тысяч, получено ${JSON.stringify(text)}`).toBeGreaterThanOrEqual(1)
-  expect(text).not.toContain('2600')
+  // task3: разделитель гарантирован у обоих endpoint (1 050 и 2 400);
+  // слитных «1050»/«2400» быть не должно.
+  expect(grouped.length, `endpoints с разделителем тысяч, получено ${JSON.stringify(text)}`).toBeGreaterThanOrEqual(2)
+  expect(text).not.toContain('1050')
+  expect(text).not.toContain('2400')
   expect(text).toContain('Kč/m²')
 })

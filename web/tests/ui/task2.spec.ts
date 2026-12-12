@@ -319,10 +319,11 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
     await expect(page).toHaveURL(/lat=50\.08750/, { timeout: 10_000 })
     // Зум применён: вид города — «Česko» (порог z ≤ 7.6) скрыта.
     await expect(page.getByText('Česko', { exact: true })).toHaveCount(0, { timeout: 15_000 })
-    // Выборка под восстановленный bbox: узкий — STATS_NARROW (min
-    // 12000000 минорных = 120 000 Kč/m²).
+    // Выборка под восстановленный bbox: узкий — STATS_NARROW (p02
+    // 12000000 минорных = 120 000 Kč/m²; p98 17500000 = 175 000).
     await expect(page.locator('.map-grad-pill')).toContainText(/120[\s,]000/, { timeout: 15_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/180[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).toContainText(/175[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/180[\s,]000/)
   })
 
   // Критерий 4б: URL lat/lng/zoom применяются при hashchange (баг:
@@ -335,9 +336,11 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
     await page.goto('/')
     await page.waitForSelector('.map-canvas', { timeout: 20_000 })
     await page.waitForTimeout(2000)
-    // Исходно — вид страны: «Česko» видна, легенда — STATS_WIDE.
+    // Исходно — вид страны: «Česko» видна, легенда — STATS_WIDE
+    // (p02 10000000 минорных = 100 000 Kč/m²).
     await expect(page.getByText('Česko', { exact: true })).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/95[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).toContainText(/100[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/95[\s,]000/)
     await page.evaluate(() => {
       window.location.hash = '#/map?lat=50.0875&lng=14.4213&zoom=15'
     })
@@ -345,8 +348,10 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
     await expect(page).toHaveURL(/lat=50\.08750/, { timeout: 10_000 })
     // Карта восстановилась: flyTo → zoom > 7.6 → «Česko» скрыта.
     await expect(page.getByText('Česko', { exact: true })).toHaveCount(0, { timeout: 15_000 })
-    // Перезагрузка на moveend (reloadAfterMoveRef): легенда — NARROW.
+    // Перезагрузка на moveend (reloadAfterMoveRef): легенда — NARROW
+    // (p02 120 000 / p98 175 000 Kč/m²).
     await expect(page.locator('.map-grad-pill')).toContainText(/120[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).toContainText(/175[\s,]000/)
   })
 
   // Критерий 1: hover по региону → тултип «название + Průměrná cena:
@@ -380,14 +385,16 @@ test.describe('PB task2 — поведение карты как в Valuo', () =
   test('T2-4: клик по региону — drill-down с пересчётом легенды', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META7, false)
     await expect(page.getByText('Česko', { exact: true })).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/95[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).toContainText(/100[\s,]000/, { timeout: 15_000 })
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/95[\s,]000/)
     const { x, y } = await canvasCenter(page)
     await page.mouse.click(x, y)
     // Legend пересчитана под drilled-вид (bbox drilled-вида < 1°):
-    // STATS_NARROW min/max.
+    // STATS_NARROW p02–p98 (120 000 … 175 000 Kč/m²).
     await expect(page.locator('.map-grad-pill')).toContainText(/120[\s,]000/, { timeout: 20_000 })
-    await expect(page.locator('.map-grad-pill')).toContainText(/180[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).toContainText(/175[\s,]000/)
     await expect(page.locator('.map-grad-pill')).not.toContainText(/95[\s,]000/)
+    await expect(page.locator('.map-grad-pill')).not.toContainText(/180[\s,]000/)
     // Вложенный уровень: zoom > 7.6 — «Česko» скрыта.
     await expect(page.getByText('Česko', { exact: true })).toHaveCount(0, { timeout: 15_000 })
     // URL — zoom drilled-вида (> 7.6): параметр применён и записан.

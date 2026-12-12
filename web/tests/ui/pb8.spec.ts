@@ -38,8 +38,9 @@ const META = {
   },
 }
 
-// ppsm_stats — PB task1 §2: endpoints pill — фактические min/max
-// («950 Kč/m² 2 600 Kč/m²», голые числа, единица на каждом endpoint).
+// ppsm_stats — PB task3: endpoints pill — квантили p02/p98
+// («1 050 Kč/m² 2 400 Kč/m²», голые числа, единица на каждом endpoint);
+// сырые min/max остаются в KPI-полосе.
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -237,10 +238,10 @@ test('PB8-3: legend/KPI — валюта в символе Kč, единица K
   // латинская m² вне локали); код «CZK» не встречается.
   await expect(pill).toContainText('Kč/m²')
   await expect(pill).not.toContainText('CZK')
-  // Числа голые — фактические min/max (PB task1 §2; мок: 950 … 2 600).
-  await expect(pill).toContainText(/950/)
-  await expect(pill).toContainText(/2[\s,]600/)
-  await expect(pill).not.toContainText(/1[\s,]050/)
+  // Числа голые — квантили p02–p98 (PB task3; мок: 1 050 … 2 400).
+  await expect(pill).toContainText(/1[\s,]050/)
+  await expect(pill).toContainText(/2[\s,]400/)
+  await expect(pill).not.toContainText(/950/)
   // KPI — каждая величина с символом Kč, без кода «CZK».
   // PB-9 (пункт 2): KPI-полоса opt-in — включаем чекбоксом «Vrstvy»;
   // PB-10 (пункт 1): подписи чекбоксов — чешская лексика вне локали.

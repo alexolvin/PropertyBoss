@@ -2437,14 +2437,16 @@ export default function MapPage({
   // PB-4 (пункт 3): градиентная pill — диапазон цены за м² по всему
   // отфильтрованному множеству (те же ppsm_stats, что у KPI). При n = 0
   // или отсутствии агрегатов pill скрыта (как KPI).
-  // PB task1 §2: endpoint'ы — фактические min/max сервера для текущего
-  // вида (задание владельца; квантили p02–p98 PB-5 заменены).
+  // PB task3: endpoint'ы — квантили p02–p98 сервера для текущего вида
+  // (паритет с Valuo: стабильные процентилями вместо сырых min/max-
+  // выбросов; сырые min/max остаются в KPI-полосе). При отсутствии
+  // квантилей (серверы/моки до PB-5) — fallback на min/max.
   // PB-12 (пункт 3): единица показывается у КАЖДОГО endpoint — как у Valuo.
   const grad = (() => {
     const st = data?.ppsm_stats
     if (!st || st.n <= 0 || st.currency == null) return null
-    const lo = st.min_minor
-    const hi = st.max_minor
+    const lo = st.ppsm_p02_minor ?? st.min_minor
+    const hi = st.ppsm_p98_minor ?? st.max_minor
     if (lo == null || hi == null) return null
     const cur = st.currency
     const exp = expOf(cur)
@@ -2788,16 +2790,16 @@ export default function MapPage({
         {/* PB-4 (пункт 3): градиентная legend-pill справа-сверху — шкала
             green→yellow→orange→red + диапазон цены за м². KPI-полоса и
             легенда отклонений сохранены (соседствуют).
-            PB task1 §2: endpoint'ы — фактические min/max сервера (grad
-            выше); квантили p02–p98 из PB-5 заменены (указание владельца). */}
+            PB task3: endpoint'ы — квантили p02–p98 (grad выше, паритет
+            Valuo); сырые min/max остаются в KPI-полосе. */}
         {grad && (
           <div
             className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border-0 bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums shadow-[0_4px_14px_rgba(0,0,0,0.12)]"
             aria-label="Rozsah ceny za m²"
           >
             {/* PB-12 (пункт 3): endpoint-значения ПО ОБЕ СТОРОНЫ градиента
-                с единицей (Valuo-формат); PB task1 §2: значения — min/max
-                сервера (не квантили p02/p98). Единица «Kč/m²» — серая
+                с единицей (Valuo-формат); PB task3: значения — квантили
+                p02/p98 (паритет Valuo). Единица «Kč/m²» — серая
                 и мельче числа, как у Valuo. */}
             <span>
               {grad.min}{' '}

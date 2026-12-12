@@ -56,9 +56,9 @@ const META = {
   },
 }
 
-// PB task1 §2: endpoints legend-pill — фактические min/max сервера
-// (950 … 2 600 Kč/m²); p02/p98 в фикстуре — для полноты API-ряда (pill
-// их не читает).
+// PB task3: endpoints legend-pill — квантили p02/p98 сервера
+// (30 129 … 104 041 Kč/m² — числа городского вида Valuo); сырые
+// min/max (950 … 2 600) остаются в KPI-полосе.
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -256,12 +256,12 @@ test('PB12-4: legend endpoints — значения по обе стороны �
   const gradSpan = spans.nth(1)
   const maxSpan = spans.nth(2)
   await expect(gradSpan).toHaveClass(/map-grad/)
-  // PB task1 §2: endpoint-значения с единицей — фактические min/max
-  // сервера (мок: 950 и 2 600 Kč/m²). Разделитель тысяч зависит от локали
+  // PB task3: endpoint-значения с единицей — квантили p02–p98 (мок:
+  // 30 129 и 104 041 Kč/m²). Разделитель тысяч зависит от локали
   // проекта (ru: пробел/узкий пробел, en: запятая) — принимается любой.
-  await expect(minSpan).toContainText(/950/)
+  await expect(minSpan).toContainText(/30[\s,]129/)
   await expect(minSpan).toContainText('Kč/m²')
-  await expect(maxSpan).toContainText(/2[\s,]600/)
+  await expect(maxSpan).toContainText(/104[\s,]041/)
   await expect(maxSpan).toContainText('Kč/m²')
   // Горизонтальный порядок: min → градиент → max.
   const b0 = await minSpan.boundingBox()

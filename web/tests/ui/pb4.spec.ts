@@ -32,8 +32,8 @@ const META = {
 }
 
 // ppsm_stats — те же агрегаты, что питают KPI-полосу и градиентную pill.
-// PB task1 §2: endpoints pill — фактические min/max (950…2 600 Kč/m²);
-// квантили p02/p98 в фикстуре — для полноты API-ряда (pill их не читает).
+// PB task3: endpoints pill — квантили p02/p98 (1 050…2 400 Kč/m²,
+// паритет Valuo); сырые min/max (950…2 600) остаются в KPI-полосе.
 const PPSM = {
   n: 120,
   avg_minor: 152000,
@@ -294,11 +294,11 @@ test('PB4-4: градиентная pill видна при агрегатах; K
   // PB-8 (пункт 2): легенда отклонений скрыта по умолчанию — включается
   // чекбоксом «Легенда отклонений» в поповере «Слои» (PB8-тесты).
   await expect(page.locator('.map-legend')).toHaveCount(0)
-  // PB task1 §2: pill показывает фактические min/max сервера
-  // (мок: 950 … 2 600 Kč/m²), а не квантили p02–p98 (1 050 … 2 400).
-  await expect(pill).toContainText(/950/)
-  await expect(pill).toContainText(/2[\s,]600/)
-  await expect(pill).not.toContainText(/1[\s,]050/)
+  // PB task3: pill показывает квантили p02–p98 сервера (мок: 1 050 … 2 400
+  // Kč/m², паритет Valuo); сырые min/max (950 … 2 600) остаются в KPI.
+  await expect(pill).toContainText(/1[\s,]050/)
+  await expect(pill).toContainText(/2[\s,]400/)
+  await expect(pill).not.toContainText(/950/)
 })
 
 test('PB4-4b: без ppsm_stats градиентная pill скрыта; легенда отклонений opt-in', async ({ page }) => {
