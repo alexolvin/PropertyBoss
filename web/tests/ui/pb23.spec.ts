@@ -275,10 +275,44 @@ async function cssOf(page: Page, selector: string, prop: string): Promise<string
 }
 
 // Открыть сайдбар кликом по estimate-пину (первый = зона 11).
+// Две гонки, обе воспроизведены трейсами (.a/reports/
+// pb34_popover_overlap_2026-12-13):
+// 1) Пин движется во время начальной zoom-анимации карты (box осциллирует
+//    y=107↔0); под нагрузкой гейта клик (или guard-hit-target) попадает в
+//    середину анимации — промах или блокировка. Фикс: ждём стабильность
+//    пина (два равных boundingBox подряд, 150 мс) до клика.
+// 2) На 320 px покоящийся estimate-пин ГЕОМЕТРИЧЕСКИ перекрыт поповером
+//    избранного (pin 96,107,127×28 vs pop 52,60,256×94; elementFromPoint в
+//    центре пина = empty-state поповера). Пока поповер открыт, «клик по пину»
+//    физически бьёт в поповер — поведение продукта а11y-корректно (поповер
+//    сверху), поэтому вызывающий тест закрывает поповер явным кликом вне до
+//    openSidebar (закрытие по клику вне проверяется в PB34-1).
+// Ретрай с force — страховка от остаточных гонок; финальные assertions
+// (сайдбар видим, заголовок) — строгие.
 async function openSidebar(page: Page): Promise<void> {
   await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
-  await page.locator('.map-pin-estimate').first().click()
-  await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
+  const pin = page.locator('.map-pin-estimate').first()
+  await expect
+    .poll(
+      async () => {
+        const a = await pin.boundingBox()
+        await page.waitForTimeout(150)
+        const b = await pin.boundingBox()
+        return !!a && !!b && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1
+      },
+      { timeout: 15_000, message: 'пин estimate не стабилен (анимация карты не завершилась)' },
+    )
+    .toBe(true)
+  let opened = false
+  for (let attempt = 1; attempt <= 3 && !opened; attempt++) {
+    await pin.click({ force: true, timeout: 5_000 })
+    opened = await page
+      .locator('.map-sidebar')
+      .waitFor({ state: 'visible', timeout: attempt === 1 ? 10_000 : 5_000 })
+      .then(() => true)
+      .catch(() => false)
+  }
+  expect(opened, 'сайдбар не открылся после клика по estimate-пину (openSidebar)').toBe(true)
   await expect(page.locator('.map-sidebar-title')).toHaveText('Praha 5', { timeout: 10_000 })
 }
 
@@ -529,9 +563,13 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     const pop = page.locator('.map-fav-pop')
     await expect(pop).toBeVisible()
     await expect(pop.getByText('Zatím nejsou žádné oblíbené zóny')).toBeVisible()
-    // Клик по пину — клик вне поповера: закрытие + открытие сайдбара.
-    await openSidebar(page)
+    // На 320 px покоящийся estimate-пин перекрыт поповером (trace
+    // pb34_popover_overlap_2026-12-13): «клик по пину» там физически бьёт в
+    // поповер. Закрываем поповер явным кликом вне (закрытие по клику вне
+    // проверяется в PB34-1), затем открываем сайдбар кликом по пину.
+    await page.locator('.map-canvas').click({ position: { x: 20, y: 300 } })
     await expect(pop).toHaveCount(0)
+    await openSidebar(page)
     await page.locator('.map-sidebar-fav').click()
     await heart.click()
     await expect(pop.getByRole('button', { name: 'Praha 5' })).toBeVisible()
