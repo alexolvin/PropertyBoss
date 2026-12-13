@@ -184,6 +184,20 @@ test('U15: CLS = 0 при прокрутке; первые четыре обло
   // прокрутки и дают layout-shift (гейт run1/run3/run4). Пред-декод
   // eager-обложек до замера: CLS измеряет прокрутку, а не гонку декода;
   // assertions eager/lazy и CLS=0 не изменены.
+  //
+  // U15 window-fix (13.12, решение владельца): замер CLS = дельта
+  // scroll-фазы. Диагностика (.a/reports/u15_cls_diag_2026-12-13,
+  // catch при gate-equivalent load): сдвиг t≈610мс — ДО pre-decode
+  // (1124мс) и до прокрутки (1132мс); узлы — 5× span
+  // .flex shrink-0 flex-col items-end (цена/м² строки); механизм —
+  // FOUT Montserrat font-display:swap (@font-face index.css): под
+  // contention шрифт приходит после первой отрисовки и метрики текста
+  // меняют ширину правой колонки; значения детерминированы на вьюпорт и
+  // одинаковы на любой сборке (memory u15-cls-load-flake, A/B 10.12).
+  // head Valuo font-preload не имеет — load-time FOUT паритетного
+  // класса, не дефект PB. Acceptance U15 — «CLS при прокрутке списка
+  // = 0»: baseline после pre-decode, дельта после прокрутки; сдвиги
+  // scroll-фазы (включая гонку lazy-декода) по-прежнему строго 0.
   await page.evaluate(async () => {
     const imgs = Array.from(
       document.querySelectorAll<HTMLImageElement>('.row img.cover-img'),
@@ -202,6 +216,10 @@ test('U15: CLS = 0 при прокрутке; первые четыре обло
       ),
     )
   })
+  await page.evaluate(() => {
+    const w = window as unknown as { __cls: number; __clsBase: number }
+    w.__clsBase = w.__cls
+  })
 
   // Прокрутка до конца списка: сдвигов макета нет (aspect-ratio держит).
   await page.evaluate(async () => {
@@ -211,7 +229,10 @@ test('U15: CLS = 0 при прокрутке; первые четыре обло
     }
   })
   await page.waitForTimeout(300)
-  const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls)
+  const cls = await page.evaluate(() => {
+    const w = window as unknown as { __cls: number; __clsBase: number }
+    return w.__cls - w.__clsBase
+  })
   expect(cls, `CLS при прокрутке списка ≠ 0 (U15): ${cls}`).toBe(0)
 })
 
