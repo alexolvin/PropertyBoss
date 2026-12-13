@@ -137,9 +137,23 @@ test.describe('широкий вьюпорт', () => {
     await cluster.getByRole('button', { name: 'Filtrovat', exact: true }).click()
     const dlg = page.getByRole('dialog')
     await expect(dlg).toBeVisible()
-    // Синхронизация шапка→диалог: сегмент диалога ∝ state.deal_type.
+    // Сегмент диалога ∝ state.deal_type (сейчас в шапке ничего не выбрано).
     await expect(dlg.getByRole('button', { name: 'Koupě', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    // PB-45: drawer модален — бэкдроп накрывает шапку, клик по сегменту
+    // шапки при открытом диалоге перехватывается (семантика Valuo).
+    const backdrop = page.locator('.map-filter-backdrop')
+    await expect(backdrop).toBeVisible()
+    const bbb = await backdrop.boundingBox()
+    const cbb = await cluster.boundingBox()
+    expect(bbb!.y).toBeLessThanOrEqual(cbb!.y)
+    expect(bbb!.y + bbb!.height).toBeGreaterThanOrEqual(cbb!.y + cbb!.height)
+    // Синхронизация шапка→диалог: общий state — закрыли диалог, поставили
+    // сегмент в шапке, открыли диалог: сегмент диалога ∝ state.deal_type.
+    await page.keyboard.press('Escape')
+    await expect(dlg).toHaveCount(0)
     await sale.click()
+    await cluster.getByRole('button', { name: 'Filtrovat', exact: true }).click()
+    await expect(dlg).toBeVisible()
     await expect(dlg.getByRole('button', { name: 'Koupě', exact: true })).toHaveAttribute('aria-pressed', 'true')
     // Синхронизация диалог→шапка: клик в диалоге — aria-pressed кластера.
     await dlg.getByRole('button', { name: 'Pronájem', exact: true }).click()
