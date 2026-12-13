@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-12
+// Last modified: 2026-12-13
 // PB-12 — приёмочные тесты трёх пунктов (PB-13 адаптирует П.1/П.2/П.3):
 // 1. гранулярность choropleth: PB-12 заливка читалась из ряда `regions`;
 //    PB-13 (intermediate-гранулярность): choropleth читает `districts`
@@ -12,8 +12,8 @@
 // 3. chrome-parity: PB task1 §1 — шапка двухрядная; правые контролы:
 //    heart (ряд 1) + Filtrovat (ряд 2), сегмент Koupě/Pronájem переехал
 //    в диалог фильтров; endpoint-значения легенды ПО ОБЕ СТОРОНЫ
-//    градиента с единицей; borderless-поиск с trailing «×» (PB-13:
-//    видна всегда, disabled при пустом input).
+//    градиента с единицей; поиск с trailing «×» (PB-13: видна всегда,
+//    disabled при пустом input); PB-42: контейнер поиска := Valuo-pill.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -289,11 +289,14 @@ test('PB12-4: legend endpoints — значения по обе стороны �
   expect(b1!.x + b1!.width).toBeLessThanOrEqual(b2!.x + 1)
 })
 
-// --- Пункт 3: поиск borderless — без обводки и фона (inline в
-// frosted-панели), trailing «×» очищает запрос; PB-13: «×» видна
-// ВСЕГДА — при пустом input disabled.
+// --- Пункт 3: поиск — trailing «×» очищает запрос; PB-13: «×» видна
+// ВСЕГДА — при пустом input disabled. PB-42: контейнер поиска :=
+// Valuo-pill (bg-card + inset-ring + тень); цветовые утверждения
+// контейнера тема-зависимы и живут в pb42.spec (PB42-1/2/4); border
+// остаётся 0px — ring выполнен inset box-shadow, не CSS-border
+// (box-model инвариантна, CLS-safe).
 
-test('PB12-5: поиск borderless — без обводки/фона, «×» видна всегда и очищает', async ({ page }, testInfo) => {
+test('PB12-5: поиск — «×» видна всегда и очищает; ring — inset-тень, не border (PB-42)', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockPB12(page)
   await page.goto('/')
@@ -304,11 +307,13 @@ test('PB12-5: поиск borderless — без обводки/фона, «×» �
     const cs = getComputedStyle(el)
     return {
       borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
-      bg: cs.backgroundColor,
+      shadow: cs.boxShadow,
     }
   })
   expect(st.borders.every((b) => b === '0px')).toBe(true)
-  expect(st.bg).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/)
+  // PB-42: ring — inset box-shadow (не border) + drop-тень Valuo.
+  expect(st.shadow).toContain('inset')
+  expect(st.shadow).toContain('0px 1px 2px')
   const input = search.locator('input')
   const clear = search.locator('.map-clear')
   // PB-13: при пустом input «×» видна в disabled-состоянии.

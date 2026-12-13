@@ -118,6 +118,12 @@
      гамму до ≥4.5:1 (#5d7178 → 5.12:1); dark сохраняет Valuo-токен
      (#728890 на #16191e → 4.71:1, проходит). */
   --pb-claim-fg: #5d7178;
+  /* PB-42: placeholder поиска «Zadejte adresu» — Valuo #9bb9c4 (grey-
+     green-light) на белом card даёт 2.07:1 — в light затемнён в ту же
+     серо-зелёную гамму до ≥4.5:1 (#647980 → 4.58:1; прецедент
+     --pb-claim-fg PB-8); dark сохраняет Valuo-токен (#9bb9c4 на
+     #16191e → 8.50:1). */
+  --pb-search-placeholder: #647980;
   --pb-map-plain-bg: #e9edf1;
   --pb-cadastral-line: #c2410c;
 }
@@ -147,6 +153,8 @@
     --dev-pos: #ff8f80;
     /* Claim — Valuo-токен без затемнения: на тёмном card 4.71:1. */
     --pb-claim-fg: #728890;
+    /* Placeholder поиска — Valuo-токен без затемнения: 8.50:1. */
+    --pb-search-placeholder: #9bb9c4;
   }
 }
 
@@ -261,6 +269,11 @@
   }
   input::placeholder {
     color: var(--muted-foreground);
+  }
+  /* PB-42: поиск — единственное поле с Valuo-гаммой placeholder-а
+     (единственный источник — --pb-search-placeholder). */
+  .map-search input::placeholder {
+    color: var(--pb-search-placeholder);
   }
   input[type='checkbox'] {
     width: auto;

@@ -2913,10 +2913,16 @@ export default function MapPage({
                 (md:hidden), кластер в ряду 1. */}
             <div className="flex items-center gap-2">
             {/* PB task1 §1: поиск — на всю ширину ряда 2 (flex-1);
-                borderless-поле как у Valuo (класс-инвариант .map-search,
-                лупа, input, автодополнение и URL-state сохранены). */}
+                класс-инвариант .map-search, лупа, input, автодополнение
+                и URL-state сохранены. PB-42: видимый контейнер := Valuo
+                probe 12.13 — белая pill + inset-ring 1px + тень
+                0 1px 2px rgba(0,0,0,0.05) (прежний claim «borderless-
+                поле как у Valuo» опровергнут probe-ом). Ring-цвет —
+                var(--border): Valuo grey-light #e5ebf2 ≈ #dcdee3 в
+                light и адаптивен в dark (фиксированный Valuo-токен
+                дал бы яркий ring на тёмной панели). */}
             <div className="flex min-w-0 flex-1 items-center">
-              <label className="map-search pointer-events-auto relative flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-transparent px-3">
+              <label className="map-search pointer-events-auto relative flex min-w-0 flex-1 items-center gap-2 rounded-full bg-card px-3 shadow-[inset_0_0_0_1px_var(--border),0_1px_2px_rgba(0,0,0,0.05)]">
           {/* PB-10 (пункт 1): a11y-подписи поиска — chrome карты, чешская
               лексика фиксирована вне локали (прецедент placeholder PB-8). */}
           <span className="sr-only">Hledat adresu</span>
@@ -2983,9 +2989,11 @@ export default function MapPage({
             ×
           </button>
           {/* PB-1 (пункт 1): выпадающие подсказки адреса. Пустая выдача —
-              вне listbox (у listbox должны быть только option). */}
+              вне listbox (у listbox должны быть только option).
+              PB-42: дропдауны — по краям контейнера (left-0/right-0;
+              было left-3/right-3 — inset по padding-у borderless-поля). */}
           {acOpen && suggest !== null && suggest.length === 0 && (
-            <div className="absolute left-3 right-3 top-full z-[6] mt-1 rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground shadow-lg">
+            <div className="absolute left-0 right-0 top-full z-[6] mt-1 rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground shadow-lg">
               Nenalezeno
             </div>
           )}
@@ -2994,7 +3002,7 @@ export default function MapPage({
               id="pb-ac-list"
               role="listbox"
               aria-label="Nápověda adresy"
-              className="absolute left-3 right-3 top-full z-[6] mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-card shadow-lg"
+              className="absolute left-0 right-0 top-full z-[6] mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-card shadow-lg"
             >
               {suggest.map((r, i) => (
                 <li
