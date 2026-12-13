@@ -378,7 +378,7 @@ async function canvasShot(page: Page): Promise<{
 }> {
   await page.addStyleTag({
     content:
-      '.map-header-panel,.map-kpi,.map-grad-pill,.map-legend,.map-sheet,.tabbar,.map-ctrl,.map-pin-estimate,.map-pin-zone-count,.map-pin-zone-sale,.map-pin-object,.map-pin-round{display:none!important}',
+      '.map-header-panel,.map-kpi,.map-grad-pill,.map-legend,.map-sheet,.tabbar,.map-ctrl,.map-pin-estimate,.map-pin-zone-count,.map-pin-zone-sale,.map-pin-round{display:none!important}',
   })
   await page.waitForTimeout(500)
   const shot = await page.screenshot({ type: 'png' })
@@ -405,8 +405,8 @@ test.describe('PB-29 — городской зум: объекты (пины) в
     // count-пины — все зоны с рядом (zone 13 count 0 — без пина).
     await expect(page.locator('.map-pin-estimate').first()).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('.map-pin-zone-count').first()).toBeVisible()
-    // Per-object пины (OBJ_POINTS — 3 шт.).
-    await expect(page.locator('.map-pin-object')).toHaveCount(3, { timeout: 20_000 })
+    // Per-object круги PB-37 (OBJ_POINTS — 3 шт.).
+    await expect(page.locator('.map-pin-round')).toHaveCount(3, { timeout: 20_000 })
   })
 
   // Пункт 2 (pixel): municipal-заливка скрыта на z15 (Valuo: полигонов
@@ -415,7 +415,7 @@ test.describe('PB-29 — городской зум: объекты (пины) в
   test('PB29-2: pixel — заливка municipal скрыта на z15 и видна на z14', async ({ page }, testInfo) => {
     // z15: сэмпл внутри полигона зоны 11 = фон подложки (заливки нет).
     await openMap(page, testInfo, META15)
-    await expect(page.locator('.map-pin-object').first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.map-pin-round').first()).toBeVisible({ timeout: 20_000 })
     const s15 = await canvasShot(page)
     const p15 = s15.px(195, 430)
     expect(near(p15, BG)).toBe(true)

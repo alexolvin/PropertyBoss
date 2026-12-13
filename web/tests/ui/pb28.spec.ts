@@ -1,11 +1,13 @@
-// Last modified: 2026-12-10
+// Last modified: 2026-12-13
 // PB-25 — собственный рендер OpenMapTiles в стиле Valuo (аддитивная
 // приёмка к PB-22/23/25-спекам):
 // 1. style-файл valuo-map-style.json: source и glyphs → OpenFreeMap
 //    (tiles.openfreemap.org) + слой «park» (schema-gap OpenMapTiles:
 //    нет landcover-wood → park из source-layer «park»);
-// 2. per-object пин БЕЗ цены — round-fallback PB-22/23 (.map-pin-round
-//    .map-pin-round-active, inner red-light) — не регресс;
+// 2. per-object пин БЕЗ цены — жёлтый круг PB-37 (.map-pin-round
+//    .map-pin-round-sold, inner yellow-light + глиф yellow-dark) —
+//    не регресс (PB-25 round-fallback red-light заменён по probe'у
+//    Valuo: без цены = js-pin-sale/yellow);
 // 3. odhad-карточка сайдбара: «Aktuální odhad» + медиана зоны в
 //    «mil. Kč» (formatMil) + цена за м² — реальные данные зоны;
 // 4. атрибут «Sklep» — data-driven строка («Vlastnosti nemovitosti»):
@@ -138,7 +140,7 @@ const ZONE11 = {
   zone_color_min_n: 30,
 }
 
-// Per-object ряд БЕЗ цены (price_minor=null) — round-fallback (PB28-2).
+// Per-object ряд БЕЗ цены (price_minor=null) — жёлтый круг PB-37 (PB28-2).
 const OBJ_POINTS = [
   {
     id: 301,
@@ -266,19 +268,20 @@ test.describe('PB-25 — рендер OpenMapTiles в стиле Valuo (адди
     expect(park!['source-layer']).toBe('park')
   })
 
-  // Пункт 2: пер-объектный пин БЕЗ цены — round-fallback PB-22/23
-  // (не регресс): white-кольцо 40×40 + inner red-light 32×32;
-  // без текста — адрес в aria-label.
-  test('PB28-2: пин без цены — round-fallback', async ({ page }, testInfo) => {
+  // Пункт 2: пер-объектный пин БЕЗ цены — жёлтый круг PB-37
+  // (js-pin-sale): white-кольцо 40×40 + inner yellow-light 32×32 +
+  // глиф yellow-dark 20×20; без текста — адрес в aria-label.
+  test('PB28-2: пин без цены — жёлтый круг (sold)', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await expect(page.locator('.map-pin-round')).toHaveCount(1, { timeout: 20_000 })
-    await expect(page.locator('.map-pin-round.map-pin-round-active')).toHaveCount(1)
+    await expect(page.locator('.map-pin-round.map-pin-round-sold')).toHaveCount(1)
     expect(await cssOf(page, '.map-pin-round', 'width')).toBe('40px')
     expect(await cssOf(page, '.map-pin-round', 'height')).toBe('40px')
     expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'background-color')).toBe(
-      'rgb(255, 117, 133)',
+      'rgb(255, 238, 180)',
     )
     expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'width')).toBe('32px')
+    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'color')).toBe('rgb(174, 152, 71)')
     await expect(page.locator('.map-pin-round').first()).toHaveText('')
     const aria = await page.locator('.map-pin-round').first().getAttribute('aria-label')
     expect(aria).toContain('Testovací 1, Praha 5')

@@ -1,11 +1,13 @@
 // PB-23 (пункт 3) — per-object estimate-пины z16 + object-сайдбар.
-// PB-25: пер-объектный пин с ценой — Valuo pink-rect .map-pin-object
-// (js-pin-flat: house-иконка + лейбл «X,X mil. Kč»); без цены —
-// round-fallback .map-pin-round-active (inner red-light #FF7585;
-// решение владельца 10.12: только активные).
+// PB-37: пер-объектный пин := Valuo circle-container — white-кольцо
+// 40×40 + inner 32×32 + svg-печать 20×20, без лейбла; с ценой —
+// red-light + глиф red-dark (.map-pin-round-active), без цены —
+// yellow-light + глиф yellow-dark (.map-pin-round-sold). Pink-rect
+// .map-pin-object (PB-25) удалён — мисклассификация probe'ом PB-37
+// (js-pin-flat = зон-чипы, не per-object).
 // Приёмка:
-// 1. На z16 видны пер-объектные пины .map-pin-object (pink-rect +
-//    цена в лейбле); цена и точный адрес — также в aria-label;
+// 1. На z16 видны пер-объектные круги .map-pin-round (кольцо + inner
+//    + глиф); цена и точный адрес — в aria-label; текста на пине нет;
 // 2. Порог зума (PB-29: z < 15, meta default_zoom 14) пер-объектных
 //    пинов нет (ряд object_points непуст в моке — гейт на фронте);
 // 3. Клик по пину — object-сайдбар: шторка открывается (setSheetOn,
@@ -306,26 +308,34 @@ async function cssOf(page: Page, selector: string, prop: string): Promise<string
 }
 
 test.describe('PB-23 — per-object estimate-пины z16 + object-сайдбар', () => {
-  // Пункт 3 (пины): на z16 видны пер-объектные маркеры Valuo
-  // pink-rect (js-pin-flat): house-иконка + цена «X,X mil. Kč» в
-  // лейбле; цена и адрес — также в aria-label.
-  test('PB26-1: per-object пины видны на z16 — pink-rect и цена', async ({ page }, testInfo) => {
+  // Пункт 3 (пины): на z16 видны пер-объектные круги Valuo
+  // circle-container: white-кольцо 40×40 + inner red-light 32×32 +
+  // глиф red-dark 20×20; текста на пине нет; цена и адрес — в
+  // aria-label.
+  test('PB26-1: per-object пины видны на z16 — круги Valuo', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
-    await expect(page.locator('.map-pin-object')).toHaveCount(3, { timeout: 20_000 })
-    // Pink-rect (Valuo js-pin-flat): фон --valuo-pink #F0A3B5,
-    // rounded 8px; chip 22×22 с house-иконкой; лейбл — цена formatMil.
-    expect(await cssOf(page, '.map-pin-object', 'background-color')).toBe('rgb(240, 163, 181)')
-    expect(await cssOf(page, '.map-pin-object', 'border-radius')).toBe('8px')
-    expect(await cssOf(page, '.map-pin-object .map-pin-chip', 'width')).toBe('22px')
-    expect(await cssOf(page, '.map-pin-object .map-pin-chip', 'height')).toBe('22px')
-    await expect(page.locator('.map-pin-object .map-pin-chip svg')).toHaveCount(3)
-    // Цена: формат «7,50 mil. Kč» (en: «7.50 mil. Kč») — formatMil.
-    const label = await page.locator('.map-pin-object .map-pin-label').first().textContent()
-    expect(label).toMatch(/^7[.,]50 mil\. Kč$/)
-    // aria-label: цена + точный адрес (Valuo: идентифицирует объект).
-    // Валюта — код «CZK» в обеих локалях (formatMoney → Intl currency
-    // style; «Kč» — только путь currencySymbol, здесь не используется).
-    const aria = await page.locator('.map-pin-object').first().getAttribute('aria-label')
+    // Все 3 объекта мока с ценой → red-light круги (.map-pin-round-active).
+    await expect(page.locator('.map-pin-round')).toHaveCount(3, { timeout: 20_000 })
+    await expect(page.locator('.map-pin-round.map-pin-round-active')).toHaveCount(3)
+    // Pink-rect PB-25 мёртв (PB-37: js-pin-flat = зон-чипы).
+    await expect(page.locator('.map-pin-object')).toHaveCount(0)
+    // Circle-container: white-кольцо 40×40 + inner red-light 32×32 +
+    // глиф red-dark 20×20 (Valuo bundle: Rle/getColorClass).
+    expect(await cssOf(page, '.map-pin-round', 'width')).toBe('40px')
+    expect(await cssOf(page, '.map-pin-round', 'height')).toBe('40px')
+    expect(await cssOf(page, '.map-pin-round', 'background-color')).toBe('rgb(255, 255, 255)')
+    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'background-color')).toBe(
+      'rgb(255, 117, 133)',
+    )
+    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'width')).toBe('32px')
+    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner', 'color')).toBe('rgb(163, 11, 38)')
+    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner svg', 'width')).toBe('20px')
+    expect(await cssOf(page, '.map-pin-round .map-pin-round-inner svg', 'height')).toBe('20px')
+    // Текста на пине нет (Valuo: circle без лейбла); цена + точный
+    // адрес — в aria-label. Валюта — код «CZK» в обеих локалях
+    // (formatMoney → Intl currency style).
+    await expect(page.locator('.map-pin-round').first()).toHaveText('')
+    const aria = await page.locator('.map-pin-round').first().getAttribute('aria-label')
     expect(aria).toContain('Výstaviště 391, Praha 7 - Bubeneč')
     expect(aria).toContain('CZK')
   })
@@ -336,7 +346,6 @@ test.describe('PB-23 — per-object estimate-пины z16 + object-сайдба�
   test('PB26-2: при z14 пер-объектных пинов нет (порог зума)', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META15)
     await expect(page.locator('.map-pin-round')).toHaveCount(0)
-    await expect(page.locator('.map-pin-object')).toHaveCount(0)
     // Зоны при z14 тоже скрыты (порог ZONE_PIN_MIN_ZOOM = 15).
     await expect(page.locator('.map-pin-estimate')).toHaveCount(0)
   })
@@ -346,8 +355,8 @@ test.describe('PB-23 — per-object estimate-пины z16 + object-сайдба�
   // адрес объекта (getObject).
   test('PB26-3: клик по пину — object-сайдбар с ценой и адресом', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
-    await expect(page.locator('.map-pin-object')).toHaveCount(3, { timeout: 20_000 })
-    await page.locator('.map-pin-object').first().click()
+    await expect(page.locator('.map-pin-round')).toHaveCount(3, { timeout: 20_000 })
+    await page.locator('.map-pin-round').first().click()
     // Шторка раскрыта (setSheetOn + sheet='mid') и карточка на месте.
     await expect(page.locator('.map-sheet')).toBeVisible({ timeout: 10_000 })
     const card = page.locator('.sheet-card')

@@ -79,6 +79,10 @@
      hover:stroke-red-500 на heart-кнопке; pressed-состояние PB). */
   --valuo-red: #ef4444;
   --valuo-yellow-light: #ffeeb4;
+  /* PB-37: глифы круглых пинов Valuo (bundle: text-yellow-dark/
+     text-red-dark внутри inner-круга). */
+  --valuo-yellow-dark: #ae9847;
+  --valuo-red-dark: #a30b26;
   --valuo-violet-light: #d2c4fb;
   --valuo-violet: #6e57b2;
   --valuo-violet-bright: #7e57ee;
@@ -91,10 +95,9 @@
   --valuo-ink: #0f2830;
   --valuo-dark-teal: #014751;
   --valuo-white: #ffffff;
-  /* PB-25: палитра Valuo close-zoom — оливковый estimate-круг и
-     розовый sale-rect ( Valuo js-pin-estimate / js-pin-flat). */
+  /* PB-25/PB-37: палитра Valuo close-zoom — оливковый estimate-круг
+     зон ( Valuo js-pin-estimate); per-object круги — PB-37 tokens ниже. */
   --valuo-olive: #a5b635;
-  --valuo-pink: #f0a3b5;
   /* Data-viz (choropleth + слои карты) — theme-инвариантны; единственный
      источник для MapPage (choroColors/choroBorder/…) и .map-grad.
      PB task1 §2: палитра Valuo — зелёный→жёлто-зелёный→жёлтый→оранжевый→
@@ -573,12 +576,13 @@
   .map-pin-area-bubble:hover {
     transform: scale(1.05);
   }
-  /* --- PB-22 §2: круглые per-object маркеры (Valuo 84× на z16):
-     white-кольцо 40×40 rounded-full + shadow, inner цветной круг
-     32×32 (red-light — активные объявления | yellow-light — история
-     продаж) + white svg-иконка, без текста; hover scale-105.
+  /* --- PB-22 §2 / PB-37: круглые per-object маркеры := Valuo
+     circle-container: white-кольцо 40×40 rounded-full + shadow-3xl,
+     inner цветной круг 32×32 (с ценой — red-light + глиф red-dark
+     js-pin-active | без цены — yellow-light + глиф yellow-dark
+     js-pin-sale) + svg-печать 20×20, без текста; hover scale-105.
      Рендер — после обогащения данных (per-object price/area — data-gap
-     ТЗ §2: zone-median — временная замена); CSS готов additive. */
+     ТЗ §2: zone-median — временная замена). */
   .map-pin-round {
     display: flex;
     align-items: center;
@@ -588,7 +592,8 @@
     border: 0;
     border-radius: 9999px;
     background: var(--valuo-white);
-    box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
+    /* PB-37: тень кольца := Valuo shadow-3xl (CSS-бандл эталона). */
+    box-shadow: 0 8px 13px rgba(0, 0, 0, 0.08);
     cursor: pointer;
     transition: transform 0.3s ease-out;
   }
@@ -604,50 +609,20 @@
     border-radius: 9999px;
     color: var(--valuo-white);
   }
+  /* PB-37: пары inner := Valuo (bundle Rle/getColorClass): red-light +
+     глиф red-dark (js-pin-active); yellow-light + глиф yellow-dark
+     (js-pin-sale). Глиф 20×20 (Valuo: w-5 h-5). */
   .map-pin-round-active .map-pin-round-inner {
     background: var(--valuo-red-light); /* red-light */
+    color: var(--valuo-red-dark); /* глиф red-dark */
   }
   .map-pin-round-sold .map-pin-round-inner {
     background: var(--valuo-yellow-light); /* yellow-light */
-    color: var(--valuo-ink); /* ink на светлом фоне */
+    color: var(--valuo-yellow-dark); /* глиф yellow-dark */
   }
-
-  /* --- PB-25: per-object sale-пин := Valuo pink-rect (js-pin-flat):
-     розовый rect + white house-иконка + цена «X,X mil. Kč» в лейбле.
-     Fallback без цены — round-маркер выше (не регресс). */
-  .map-pin-object {
-    display: flex;
-    align-items: center;
-    padding: 3px 10px 3px 3px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--valuo-pink);
-    box-shadow: 0 10px 25px rgba(15, 40, 48, 0.22), 0 4px 10px rgba(15, 40, 48, 0.12);
-    font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.2;
-    color: var(--valuo-white);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .map-pin-object .map-pin-chip {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    margin-right: 6px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.25);
-    color: var(--valuo-white);
-  }
-  .map-pin-object .map-pin-label {
-    color: var(--valuo-white);
-  }
-  .map-pin-object .map-pin-chip svg {
-    width: 14px;
-    height: 14px;
+  .map-pin-round .map-pin-round-inner svg {
+    width: 20px; /* Valuo: w-5 */
+    height: 20px; /* Valuo: h-5 */
   }
 
   /* --- PB-25: odhad-карточка сайдбара (Valuo «Valuo® cenový odhad»:

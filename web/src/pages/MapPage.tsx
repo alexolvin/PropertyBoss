@@ -483,10 +483,15 @@ const OBJECT_PIN_MIN_ZOOM = ZONE_PIN_MIN_ZOOM
 // (данные-визуализация, не theme-токены — прецедент choropleth-палитры
 // + палитра Valuo §4).
 
-// PB-22 §2: иконки chip'ей (Valuo: svg внутри цветного chip'а/круглого
-// маркера). house — object-пин.
-const PIN_ICON_HOUSE =
-  '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 2 2.5 8.5V10h2v8H9v-5h2v5h4.5v-8h2V8.5Z"/></svg>'
+// PB-37: глифы круглых per-object пинов := Valuo circle-container
+// (probe: svg w-5 h-5 stroke currentColor внутри inner-круга). Печать
+// (seal) с галочкой — js-pin-sale (yellow-light inner); печать с точкой
+// — js-pin-active (red-light inner). Пути — вербатим из DOM Valuo
+// (.a/reports/pb37_probe_2026-12-13/).
+const PIN_ICON_SEAL_CHECK =
+  '<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.41" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M 7.2093203,9.9999473 9.0697904,11.860418 13.255848,7.6743595 m 2.233681,-4.1874437 c 0.191535,0.4632756 0.559257,0.8315278 1.022235,1.0237794 l 1.623353,0.6724763 c 0.46335,0.1919075 0.831444,0.5600108 1.023352,1.0233329 0.191907,0.4633129 0.191907,0.9838911 0,1.4472132 l -0.672002,1.6223206 c -0.192,0.4635364 -0.192279,0.9846548 6.51e-4,1.4479118 l 0.670793,1.621864 c 0.09507,0.229489 0.144093,0.475444 0.144093,0.723816 9.3e-5,0.248466 -0.04884,0.49442 -0.143907,0.723909 -0.09507,0.229582 -0.234419,0.438048 -0.410048,0.613676 -0.175721,0.175629 -0.38428,0.314978 -0.613769,0.409955 l -1.622237,0.672002 c -0.46335,0.191535 -0.831537,0.559257 -1.023816,1.022235 l -0.672467,1.623446 c -0.191908,0.46335 -0.559909,0.831444 -1.023259,1.023352 -0.463257,0.191907 -0.983817,0.191907 -1.447167,0 l -1.622237,-0.672002 c -0.46335,-0.191442 -0.9837234,-0.19107 -1.4467014,0.0011 L 7.6529401,19.158856 C 7.189897,19.350298 6.6697933,19.350112 6.2068711,19.158391 5.743949,18.966576 5.3760596,18.598947 5.1840219,18.136155 L 4.5113782,16.512151 C 4.3198242,16.048894 3.9521395,15.680614 3.4891708,15.488334 L 1.8657339,14.815868 C 1.402635,14.624053 1.0346619,14.256145 0.84268005,13.793167 0.65070558,13.330096 0.65044511,12.809723 0.84195446,12.346466 L 1.513919,10.724229 C 1.7053521,10.260879 1.7049614,9.7405048 1.51284,9.2774336 L 0.84183353,7.6527595 C 0.74669839,7.4232891 0.69771222,7.1773163 0.69767501,6.9288971 c -4e-5,-0.24841 0.0488652,-0.4944013 0.14392596,-0.7239089 C 0.93666166,5.9754899 1.0760109,5.7669591 1.2516951,5.5913307 1.42737,5.4157023 1.6359287,5.2764182 1.8654642,5.1814226 L 3.487729,4.5094394 C 3.950586,4.3180436 4.3185963,3.9508147 4.5109875,3.4883576 L 5.1834358,1.8648649 C 5.3753433,1.4015427 5.7434373,1.0334394 6.2067316,0.84153197 c 0.4633036,-0.19191307 0.9838631,-0.19191307 1.4471667,0 L 9.2761166,1.5135244 c 0.4633501,0.1914331 0.9837234,0.1910424 1.4467944,-0.00109 l 1.624098,-0.66986227 c 0.463257,-0.19180516 0.98363,-0.19176609 1.446887,1.1163e-4 0.463164,0.19187024 0.831258,0.55987124 1.023166,1.02306314 l 0.672653,1.6239765 z"/></svg>'
+const PIN_ICON_SEAL_DOT =
+  '<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.41" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m 6.3508632,6.3508632 h 0.00941 M 3.1169354,1.5876111 1.5876111,3.1169354 C 1.262173,3.4423735 1.0994445,3.605102 0.9830808,3.7949927 0.87990773,3.9633475 0.80387807,4.1468968 0.75778609,4.3389044 0.70579501,4.5554587 0.70579501,4.7855799 0.70579501,5.2458223 v 2.6805041 c 0,0.4602424 0,0.6903636 0.0519911,0.9069178 0.046092,0.1920076 0.12212164,0.3755288 0.22529471,0.54394 C 1.0994445,9.5670465 1.2621636,9.7298127 1.5876111,10.055251 l 7.2149804,7.214962 c 1.1177422,1.117723 1.6766985,1.676679 2.3210835,1.886017 0.566953,0.184218 1.177561,0.184218 1.74442,0 0.644478,-0.209338 1.203434,-0.768294 2.321158,-1.886017 l 2.08096,-2.08096 c 1.117723,-1.117724 1.676679,-1.67668 1.886017,-2.321158 0.184218,-0.566859 0.184218,-1.177467 0,-1.74442 C 18.946892,10.47929 18.387936,9.9203337 17.270213,8.8025915 L 10.055251,1.5876111 C 9.7298127,1.262173 9.5670465,1.0994445 9.3771842,0.9830808 9.208773,0.87990773 9.0252424,0.80387807 8.8332442,0.75778609 8.61669,0.70579501 8.3865688,0.70579501 7.9263264,0.70579501 H 5.2458223 c -0.4602424,0 -0.6903636,0 -0.9069179,0.0519911 C 4.1468968,0.80387807 3.9633475,0.87990773 3.7949927,0.9830808 3.605102,1.0994445 3.4423829,1.2621636 3.1169354,1.5876111 Z m 3.7043501,4.7632521 c 0,0.2598048 -0.2106175,0.4704223 -0.4704223,0.4704223 -0.2598049,0 -0.4704224,-0.2106175 -0.4704224,-0.4704223 0,-0.2598049 0.2106175,-0.4704224 0.4704224,-0.4704224 0.2598048,0 0.4704223,0.2106175 0.4704223,0.4704224 z"/></svg>'
 // PB-36: building-глиф count-чипа := Valuo js-pin-flat — рамка с
 // оконной сеткой (пиксельный разбор probe6); stroke currentColor.
 const PIN_ICON_BUILDING =
@@ -2194,32 +2199,23 @@ export default function MapPage({
           : (priceTxt ?? op.address ?? t('map.no_value'))
       const el = document.createElement('button')
       el.type = 'button'
-      // PB-25: с ценой — Valuo pink-rect (js-pin-flat): house-иконка +
-      // «X,X mil. Kč» в лейбле; без цены — round-маркер PB-22/23
-      // (fallback, не регресс).
+      // PB-37: per-object пин := Valuo circle-container — white-кольцо
+      // 40×40 + inner-круг 32×32 + глиф-печать 20×20; текста на пине
+      // нет (Valuo: circle без лейбла — цена в aria-label и в карточке
+      // по клику). Пары палитры — Valuo bundle (getColorClass/
+      // getPinTypeClass): с ценой (активный листинг) — red-light inner +
+      // глиф red-dark (.map-pin-round-active); без цены — yellow-light +
+      // глиф yellow-dark (.map-pin-round-sold).
       const hasPrice = op.price_minor != null && cur != null
-      el.className = hasPrice ? 'map-pin-object' : 'map-pin-round map-pin-round-active'
+      el.className = hasPrice
+        ? 'map-pin-round map-pin-round-active'
+        : 'map-pin-round map-pin-round-sold'
       el.setAttribute('aria-label', aria)
-      if (hasPrice) {
-        const chipEl = document.createElement('span')
-        chipEl.className = 'map-pin-chip'
-        chipEl.setAttribute('aria-hidden', 'true')
-        chipEl.innerHTML = PIN_ICON_HOUSE
-        const labelEl = document.createElement('span')
-        labelEl.className = 'map-pin-label'
-        labelEl.textContent = formatMil(op.price_minor, cur, expOf(cur), locale)
-        el.append(chipEl, labelEl)
-      } else {
-        // PB-22 §2: round-маркер = white-кольцо + inner цветной круг
-        // (red-light — активные, .map-pin-round-active) с white
-        // house-иконкой; текст — только в aria-label (служебный DOM не
-        // ловится allTextContents()).
-        const inner = document.createElement('span')
-        inner.className = 'map-pin-round-inner'
-        inner.setAttribute('aria-hidden', 'true')
-        inner.innerHTML = PIN_ICON_HOUSE
-        el.append(inner)
-      }
+      const inner = document.createElement('span')
+      inner.className = 'map-pin-round-inner'
+      inner.setAttribute('aria-hidden', 'true')
+      inner.innerHTML = hasPrice ? PIN_ICON_SEAL_DOT : PIN_ICON_SEAL_CHECK
+      el.append(inner)
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
         void getObject(op.id).then((o) => {
