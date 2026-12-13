@@ -496,10 +496,10 @@ const PIN_ICON_SEAL_DOT =
 // оконной сеткой (пиксельный разбор probe6); stroke currentColor.
 const PIN_ICON_BUILDING =
   '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="2.5" width="13" height="15" rx="1.5"/><path d="M8.2 2.5v15M11.8 2.5v15M3.5 10h13"/></svg>'
-// PB-25: star-иконка estimate-чипа (Valuo js-pin-estimate: оливковый
-// круг + white star — директива владельца 10.12).
-const PIN_ICON_STAR =
-  '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 1.8l2.35 4.9 5.3.72-3.9 3.72.98 5.26L10 13.9l-4.73 2.5.98-5.26-3.9-3.72 5.3-.72Z"/></svg>'
+// PB-39: estimate-чип glyph := Valuo js-pin-estimate — house svg363,
+// тот же глиф, что у sale/active-чипов (probe 13.12: одинаковый
+// svg-путь у всех трёх палитр) → PIN_ICON_BUILDING. Star-иконка PB-25
+// удалена: probe 13.12 не подтвердил star/olive в эталоне.
 
 // Центроид полигона зоны (позиция пинов зоны): внешнее кольцо первого
 // полигона — средняя вершина (bounding-box центроид Municipal-границ).
@@ -2064,7 +2064,8 @@ export default function MapPage({
   // не трогают PB-11-маркеры (отдельный ref/классы). PB-22 §2: composite
   // Valuo (white-card + chip 22×22 + лейбл Helvetica/Arial 12px):
   //  • estimate-пин — «Ø Y tis. Kč/m²» (цена за м² зоны в тысячах,
-  //    districts ppsm_minor), chip violet + house-иконка;
+  //    districts ppsm_minor), chip violet-light + house-глиф
+  //    violet-dark (PB-39 := Valuo js-pin-estimate);
   //  • count-пин — «N prodejů»/«N objektů» (districts count), chip
   //    building-глиф; yellow-light, если в зоне есть active-объекты
   //    (Valuo: js-pin-sale = yellow-light).
@@ -2142,7 +2143,7 @@ export default function MapPage({
           c[0],
           c[1],
           text,
-          PIN_ICON_STAR,
+          PIN_ICON_BUILDING,
           [0, -18],
           () => openZoneSidebar(id),
         )

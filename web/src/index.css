@@ -454,7 +454,8 @@
      PB-22 §2: composite Valuo — white-card (rounded-lg 8px + shadow)
      с цветным chip 22×22 rounded-md (svg-иконка, mr-2) + лейбл
      Helvetica Neue/Arial 12px #0F2830 weight 400 (НЕ Montserrat).
-     estimate — violet-семейство (chip #6E57B2, white house-icon);
+     estimate — violet-light-тайл #D2C4FB + house-глиф violet-dark
+     #6E57B2 (PB-39, probe 13.12);
      count — grey-light chip (#E5EBF2, dark-teal иконка), red-light
      (#FF7585) для зон с активными объявлениями (.map-pin-zone-sale;
      Valuo: красный = сейчас на продаже). Цвета — визуализация данных,
@@ -489,16 +490,16 @@
     /* Valuo: rounded-md */
     border-radius: 6px;
   }
-  /* PB-25: estimate-чип := Valuo olive-КРУГ (js-pin-estimate):
-     круг 26×26 + star-иконка white (вместо violet-квадрата PB-22 —
-     директива владельца 10.12 «рендер в стиле Valuo»). */
+  /* PB-39: estimate-чип := Valuo js-pin-estimate (probe 13.12, live DOM):
+     тайл 22×22 rounded-md bg-violet-light #d2c4fb + house-глиф (svg363 —
+     тот же, что у sale/active-чипов) цвета text-violet-dark #6e57b2
+     (= --valuo-violet). Геометрия — из базового правила (22×22,
+     radius 6px, mr-2). Раньше PB-25: olive-круг 26×26 + white star —
+     по прочтению эталона, которое probe 13.12 не подтвердил: olive в
+     js-pin-estimate Valuo нет. */
   .map-pin-estimate .map-pin-chip {
-    background: var(--valuo-olive);
-    color: var(--valuo-white);
-    width: 26px;
-    height: 26px;
-    margin-right: 6px;
-    border-radius: 9999px;
+    background: var(--valuo-violet-light); /* violet-light */
+    color: var(--valuo-violet); /* глиф violet-dark */
   }
   .map-pin-zone-count .map-pin-chip {
     background: var(--valuo-grey-light); /* Valuo: js-pin-no-match grey-light */
