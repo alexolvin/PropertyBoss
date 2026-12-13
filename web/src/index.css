@@ -498,13 +498,14 @@
     border-radius: 9999px;
   }
   .map-pin-zone-count .map-pin-chip {
-    background: var(--valuo-grey-light); /* grey-light */
-    color: var(--valuo-dark-teal); /* dark-teal */
+    background: var(--valuo-grey-light); /* Valuo: js-pin-no-match grey-light */
+    color: var(--valuo-ink); /* PB-36: dark-ink */
   }
-  /* Красный акцент — зоны с активными объявлениями (Valuo: red-light). */
+  /* PB-36: sale-чип := Valuo yellow-light + dark-ink (js-pin-sale:
+     .bg-yellow-light #ffeeb4; раньше red-light + white). */
   .map-pin-zone-count.map-pin-zone-sale .map-pin-chip {
-    background: var(--valuo-red-light); /* red-light */
-    color: var(--valuo-white);
+    background: var(--valuo-yellow-light); /* yellow-light */
+    color: var(--valuo-ink);
   }
   .map-pin-chip svg {
     width: 14px; /* Valuo: w-3.5 */

@@ -479,16 +479,18 @@ const OBJECT_PIN_MIN_ZOOM = ZONE_PIN_MIN_ZOOM
 // Палитра пинов — в index.css (.map-pin-estimate/.map-pin-zone-count/
 // .map-pin-zone-sale). PB-22 §2: composite Valuo — white-card + цветной
 // chip 22×22 + лейбл Helvetica/Arial 12px #0F2830 (не Montserrat):
-// estimate — violet-семейство, count — grey-light / red-light (активные
-// продажи; данные-визуализация, не theme-токены — прецедент
-// choropleth-палитры + палитра Valuo §4).
+// estimate — violet-семейство, count — grey-light / yellow-light
+// (данные-визуализация, не theme-токены — прецедент choropleth-палитры
+// + палитра Valuo §4).
 
 // PB-22 §2: иконки chip'ей (Valuo: svg внутри цветного chip'а/круглого
-// маркера — white на цветном фоне). house — estimate-пин, tag — count-пин.
+// маркера). house — object-пин.
 const PIN_ICON_HOUSE =
   '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 2 2.5 8.5V10h2v8H9v-5h2v5h4.5v-8h2V8.5Z"/></svg>'
-const PIN_ICON_TAG =
-  '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9.6 2.4H3.9a1.5 1.5 0 0 0-1.5 1.5v5.7c0 .4.16.78.44 1.06l6.4 6.4a1.5 1.5 0 0 0 2.12 0l5.7-5.7a1.5 1.5 0 0 0 0-2.12l-6.4-6.4a1.5 1.5 0 0 0-1.06-.44Z"/><circle cx="6.6" cy="6.6" r="1.4" fill="currentColor" stroke="none"/></svg>'
+// PB-36: building-глиф count-чипа := Valuo js-pin-flat — рамка с
+// оконной сеткой (пиксельный разбор probe6); stroke currentColor.
+const PIN_ICON_BUILDING =
+  '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="2.5" width="13" height="15" rx="1.5"/><path d="M8.2 2.5v15M11.8 2.5v15M3.5 10h13"/></svg>'
 // PB-25: star-иконка estimate-чипа (Valuo js-pin-estimate: оливковый
 // круг + white star — директива владельца 10.12).
 const PIN_ICON_STAR =
@@ -2059,8 +2061,8 @@ export default function MapPage({
   //  • estimate-пин — «Ø Y tis. Kč/m²» (цена за м² зоны в тысячах,
   //    districts ppsm_minor), chip violet + house-иконка;
   //  • count-пин — «N prodejů»/«N objektů» (districts count), chip
-  //    tag-иконка; red-light, если в зоне есть active-объекты
-  //    (Valuo: красный = активные объявления).
+  //    building-глиф; yellow-light, если в зоне есть active-объекты
+  //    (Valuo: js-pin-sale = yellow-light).
   // Позиция — центроид полигона зоны (municipal-геометрия). На зуме
   // страны (z < ZONE_PIN_MIN_ZOOM) пины полностью скрыты (Valuo: на
   // виде страны пинов нет).
@@ -2151,7 +2153,7 @@ export default function MapPage({
           c[0],
           c[1],
           text,
-          PIN_ICON_TAG,
+          PIN_ICON_BUILDING,
           [0, 18],
           () => openZoneSidebar(id),
         )
