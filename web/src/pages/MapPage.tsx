@@ -132,8 +132,21 @@ const FAV_KEY = 'pb.favoriteZones'
 // PB-5 (пункт 1): ИСТИННО круглые белые кнопки Valuo — без обводки,
 // с мягкой тенью (border у Valuo нет; круг читается формой и тенью).
 // PB task1 §3: класс-хук map-ctrl — инвариант control-кнопок (U36).
+// PB-41 (аудит 13.12): геометрия и тень := live truth Valuo — probe
+// .map-ico / leaflet-control-zoom-in (desktop 1440×900): 48×48 (не 44),
+// radius 9999px, тень shadow-custom rgba(0,0,0,0.075) 0 0 4px 3px
+// (диффузный halo, не направленный shadow-md PB-5: «мягкая тень» и
+// «44×44 верны» не подтвердились probe-ом). Parity-fix — только ≥sm:
+// mobile-проба 13.12 (pb41_valuo_mobile_probe.mjs) показала, что на
+// 320/375 Valuo рендерит ДРУГОЙ набор контролов (дефолтный Leaflet
+// 40×48 square, без тени, низ правого края) — Valuo mobile truth для
+// круглых 48×48 нет; мобильная колонка остаётся собственной версткой
+// PB-4 (44×44 + shadow-md), иначе гейт-проекты 320/390/430 получают
+// колонку, перекрывающую пины (U35/PB1-6). Глифы/цвет/позиция — вне
+// scope (наблюдения отчёта PB-41): lucide vs text-глифы zoom, ink vs
+// --foreground, центр vs низ правого края.
 const ROUND_CTRL =
-  'map-ctrl flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md'
+  'map-ctrl flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md sm:h-12 sm:w-12 sm:shadow-[0_0_4px_3px_rgba(0,0,0,0.075)]'
 
 // Кадастр ČÚZK (RUIAN, слои участков): публичный ArcGIS REST с CORS.
 const CUZK_PARCEL_URL = 'https://ags.cuzk.cz/arcgis/rest/services/RUIAN/MapServer/5/query'
@@ -3286,11 +3299,12 @@ export default function MapPage({
             PB-5 (пункт 1): эта колонка — визуальный основной ряд правого
             края (белые круги Valuo); прямоугольный ряд под картой на ≥sm
             приглушён в текстовые ссылки (в DOM ради тестов PB1). */}
-        {/* 320×568: колонка из 5 кнопок (~252px) по центру карты перекрывает
-            legend-pill — на этой ширине она прижата под pill (top-[13rem],
-            translate сброшен): шапка+pill сверху (до ~186px), колонка
-            208–460px, атрибуция снизу (от ~504px) — без наложений (замер
-            12.12). На ≥360px — прежняя вертикальная центровка. */}
+        {/* 320×568: колонка из 5 кнопок (252px при 44×44, PB-41 mobile)
+            прижата под pill (top-[13rem], translate сброшен): шапка+pill
+            сверху (до ~186px), колонка 208–460px, атрибуция снизу (от
+            ~504px) — без наложений (замер 12.12, геометрия 44px — как до
+            PB-41). На ≥360px — вертикальная центровка; на ≥sm кнопки
+            48×48 (PB-41 parity) — колонка 272px. */}
         <div className="pointer-events-auto absolute right-2 top-1/2 z-[3] flex -translate-y-1/2 flex-col gap-2 max-[360px]:top-[13rem] max-[360px]:translate-y-0">
           <button
             type="button"
