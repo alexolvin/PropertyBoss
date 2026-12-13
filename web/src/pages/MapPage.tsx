@@ -22,10 +22,12 @@ import {
   type MapResponse,
   type Meta,
   type ObjectItem,
+  type Photo,
   type ZoneCard,
 } from '../api'
 import {
   currencySymbol,
+  formatDate,
   formatMil,
   formatMoney,
   formatMoneySymbol,
@@ -97,6 +99,20 @@ const SIDEBAR_ATTR_KEYS: Array<[string, string]> = [
 ]
 
 type SheetPos = 'collapsed' | 'mid' | 'expanded'
+
+// PB-46: desktop-брейкпоинт (Tailwind xl = 1280) — matchMedia-хук.
+// Обработчик клика по пину читает значение через ref: effect пер-объектных
+// пинов не пересоздаёт маркеры при ресайзе окна.
+function useXl(): boolean {
+  const [xl, setXl] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1280px)')
+    const onChange = () => setXl(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return xl
+}
 
 // --- PB-1: справочники фильтров map-view (те же значения, что в
 // internal/api listParams и attribute_registry).
@@ -1255,6 +1271,31 @@ export default function MapPage({
     return t('objects.rooms_plus1', { count: Number(v.slice(0, -5)) })
   }
   const [selected, setSelected] = useState<ObjectItem | null>(null)
+  // PB-46 (решение владельца 13.12): на desktop клик по per-object-пину
+  // открывает модель Valuo — левую колонку 464px и модал поверх scrim
+  // (probe pb46_click5/click6); ниже xl модель прежняя: пин → шторка
+  // с SheetCard (PB-23 §3).
+  const [objColOpen, setObjColOpen] = useState(false)
+  const [objModalOpen, setObjModalOpen] = useState(false)
+  // PB-46: refs слоёв — Escape-обработчик читает их синхронно: два
+  // быстрых Escape (до ре-рендера) не закрывают один слой дважды.
+  const objColRef = useRef(false)
+  const objModalRef = useRef(false)
+  const openObjLayers = useCallback(() => {
+    objColRef.current = true
+    objModalRef.current = true
+    setObjColOpen(true)
+    setObjModalOpen(true)
+  }, [])
+  const closeObjColumn = useCallback(() => {
+    objColRef.current = false
+    setObjColOpen(false)
+  }, [])
+  const closeObjModal = useCallback(() => {
+    objModalRef.current = false
+    setObjModalOpen(false)
+  }, [])
+  const xl = useXl()
   const [list, setList] = useState<ObjectItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [zoneError, setZoneError] = useState<string | null>(null)
@@ -1280,6 +1321,9 @@ export default function MapPage({
   // PB-21: выбранная зона — ref для writeUrl/hashchange-замыканий.
   const zoneSelRef = useRef(zoneSel)
   zoneSelRef.current = zoneSel
+  // PB-46: desktop-брейкпоинт для замыканий обработчиков пинов.
+  const xlRef = useRef(xl)
+  xlRef.current = xl
   const urlRef = useRef('')
   const qRef = useRef(q)
   qRef.current = q
@@ -1446,8 +1490,7 @@ export default function MapPage({
   // chrome-сообщений карты: «Katastr: vrstva nenačetla»). Продакшн
   // живёт по http (не secure context) — navigator.clipboard может
   // отсутствовать или отклонять: fallback через textarea + execCommand.
-  const copyZoneLink = useCallback(async () => {
-    const href = window.location.href
+  const copyToClipboard = useCallback(async (href: string): Promise<boolean> => {
     let copied = false
     try {
       if (navigator.clipboard?.writeText) {
@@ -1476,7 +1519,33 @@ export default function MapPage({
     }
     if (copied) toast.success('Odkaz zkopírován do schránky')
     else toast.error('Nepodařilo se zkopírovat odkaz')
+    return copied
   }, [])
+  const copyZoneLink = useCallback(async () => {
+    await copyToClipboard(window.location.href)
+  }, [copyToClipboard])
+  // PB-46: «Sdílet» в колонке объекта — deep-link на экран объекта
+  // (тот же toast-feedback, что у «Sdílet» зоны, PB-32).
+  const copyObjectLink = useCallback(
+    async (id: number) => {
+      const { origin, pathname } = window.location
+      await copyToClipboard(`${origin}${pathname}#/objects/${id}`)
+    },
+    [copyToClipboard],
+  )
+
+  // PB-46: Escape закрывает верхний слой первым: модал, затем колонка
+  // (чтение — через refs: см. объявление слоёв).
+  useEffect(() => {
+    if (!objColOpen && !objModalOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (objModalRef.current) closeObjModal()
+      else closeObjColumn()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [objColOpen, objModalOpen, closeObjModal, closeObjColumn])
 
   // PB-33: heart «Oblíbené» (Valuo: первая icon-кнопка секции адреса;
   // для анонима Valuo скрывает её за логином — probe4/probe5 12.12:
@@ -2234,11 +2303,17 @@ export default function MapPage({
         ev.stopPropagation()
         void getObject(op.id).then((o) => {
           setSelected(o)
-          setSheet('mid')
-          // PB-23: шторка — opt-in (PB-10, дефолт ВЫКЛ); клик по
-          // per-object-пину раскрывает её сам — object-сайдбар виден
-          // без ручного включения панели (явное действие пользователя).
-          setSheetOn(true)
+          // PB-46 (решение владельца 13.12): на desktop пин открывает
+          // модель Valuo — колонку 464px + модал поверх scrim; шторка
+          // остаётся списком. Ниже xl — прежняя модель: пин раскрывает
+          // opt-in шторку (PB-23: PB-10, дефолт ВЫКЛ; клик по пину —
+          // явное действие пользователя) с SheetCard.
+          if (xlRef.current) {
+            openObjLayers()
+          } else {
+            setSheet('mid')
+            setSheetOn(true)
+          }
         })
       })
       const mk = new maplibregl.Marker({ element: el }).setLngLat([op.lng, op.lat]).addTo(map)
@@ -3543,7 +3618,9 @@ export default function MapPage({
             </select>
           </label>
         )}
-        {sheet === 'mid' && selected && (
+        {/* PB-46: на desktop среднее положение — чистый список (модель
+            объекта = колонка + модал); SheetCard — только ниже xl. */}
+        {sheet === 'mid' && selected && !xl && (
           <a
             className="sheet-card row flex gap-3 border-b border-border px-3 pt-2 pb-4 text-inherit no-underline touch-manipulation"
             href={`#/objects/${selected.id}`}
@@ -3563,7 +3640,13 @@ export default function MapPage({
                       e.preventDefault()
                       mapRef.current.flyTo({ center: [o.lng, o.lat], zoom: 14 })
                       setSelected(o)
-                      setSheet('mid')
+                      // PB-46: на desktop строка списка открывает колонку
+                      // + модал (модель Valuo); ниже xl — mid с SheetCard.
+                      if (xl) {
+                        openObjLayers()
+                      } else {
+                        setSheet('mid')
+                      }
                     }
                   }}
                 >
@@ -3576,6 +3659,28 @@ export default function MapPage({
       </div>
       )}
       </div>
+      {/* PB-46: модель Valuo на desktop — колонка + модал поверх scrim
+          (probe pb46_click5/click6 13.12). Слои рендерятся только при
+          выбранном объекте; ниже xl клик по пину их не открывает. */}
+      {objColOpen && selected && (
+        <ObjectColumnPanel
+          o={selected}
+          locale={locale}
+          expOf={expOf}
+          displayCurrency={displayCurrency}
+          onClose={closeObjColumn}
+          onShare={() => void copyObjectLink(selected.id)}
+        />
+      )}
+      {objModalOpen && selected && (
+        <ObjectDetailModal
+          o={selected}
+          locale={locale}
+          expOf={expOf}
+          displayCurrency={displayCurrency}
+          onClose={closeObjModal}
+        />
+      )}
       {/* PB-45: фильтр := Valuo drawer (решение владельца 13.12): probe
           pb44 (live Valuo 1440×900) — правая панель 448×820 (отступы
           top/right/bottom 40), radius 45px, shadow-3xl 0 8px 13px
@@ -3907,5 +4012,256 @@ function SheetCard({
           .join(' · ')}
       </span>
     </span>
+  )
+}
+
+// PB-46: левая колонка 464px := Valuo (probe pb46_click5 13.12): white,
+// прямые углы, без тени, полная высота, scrollable. Хром секций — токены
+// сайдбара PB-22 §3 (.map-sidebar-*): chip + h5, card grey-light,
+// footer-атрибуция. Данные — только фактические: без odhad секция скрыта
+// (прецедент PB-25: не фабрикуем). Heart «Oblíbené» отложен — у PB нет
+// per-object избранного (PB-33 — только pb.favoriteZones); флаг владельцу.
+function ObjectColumnPanel({
+  o,
+  locale,
+  expOf,
+  displayCurrency,
+  onClose,
+  onShare,
+}: {
+  o: ObjectItem
+  locale: string
+  expOf: (c: string | null) => number
+  displayCurrency: string
+  onClose: () => void
+  onShare: () => void
+}) {
+  const { t } = useTranslation()
+  // C51.1: цена аренды — за месяц (тот же суффикс, что в SheetCard).
+  const sfx = o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
+  const price =
+    displayCurrency && o.price_display
+      ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale) + sfx
+      : o.price_minor != null && o.currency
+        ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
+        : t('objects.no_price')
+  const sqm =
+    o.price_minor != null && o.currency && o.area_sqm
+      ? formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm'))
+      : t('map.no_value')
+  const v = o.valuation
+  const devSign =
+    v?.price_deviation != null && v.price_deviation < 0
+      ? 'text-dev-neg'
+      : v?.price_deviation != null && v.price_deviation > 0
+        ? 'text-dev-pos'
+        : ''
+  const attrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
+  const av = (k: string): string | null =>
+    attrs[k] != null && attrs[k] !== '' ? String(attrs[k]) : null
+  const history = o.price_history ?? []
+  return (
+    <aside className="map-obj-column" role="complementary" aria-label="Objekt">
+      <div className="absolute right-4 top-4 z-[1] flex gap-2">
+        <button
+          type="button"
+          aria-label="Sdílet"
+          className="map-sidebar-share flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+          onClick={onShare}
+        >
+          <Share2 className="size-5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Zavřít"
+          className="map-sidebar-close flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+          onClick={onClose}
+        >
+          <X className="size-5" aria-hidden="true" />
+        </button>
+      </div>
+      {/* а — адрес объекта + сделка (Valuo: h4 24/500 + p 14/500);
+          pr — под две icon-кнопки правого верха (share + close). */}
+      <section className="pr-[6.5rem]">
+        <h4 className="map-sidebar-title truncate">{o.address ?? o.title ?? t('objects.untitled', { id: o.id })}</h4>
+        <p className="map-sidebar-address">
+          {t(`countries.${o.country}`, { defaultValue: o.country })} —{' '}
+          {t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type })}
+        </p>
+      </section>
+      {/* Violet-карточка odhad := Valuo lilac r24; без отклонения секция
+          скрыта (интервал/причина — на экране объекта). */}
+      {v != null && v.price_deviation != null && (
+        <section className="map-obj-card--violet flex flex-col gap-1">
+          <span className="map-sidebar-odhad-label">Aktuální odhad</span>
+          <span className={cn('map-sidebar-odhad-val tabular-nums', devSign)}>
+            {formatPercent(v.price_deviation, locale)}
+          </span>
+          {v.interval_low_minor != null && v.interval_high_minor != null && (
+            <span className="map-sidebar-odhad-pps tabular-nums">
+              {formatMoney(v.interval_low_minor, o.currency, expOf(o.currency), locale)} –{' '}
+              {formatMoney(v.interval_high_minor, o.currency, expOf(o.currency), locale)}
+            </span>
+          )}
+        </section>
+      )}
+      {/* Цена + цена за м² (card grey-light — как Statistiky сайдбара). */}
+      <section className="map-sidebar-card map-sidebar-card--grey flex flex-col gap-1">
+        <span className="map-sidebar-odhad-label">Cena</span>
+        <span className="text-xl font-semibold tabular-nums">{price}</span>
+        <span className="map-sidebar-odhad-pps tabular-nums">{sqm}</span>
+      </section>
+      {/* г — история продаж (Valuo: yellow chip; данные — price_history
+          объекта; пусто — empty-state сайдбара, формулировка PB-32). */}
+      <section>
+        <div className="map-sidebar-head">
+          <span className="map-sidebar-chip map-sidebar-chip--yellow" aria-hidden="true">
+            <History className="size-4" aria-hidden="true" />
+          </span>
+          <h5 className="map-sidebar-h5">Historie prodejů</h5>
+        </div>
+        {history.length === 0 ? (
+          <div className="map-sidebar-card map-sidebar-card--grey map-sidebar-empty flex items-center justify-center gap-2">
+            <FileSearch className="size-6 shrink-0" aria-hidden="true" />
+            <span>Nebyly nalezeny žádné záznamy o prodeji</span>
+          </div>
+        ) : (
+          <table className="map-sidebar-card map-sidebar-card--grey map-sidebar-table">
+            <tbody>
+              {history.map((h) => (
+                <tr key={h.change_at}>
+                  <td className="map-sidebar-k">{formatDate(h.change_at, locale)}</td>
+                  <td className="map-sidebar-v tabular-nums">
+                    {formatMoney(h.price_minor, h.currency, expOf(h.currency), locale)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      {/* д — свойства объекта (Valuo: violet chip + grid; фиксированные
+          строки — те же facts, что в SheetCard; полный table — на экране
+          объекта). */}
+      <section>
+        <div className="map-sidebar-head">
+          <span className="map-sidebar-chip map-sidebar-chip--violet" aria-hidden="true">
+            <Home className="size-4" aria-hidden="true" />
+          </span>
+          <h5 className="map-sidebar-h5">Vlastnosti nemovitosti</h5>
+        </div>
+        <div className="map-sidebar-card map-sidebar-card--grey grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+          <span className="map-sidebar-k">Místnosti</span>
+          <span className="map-sidebar-v tabular-nums">
+            {o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : '—'}
+          </span>
+          <span className="map-sidebar-k">Plocha</span>
+          <span className="map-sidebar-v tabular-nums">
+            {o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : '—'}
+          </span>
+          <span className="map-sidebar-k">Typ</span>
+          <span className="map-sidebar-v">{o.property_type ?? '—'}</span>
+          <span className="map-sidebar-k">Patro</span>
+          <span className="map-sidebar-v">{av('floor') ?? '—'}</span>
+          <span className="map-sidebar-k">Stav</span>
+          <span className="map-sidebar-v">
+            {av('condition') ? t(`objects.val_${av('condition')}`, { defaultValue: av('condition') }) : '—'}
+          </span>
+          <span className="map-sidebar-k">Rok výstavby</span>
+          <span className="map-sidebar-v tabular-nums">{av('year_built') ?? '—'}</span>
+        </div>
+      </section>
+      <a className="map-sidebar-link" href={`#/objects/${o.id}`}>
+        Podrobnosti
+      </a>
+      <footer className="map-sidebar-footer">PropertyBoss © 2026</footer>
+    </aside>
+  )
+}
+
+// PB-46: модал поверх scrim := Valuo (probe pb46_click6 13.12): scrim
+// rgba(114,136,144,0.75), white-панель ~875px по центру, полная высота,
+// rounded-top 24px; галерея фото слева, инфо справа (Valuo-композиция).
+// CTA «Zobrazit celý objekt» — переход на экран объекта (у Valuo CTA —
+// «Kontaktovat makléře»; у PB механизма контакта нет — флаг владельцу).
+function ObjectDetailModal({
+  o,
+  locale,
+  expOf,
+  displayCurrency,
+  onClose,
+}: {
+  o: ObjectItem
+  locale: string
+  expOf: (c: string | null) => number
+  displayCurrency: string
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const photos = o.photos ?? []
+  const photoSrc = (p: Photo): string => p.card_url ?? p.list_url ?? p.original_url
+  const sfx = o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
+  const price =
+    displayCurrency && o.price_display
+      ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale) + sfx
+      : o.price_minor != null && o.currency
+        ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
+        : t('objects.no_price')
+  const sqm =
+    o.price_minor != null && o.currency && o.area_sqm
+      ? formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm'))
+      : t('map.no_value')
+  const v = o.valuation
+  const devSign =
+    v?.price_deviation != null && v.price_deviation < 0
+      ? 'text-dev-neg'
+      : v?.price_deviation != null && v.price_deviation > 0
+        ? 'text-dev-pos'
+        : ''
+  return (
+    <div
+      className="map-obj-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={o.address ?? o.title ?? t('objects.untitled', { id: o.id })}
+    >
+      {/* Тап по scrim = закрыть (прецедент бэкдропа PB-45). */}
+      <div className="map-obj-scrim" onClick={onClose} aria-hidden="true" />
+      <div className="map-obj-panel">
+        <button
+          type="button"
+          aria-label="Zavřít"
+          className="map-sidebar-close absolute right-4 top-4 z-[1] flex h-10 w-10 cursor-pointer items-center justify-center"
+          onClick={onClose}
+        >
+          <X className="size-5" aria-hidden="true" />
+        </button>
+        <div className={cn('map-obj-grid', photos.length === 0 && 'map-obj-grid--single')}>
+          {photos.length > 0 && (
+            <div className="map-obj-gallery">
+              {photos.map((p) => (
+                <img key={p.ord} src={photoSrc(p)} alt="" loading="lazy" />
+              ))}
+            </div>
+          )}
+          <div className="flex min-w-0 flex-col gap-2">
+            <h2 className="m-0 text-2xl font-bold leading-[1.2]">
+              {o.title || o.address || t('objects.untitled', { id: o.id })}
+            </h2>
+            {o.title && o.address ? <p className="m-0 text-base font-semibold">{o.address}</p> : null}
+            <span className="mt-2 text-xl font-semibold tabular-nums">{price}</span>
+            <span className="map-sidebar-odhad-pps tabular-nums">{sqm}</span>
+            {v != null && v.price_deviation != null && (
+              <span className={cn('text-[15px] font-medium tabular-nums', devSign)}>
+                {formatPercent(v.price_deviation, locale)}
+              </span>
+            )}
+            <a className="map-obj-cta mt-4 self-start" href={`#/objects/${o.id}`}>
+              Zobrazit celý objekt
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }

@@ -10,6 +10,9 @@ interface Props {
   section: 'map' | 'list' | 'models' | 'settings'
   // Карта на всю ширину (main без ограничения колонки) — класс map-main.
   mapMode?: boolean
+  // PB-46 (решение владельца 13.12): экран объекта на desktop — широкая
+  // колонка (main.object-main: 60rem + две колонки блоков на xl).
+  wideMode?: boolean
   // PB-9 (пункт 2): панель разделов скрыта ( Valuo вкладок не имеет).
   // App включает её обратно чекбоксом в поповере «Слои» на карте; в
   // остальных разделах панель рендерится всегда — навигация сохранена.
@@ -20,7 +23,7 @@ interface Props {
 // Каркас экранов (DESIGN.md §5): main + нижняя панель разделов.
 // Панель — текст без иконок (макет Этапа 2, §8); классы .tabbar/.active
 // — инвариант тестов §10, менять имена нельзя.
-export default function AppShell({ section, mapMode, hideTabbar, children }: Props) {
+export default function AppShell({ section, mapMode, wideMode, hideTabbar, children }: Props) {
   const { t } = useTranslation()
   const tabs = [
     { key: 'map', href: '#/', label: t('map.tab') },
@@ -31,7 +34,10 @@ export default function AppShell({ section, mapMode, hideTabbar, children }: Pro
 
   return (
     <>
-      <main id="main" className={mapMode ? 'map-main' : undefined}>
+      <main
+        id="main"
+        className={cn(mapMode && 'map-main', wideMode && 'object-main')}
+      >
         {children}
       </main>
       {/* PB-6 (пункт 2): в mapMode панель — плавающий полупрозрачный

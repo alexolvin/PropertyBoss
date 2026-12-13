@@ -754,24 +754,27 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
       </header>
       {/* Порядок блоков — ТЗ v4 §6.4: фото, оценка, цена (+ цена/м²),
           уход с рынка, характеристики, расположение, продавец, объявление,
-          служебные сведения. */}
-      {photoFeedBlock}
-      {valuationBlock}
-      {priceBlock}
-      {hazardBlock}
-      {attrsBlock}
-      {o.description_original ? (
-        <section className="block border-b border-border py-4 last:border-b-0">
-          <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_description')}</h2>
-          <p className="desc" style={{ whiteSpace: 'pre-wrap' }}>
-            {o.description_original}
-          </p>
-        </section>
-      ) : null}
-      {locationBlock}
-      {sellerBlock}
-      {listingBlock}
-      {serviceBlock}
+          служебные сведения. PB-46: на xl (.object-cols, index.css) блоки
+          раскладываются в две колонки — порядок потока сохраняется. */}
+      <div className="object-cols">
+        {photoFeedBlock}
+        {valuationBlock}
+        {priceBlock}
+        {hazardBlock}
+        {attrsBlock}
+        {o.description_original ? (
+          <section className="block border-b border-border py-4 last:border-b-0">
+            <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_description')}</h2>
+            <p className="desc" style={{ whiteSpace: 'pre-wrap' }}>
+              {o.description_original}
+            </p>
+          </section>
+        ) : null}
+        {locationBlock}
+        {sellerBlock}
+        {listingBlock}
+        {serviceBlock}
+      </div>
       {viewer}
     </>
   )

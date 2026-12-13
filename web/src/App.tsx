@@ -163,6 +163,9 @@ export default function App() {
       <AppShell
         section={section}
         mapMode={route.name === 'map'}
+        // PB-46 (решение владельца 13.12): экран объекта на desktop —
+        // широкая колонка (object-main) вместо узкой 30rem.
+        wideMode={route.name === 'object'}
         hideTabbar={route.name === 'map' && !tabbarOn}
       >
         {route.name === 'map' && (

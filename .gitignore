@@ -77,6 +77,8 @@ node_modules/
 web/dist/
 dist/
 build/
+# Кэш инкрементальной сборки tsc (TS 7 пишет его даже при --noEmit)
+*.tsbuildinfo
 
 # UI test output
 web/playwright-report/
