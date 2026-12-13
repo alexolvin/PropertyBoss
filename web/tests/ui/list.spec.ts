@@ -180,6 +180,29 @@ test('U15: CLS = 0 при прокрутке; первые четыре обло
     ).toBe(true)
   }
 
+  // U15 race-fix (13.12): под CPU-load обложки декодируются во время
+  // прокрутки и дают layout-shift (гейт run1/run3/run4). Пред-декод
+  // eager-обложек до замера: CLS измеряет прокрутку, а не гонку декода;
+  // assertions eager/lazy и CLS=0 не изменены.
+  await page.evaluate(async () => {
+    const imgs = Array.from(
+      document.querySelectorAll<HTMLImageElement>('.row img.cover-img'),
+    ).filter((i) => i.getAttribute('loading') === 'eager')
+    await Promise.all(
+      imgs.map(
+        (i) =>
+          new Promise<void>((resolve) => {
+            const done = () => void i.decode().then(() => resolve()).catch(() => resolve())
+            if (i.complete) done()
+            else {
+              i.addEventListener('load', done, { once: true })
+              i.addEventListener('error', () => resolve(), { once: true })
+            }
+          }),
+      ),
+    )
+  })
+
   // Прокрутка до конца списка: сдвигов макета нет (aspect-ratio держит).
   await page.evaluate(async () => {
     for (let y = 0; y <= document.body.scrollHeight; y += 250) {

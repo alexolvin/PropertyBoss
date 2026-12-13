@@ -79,24 +79,28 @@ test('C53: каноническая disposition — код как есть, сл
       .locator('main section.block')
       .filter({ has: page.locator('h2', { hasText: ru ? 'Характеристики' : 'Attributes' }) })
 
+  // C53 race-fix (13.12): hash-переход (#/objects/{id}) ре-рендерит dl
+  // асинхронно, а waitForSelector('.obj-head') матчится старый DOM —
+  // мгновенный textContent-риad ловит контент предыдущего объекта
+  // (гейт run2: received = 778-контент на шаге 779). Web-first
+  // assertions ретраятся до рендера; сами проверки не изменены.
+  const dl = () => attrsBlock().locator('dl')
+
   // Канонический код проходит как есть — с меткой планировки.
   await page.goto('/#/objects/777')
   await page.waitForSelector('.obj-head', { timeout: 20_000 })
-  let dlText = (await attrsBlock().locator('dl').textContent())!
-  expect(dlText, 'метка планировки').toContain(ru ? 'Планировка' : 'Layout')
-  expect(dlText).toContain('2+kk')
+  await expect(dl(), 'метка планировки').toContainText(ru ? 'Планировка' : 'Layout')
+  await expect(dl()).toContainText('2+kk')
 
   // «neuvedeno» — не показывается (паритет C51.4 с UNDEFINED).
   await page.goto('/#/objects/778')
   await page.waitForSelector('.obj-head', { timeout: 20_000 })
-  dlText = (await attrsBlock().locator('dl').textContent())!
-  expect(dlText).not.toContain(ru ? 'Планировка' : 'Layout')
-  expect(dlText).not.toMatch(/neuvedeno/i)
+  await expect(dl()).not.toContainText(ru ? 'Планировка' : 'Layout')
+  await expect(dl()).not.toHaveText(/neuvedeno/i)
 
   // Словесный канон 0+kk — перевод (гарсоньера).
   await page.goto('/#/objects/779')
   await page.waitForSelector('.obj-head', { timeout: 20_000 })
-  dlText = (await attrsBlock().locator('dl').textContent())!
-  expect(dlText).toContain(ru ? 'студия' : 'studio')
-  expect(dlText).not.toContain('0+kk')
+  await expect(dl()).toContainText(ru ? 'студия' : 'studio')
+  await expect(dl()).not.toContainText('0+kk')
 })
