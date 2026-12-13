@@ -3576,11 +3576,27 @@ export default function MapPage({
       </div>
       )}
       </div>
+      {/* PB-45: фильтр := Valuo drawer (решение владельца 13.12): probe
+          pb44 (live Valuo 1440×900) — правая панель 448×820 (отступы
+          top/right/bottom 40), radius 45px, shadow-3xl 0 8px 13px
+          rgba(0,0,0,0.08), бэкдроп fixed inset-0 bg-black/25 (не
+          responsive-gated — затемняет и на mobile); ниже xl (<1280)
+          Valuo рендерит w-screen шторку — PB mobile-шторка уже
+          full-width, остаётся как есть (inset-x-0 bottom-0).
+          Бэкдроп — на стороне вызывающего (прецедент U07/onboarding);
+          тап по нему = onClose. */}
+      {filtersOpen && (
+        <div
+          className="map-filter-backdrop fixed inset-0 z-[50] bg-black/25"
+          onClick={() => setFiltersOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <Dialog
         open={filtersOpen}
         label={t('objects.filter_title')}
         onClose={() => setFiltersOpen(false)}
-        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))]"
+        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))] xl:inset-x-auto xl:right-10 xl:top-10 xl:bottom-10 xl:mx-0 xl:w-[28rem] xl:overflow-y-auto xl:rounded-[45px] xl:border-0 xl:pb-4 xl:shadow-[0_8px_13px_rgba(0,0,0,0.08)]"
       >
         {/* PB-1 (пункт 2): фильтры map-view — те же группы, что у списка
             (internal/api listParams); страна сохранена первой. */}
