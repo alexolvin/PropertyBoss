@@ -6,10 +6,10 @@
 //    (PB-39: Valuo js-pin-estimate — тайл 22×22 rounded-md violet-light
 //    #D2C4FB + house-глиф violet-dark #6E57B2; probe 13.12), лейбл
 //    «Ø Y tis. Kč/m²» Helvetica/Arial 12px/400 #0F2830;
-// 2. count-пин — composite с той же card; chip (PB-36: палитра :=
-//    Valuo): yellow-light #FFEEB4 + dark-ink #0F2830 (зона с активными
-//    объявлениями, .map-pin-zone-sale) | grey-light #E5EBF2 + dark-ink
-//    (остальные);
+// 2. count-пин — composite с той же card; chip (PB-36/PB-40: палитра
+//    := Valuo): yellow-light #FFEEB4 + глиф yellow-dark #AE9847 (зона
+//    с активными объявлениями, .map-pin-zone-sale) | grey-light
+//    #E5EBF2 + глиф grey-green-light #9BB9C4 (остальные);
 // 3. composite не ломает поведение PB-21: aria-label = текст пина,
 //    клик по estimate-пину открывает левую панель свойств.
 // Мок-слой — как в PB-21 (перехват **/api/** и tiles; три municipal-
@@ -272,10 +272,11 @@ test.describe('PB-22 §2 — composite-пины Valuo (card+chip+label)', () => 
     expect(await cssOf(page, '.map-pin-estimate .map-pin-label', 'color')).toBe('rgb(15, 40, 48)')
   })
 
-  // Пункт 2 (PB-36: палитра := Valuo): count-пин — та же card; chip
-  // yellow-light #FFEEB4 + dark-ink #0F2830 у зоны с активными
-  // объявлениями (.map-pin-zone-sale, Valuo js-pin-sale) и grey-light
-  // #E5EBF2 + dark-ink у остальных (Valuo js-pin-no-match).
+  // Пункт 2 (PB-36/PB-40: палитра := Valuo): count-пин — та же card;
+  // chip yellow-light #FFEEB4 + глиф yellow-dark #AE9847 у зоны с
+  // активными объявлениями (.map-pin-zone-sale, Valuo js-pin-sale) и
+  // grey-light #E5EBF2 + глиф grey-green-light #9BB9C4 у остальных
+  // (Valuo js-pin-no-match; getColorClass bundle, probe 13.12).
   test('PB22-2: count-пины — chip yellow-light / grey-light', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
     await expect(page.locator('.map-pin-zone-count')).toHaveCount(2, { timeout: 20_000 })
@@ -283,11 +284,11 @@ test.describe('PB-22 §2 — composite-пины Valuo (card+chip+label)', () => 
     // Sale-зона (11 — active-объекты в моках): chip yellow-light.
     const saleChip = '.map-pin-zone-count.map-pin-zone-sale .map-pin-chip'
     expect(await cssOf(page, saleChip, 'background-color')).toBe('rgb(255, 238, 180)')
-    expect(await cssOf(page, saleChip, 'color')).toBe('rgb(15, 40, 48)')
-    // Остальная зона (12): chip grey-light + dark-ink иконка.
+    expect(await cssOf(page, saleChip, 'color')).toBe('rgb(174, 152, 71)')
+    // Остальная зона (12): chip grey-light + grey-green-light глиф.
     const plainChip = '.map-pin-zone-count:not(.map-pin-zone-sale) .map-pin-chip'
     expect(await cssOf(page, plainChip, 'background-color')).toBe('rgb(229, 235, 242)')
-    expect(await cssOf(page, plainChip, 'color')).toBe('rgb(15, 40, 48)')
+    expect(await cssOf(page, plainChip, 'color')).toBe('rgb(155, 185, 196)')
   })
 
   // Пункт 3: composite не ломает поведение PB-21: aria-label = текст

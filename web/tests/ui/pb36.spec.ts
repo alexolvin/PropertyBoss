@@ -213,14 +213,16 @@ async function cssOf(page: Page, selector: string, prop: string): Promise<string
 
 test.describe('PB-36 — cluster-чип count-пина := Valuo', () => {
   // Пункт 1: sale-чип (зона с active-объектами) = yellow-light #FFEEB4
-  // + dark-ink #0F2830 (Valuo js-pin-sale), глиф — building-рамка с
-  // оконной сеткой (rect в svg). Red-light на чипах не осталось.
-  test('PB36-1: sale-чип yellow-light + dark-ink + building-глиф', async ({ page }, testInfo) => {
+  // (Valuo js-pin-sale), глиф — building-рамка с оконной сеткой (rect
+  // в svg) цвета yellow-dark #AE9847 (PB-40: probe 13.12 svgStroke
+  // rgb(174,152,71); раньше PB-36: dark-ink — не паритет). Red-light
+  // на чипах не осталось.
+  test('PB36-1: sale-чип yellow-light + yellow-dark-глиф + building-глиф', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
     await expect(page.locator('.map-pin-zone-count')).toHaveCount(2, { timeout: 20_000 })
     const saleChip = '.map-pin-zone-count.map-pin-zone-sale .map-pin-chip'
     expect(await cssOf(page, saleChip, 'background-color')).toBe('rgb(255, 238, 180)')
-    expect(await cssOf(page, saleChip, 'color')).toBe('rgb(15, 40, 48)')
+    expect(await cssOf(page, saleChip, 'color')).toBe('rgb(174, 152, 71)')
     // Regression: red-light #FF7585 больше не используется на count-чипах.
     expect(await cssOf(page, saleChip, 'background-color')).not.toBe('rgb(255, 117, 133)')
     // Глиф: building-рамка (rect) внутри chip'а.
@@ -228,13 +230,15 @@ test.describe('PB-36 — cluster-чип count-пина := Valuo', () => {
   })
 
   // Пункт 2: plain-чип (зона без active-объектов) = grey-light #E5EBF2
-  // (Valuo js-pin-no-match) + dark-ink #0F2830; тот же building-глиф.
-  test('PB36-2: plain-чип grey-light + dark-ink', async ({ page }, testInfo) => {
+  // (Valuo js-pin-no-match); тот же building-глиф цвета grey-green-light
+  // #9BB9C4 (PB-40: bundle getColorClass bg-grey-light →
+  // text-grey-green-light; раньше PB-36: dark-ink — не паритет).
+  test('PB36-2: plain-чип grey-light + grey-green-light-глиф', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
     await expect(page.locator('.map-pin-zone-count')).toHaveCount(2, { timeout: 20_000 })
     const plainChip = '.map-pin-zone-count:not(.map-pin-zone-sale) .map-pin-chip'
     expect(await cssOf(page, plainChip, 'background-color')).toBe('rgb(229, 235, 242)')
-    expect(await cssOf(page, plainChip, 'color')).toBe('rgb(15, 40, 48)')
+    expect(await cssOf(page, plainChip, 'color')).toBe('rgb(155, 185, 196)')
     await expect(page.locator(`${plainChip} svg rect`)).toHaveCount(1)
   })
 

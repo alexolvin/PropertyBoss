@@ -456,9 +456,10 @@
      Helvetica Neue/Arial 12px #0F2830 weight 400 (НЕ Montserrat).
      estimate — violet-light-тайл #D2C4FB + house-глиф violet-dark
      #6E57B2 (PB-39, probe 13.12);
-     count — grey-light chip (#E5EBF2, dark-teal иконка), red-light
-     (#FF7585) для зон с активными объявлениями (.map-pin-zone-sale;
-     Valuo: красный = сейчас на продаже). Цвета — визуализация данных,
+     count — grey-light chip (#E5EBF2) с глифом grey-green-light
+     #9BB9C4 (PB-40), yellow-light (#FFEEB4) для зон с продажами
+     (.map-pin-zone-sale) с глифом yellow-dark #AE9847 (PB-36/PB-40,
+     probe 13.12: Valuo js-pin-sale). Цвета — визуализация данных,
      не theme-токены (прецедент choropleth-палитры + палитра Valuo §4). */
   .map-pin-estimate,
   .map-pin-zone-count {
@@ -501,15 +502,22 @@
     background: var(--valuo-violet-light); /* violet-light */
     color: var(--valuo-violet); /* глиф violet-dark */
   }
+  /* PB-40: глиф zone-чипов по вариантам := Valuo getColorClass (bundle
+     13.12, probe pb40_valuo_glyphs.json): bg-yellow-light →
+     text-yellow-dark #ae9847 (probe: svgStroke rgb(174,152,71));
+     bg-grey-light → text-grey-green-light #9bb9c4 (bundle-ternary —
+     цепь же даёт probe-подтверждённые жёлтый/красный/фиолетовый
+     ветки). Раньше PB-36: dark-ink #0f2830 у обоих вариантов —
+     не паритет. */
   .map-pin-zone-count .map-pin-chip {
     background: var(--valuo-grey-light); /* Valuo: js-pin-no-match grey-light */
-    color: var(--valuo-ink); /* PB-36: dark-ink */
+    color: var(--valuo-grey-green-light); /* PB-40: глиф grey-green-light */
   }
-  /* PB-36: sale-чип := Valuo yellow-light + dark-ink (js-pin-sale:
+  /* PB-36: sale-чип := Valuo yellow-light (js-pin-sale:
      .bg-yellow-light #ffeeb4; раньше red-light + white). */
   .map-pin-zone-count.map-pin-zone-sale .map-pin-chip {
     background: var(--valuo-yellow-light); /* yellow-light */
-    color: var(--valuo-ink);
+    color: var(--valuo-yellow-dark); /* PB-40: глиф yellow-dark */
   }
   .map-pin-chip svg {
     width: 14px; /* Valuo: w-3.5 */
