@@ -21,6 +21,9 @@
 // подтвердился. Приёмка: desktop 48×48 + halo; mobile 44×44 + shadow-md
 // (статус-кво PB-4); U36 (≥44) не сломан; внекластерные .map-ctrl
 // (mobile Filtrovat-row2) не тронуты.
+// PB-48 (13.12): глиф zoom-кнопок ≥sm := текст +/− 28px/700 (Valuo
+// probe #1 PB-41) — PB41-1 заменяет svg-20 для Přiblížit/Oddálit на
+// text-assertion; mobile (<sm) — lucide статус-кво (PB41-2 не тронут).
 // Мок-слой — как в PB-36/PB-40 (перехват **/api/** и tiles).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -284,8 +287,26 @@ test.describe('PB-41 — правый кластер контролов: гео�
     const xs = new Set(boxes.map((b) => b.x))
     expect(xs.size).toBe(1)
     for (const b of boxes) {
+      // PB-48: глиф zoom-кнопок ≥sm — текст +/− (lucide svg скрыт
+      // sm:hidden); детальные assertions — pb48.spec PB48-1, здесь
+      // svg-20 для этих двух заменён на text-28px/700 ниже.
+      if (b.label === 'Přiblížit' || b.label === 'Oddálit') continue
       expect(b.svgW, b.label).toBe(20)
       expect(b.svgH, b.label).toBe(20)
+    }
+    for (const [label, glyph] of [
+      ['Přiblížit', '+'],
+      ['Oddálit', '−'],
+    ] as const) {
+      const g = await page
+        .locator(`.map-ctrl[aria-label="${label}"] span[aria-hidden="true"]`)
+        .evaluate((el) => {
+          const s = getComputedStyle(el)
+          return { text: el.textContent ?? '', fontSize: s.fontSize, fontWeight: s.fontWeight }
+        })
+      expect(g.text, label).toBe(glyph)
+      expect(g.fontSize, label).toBe('28px')
+      expect(g.fontWeight, label).toBe('700')
     }
   })
 

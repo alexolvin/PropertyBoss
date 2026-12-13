@@ -158,9 +158,9 @@ const FAV_KEY = 'pb.favoriteZones'
 // 40×48 square, без тени, низ правого края) — Valuo mobile truth для
 // круглых 48×48 нет; мобильная колонка остаётся собственной версткой
 // PB-4 (44×44 + shadow-md), иначе гейт-проекты 320/390/430 получают
-// колонку, перекрывающую пины (U35/PB1-6). Глифы/цвет/позиция — вне
-// scope (наблюдения отчёта PB-41): lucide vs text-глифы zoom, ink vs
-// --foreground, центр vs низ правого края.
+// колонку, перекрывающую пины (U35/PB1-6). Глифы zoom — PB-48 (≥sm
+// текст +/− 28px/700); цвет/позиция — вне scope (наблюдения отчёта
+// PB-41): ink vs --foreground, центр vs низ правого края.
 const ROUND_CTRL =
   'map-ctrl flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md sm:h-12 sm:w-12 sm:shadow-[0_0_4px_3px_rgba(0,0,0,0.075)]'
 
@@ -3412,7 +3412,12 @@ export default function MapPage({
             className={ROUND_CTRL}
             onClick={() => mapRef.current?.zoomIn()}
           >
-            <Plus className="size-5" />
+            {/* PB-48: ≥sm — текстовый глиф +/− := Valuo (probe #1 PB-41:
+                28px/700, цвет наследуется currentColor — токены тем);
+                <sm — lucide svg (mobile-truth Valuo для глифов не
+                измерен — статус-кво PB-4). */}
+            <Plus className="size-5 sm:hidden" />
+            <span aria-hidden="true" className="hidden sm:block text-[28px] font-bold leading-none">+</span>
           </button>
           <button
             type="button"
@@ -3420,7 +3425,8 @@ export default function MapPage({
             className={ROUND_CTRL}
             onClick={() => mapRef.current?.zoomOut()}
           >
-            <Minus className="size-5" />
+            <Minus className="size-5 sm:hidden" />
+            <span aria-hidden="true" className="hidden sm:block text-[28px] font-bold leading-none">−</span>
           </button>
           {/* PB task1 §3: доступ к слоям — иконка в правом стеке
               (решение владельца); поповер Vrstvy — без изменений. */}
