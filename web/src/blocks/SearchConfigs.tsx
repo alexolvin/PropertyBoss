@@ -384,6 +384,17 @@ export default function SearchConfigs({ meta }: Props) {
     return `${f(c.min_price_minor)} – ${f(c.max_price_minor)} ${code}`
   }
 
+  // Диапазон площади в карточке: NUMERIC(10,2)-строка из БД («40.00») —
+  // human-форма без машинных нулевых долей, десятичный разделитель по
+  // локали (прецеденты priceRangeText и U23 «без машинной формы»).
+  // Формы по-прежнему используют строку как есть — это формат ввода.
+  const areaText = (v: string | null): string => {
+    if (v === null) return ''
+    const n = Number(v)
+    if (!Number.isFinite(n)) return v
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(n)
+  }
+
   // U23: значение фильтра в карточке — без машинной формы: bool → да/нет.
   const filterValue = (country: string, key: string, v: unknown): string => {
     const def = attrsByCountry[country]?.find((d) => d.key === key)
@@ -622,7 +633,7 @@ export default function SearchConfigs({ meta }: Props) {
                       <>
                         <dt className="text-muted-foreground">{t('search.area_range')}</dt>
                         <dd className="m-0 text-right font-medium [overflow-wrap:anywhere] tabular-nums">
-                          {`${c.min_area_sqm}–${c.max_area_sqm} ${t('search.sqm')}`}
+                          {`${areaText(c.min_area_sqm)}–${areaText(c.max_area_sqm)} ${t('search.sqm')}`}
                         </dd>
                       </>
                     )}
