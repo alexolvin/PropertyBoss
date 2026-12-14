@@ -16,7 +16,8 @@ interface Props {
 // Поле быстрого перехода остаётся: листать сотни страниц кнопками
 // непрактично.
 export default function Pager({ page, pages, onPage }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.language
   const [draft, setDraft] = useState(String(page))
 
   // Переход по полю — только по Enter/blur: ввод «15» не должно
@@ -50,7 +51,20 @@ export default function Pager({ page, pages, onPage }: Props) {
         </span>
       </button>
       <span className="page-of text-sm text-muted-foreground whitespace-nowrap">
-        {t('objects.page')} {page} {t('objects.of')} {pages}
+        {/* PB-54: human-форма по локали (U23 «без машинной формы»): числа
+            здесь — JSX-дочерние, а не i18n-интерполяция, поэтому sweep
+            toLocaleString по t()-вызовам (PB-51/53) их не затронул —
+            «Стр. 1 из 5152» на проде диссонансен human-форме соседних
+            чисел списка («103 008 объектов», цены строк). В узком
+            контейнере (< 400px, тот же breakpoint, что у текста кнопок)
+            префикс «Стр.» скрыт — текущая страница и так видна в поле
+            перехода, а «из N» с группировкой влезает в 288px (E11:
+            полная форма 293px — кнопка «вперёд» переносилась на 2-ю
+            строку при 320px). */}
+        <span className="@max-[399.98px]:hidden">
+          {t('objects.page')}{' '}
+        </span>
+        {page.toLocaleString(locale)} {t('objects.of')} {pages.toLocaleString(locale)}
       </span>
       <input
         className="w-[3.5rem] text-center"
