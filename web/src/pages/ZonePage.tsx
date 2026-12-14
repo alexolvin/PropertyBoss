@@ -78,8 +78,11 @@ export default function ZonePage({ id, meta }: Props) {
         </dd>
         <dt className="text-muted-foreground">{t('zones.trend')}</dt>
         <dd className="m-0 text-right font-medium [overflow-wrap:anywhere]">
+          {/* PB-52: trend_n — human-форма по локали (n_objects и цены в этом
+              же dl уже через toLocaleString); ключ zones.trend_down без
+              плюрализации — i18n только за слово. */}
           {data.trend_down_share != null
-            ? t('zones.trend_down', { pct: formatPercent(data.trend_down_share, locale), n: data.trend_n })
+            ? t('zones.trend_down', { pct: formatPercent(data.trend_down_share, locale), n: data.trend_n.toLocaleString(locale) })
             : t(`zones.trend_${data.trend_reason ?? 'missing'}`)}
         </dd>
       </dl>
