@@ -1959,13 +1959,18 @@ export default function MapPage({
           // PB-7 (пункт 2): номерные маркеры количества поверх choropleth —
           // вторичный слой: приглушены (opacity 0.7 через Marker API + меньший
           // шрифт map-pin-count), кликабельность цела.
+          // PB-53: human-форма счётчика по локали — convention того же
+          // файла (zone-чип n_objects и Ø цены уже через toLocaleString);
+          // count для плюрализации i18next остаётся сырым числом,
+          // отображаемое число группируется.
+          const countTxt = c.count.toLocaleString(locale)
           addPin(
             c.lng,
             c.lat,
             cls,
             () => setSheet('expanded'),
-            String(c.count),
-            `${t(`map.class_${cls}`)}, ${c.count} ${t('objects.count_word', { count: c.count })}`,
+            countTxt,
+            `${t(`map.class_${cls}`)}, ${countTxt} ${t('objects.count_word', { count: c.count })}`,
             'map-pin-count',
             0.7,
           )
