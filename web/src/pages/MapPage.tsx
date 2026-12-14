@@ -26,6 +26,7 @@ import {
   type ZoneCard,
 } from '../api'
 import {
+  cleanAddress,
   currencySymbol,
   formatDate,
   formatMil,
@@ -2279,10 +2280,11 @@ export default function MapPage({
         op.price_minor != null && cur
           ? formatMoney(op.price_minor, cur, expOf(cur), locale)
           : null
+      const addr = cleanAddress(op.address)
       const aria =
-        priceTxt != null && op.address
-          ? `${priceTxt}, ${op.address}`
-          : (priceTxt ?? op.address ?? t('map.no_value'))
+        priceTxt != null && addr
+          ? `${priceTxt}, ${addr}`
+          : (priceTxt ?? (addr || t('map.no_value')))
       const el = document.createElement('button')
       el.type = 'button'
       // PB-37: per-object пин := Valuo circle-container — white-кольцо
@@ -2657,7 +2659,7 @@ export default function MapPage({
     const esc = (s: string) =>
       s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     const html =
-      `<div class="map-pop"><div class="map-pop-title">${esc(o.address ?? t('objects.untitled', { id: o.id }))}</div>` +
+      `<div class="map-pop"><div class="map-pop-title">${esc(cleanAddress(o.address) || t('objects.untitled', { id: o.id }))}</div>` +
       rows
         .map(
           ([k, val]) =>
@@ -2749,7 +2751,7 @@ export default function MapPage({
     return {
       id: zoneSel,
       title: zc.zone?.name ?? `Zóna ${zoneSel}`,
-      subtitle: obj?.address ?? '',
+      subtitle: cleanAddress(obj?.address),
       rooms: obj?.rooms != null ? String(obj.rooms) : '—',
       // PB-26 (bag B1): тип — cz-лексика Valuo вне локали (см.
       // PROPERTY_TYPE_LABELS); неизвестный тип — как есть.
@@ -3997,7 +3999,7 @@ function SheetCard({
       <span className="flex items-baseline gap-2">
         <span className="price text-base font-semibold whitespace-nowrap tabular-nums">{price}</span>
         <span className="addr min-w-0 flex-1 text-base font-medium leading-[1.3] line-clamp-2">
-          {o.address}
+          {cleanAddress(o.address)}
         </span>
       </span>
       {/* Статус оценки — вторая строка (C51.3). */}
@@ -4093,7 +4095,7 @@ function ObjectColumnPanel({
       {/* а — адрес объекта + сделка (Valuo: h4 24/500 + p 14/500);
           pr — под две icon-кнопки правого верха (share + close). */}
       <section className="pr-[6.5rem]">
-        <h4 className="map-sidebar-title truncate">{o.address ?? o.title ?? t('objects.untitled', { id: o.id })}</h4>
+        <h4 className="map-sidebar-title truncate">{cleanAddress(o.address) || o.title || t('objects.untitled', { id: o.id })}</h4>
         <p className="map-sidebar-address">
           {t(`countries.${o.country}`, { defaultValue: o.country })} —{' '}
           {t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type })}
@@ -4233,7 +4235,7 @@ function ObjectDetailModal({
       className="map-obj-modal"
       role="dialog"
       aria-modal="true"
-      aria-label={o.address ?? o.title ?? t('objects.untitled', { id: o.id })}
+      aria-label={cleanAddress(o.address) || o.title || t('objects.untitled', { id: o.id })}
     >
       {/* Тап по scrim = закрыть (прецедент бэкдропа PB-45). */}
       <div className="map-obj-scrim" onClick={onClose} aria-hidden="true" />
@@ -4256,9 +4258,11 @@ function ObjectDetailModal({
           )}
           <div className="flex min-w-0 flex-col gap-2">
             <h2 className="m-0 text-2xl font-bold leading-[1.2]">
-              {o.title || o.address || t('objects.untitled', { id: o.id })}
+              {o.title || cleanAddress(o.address) || t('objects.untitled', { id: o.id })}
             </h2>
-            {o.title && o.address ? <p className="m-0 text-base font-semibold">{o.address}</p> : null}
+            {o.title && cleanAddress(o.address) ? (
+              <p className="m-0 text-base font-semibold">{cleanAddress(o.address)}</p>
+            ) : null}
             <span className="mt-2 text-xl font-semibold tabular-nums">{price}</span>
             <span className="map-sidebar-odhad-pps tabular-nums">{sqm}</span>
             {v != null && v.price_deviation != null && (

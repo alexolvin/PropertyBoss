@@ -112,6 +112,20 @@ export function formatPricePerSqm(
   return `${formatMoney(perSqm, currency, exponent, locale)}/${sqmLabel}`
 }
 
+// PB-55: гигиена разделителей адреса — источник (realingo) отдаёт адрес с
+// остаточными разделителями от пустых частей («, Severní Porýní-
+// Vestfálsko», «Obere Mühle 3, , Bavorsko»: прод-зонд pb55, 3 из 600);
+// UI показывает чистую строку, БД хранит источник как есть (прецедент
+// C51.7: слой UI терпит грязные исходные данные).
+export function cleanAddress(s: string | null | undefined): string {
+  if (!s) return ''
+  return s
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p !== '')
+    .join(', ')
+}
+
 /** Доля (−0.023) → процент со знаком (−2.3 %), по локали (ТЗ §7.4). */
 export function formatPercent(fraction: number, locale: string): string {
   return new Intl.NumberFormat(locale, {

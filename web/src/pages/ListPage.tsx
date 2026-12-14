@@ -13,7 +13,7 @@ import {
   type ObjectsPage,
   type ZonesPage,
 } from '../api'
-import { formatMoney, formatPercent, formatPricePerSqm } from '../format'
+import { cleanAddress, formatMoney, formatPercent, formatPricePerSqm } from '../format'
 import Dialog from '../blocks/Dialog'
 import Pager from '../blocks/Pager'
 import { cn } from '../lib/utils'
@@ -782,7 +782,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
                           объявления с площадки (заголовки — маркетинговый
                           шум; адрес — идентифицирующая величина). */}
                       <span className="addr mt-0.5 text-base font-medium leading-[1.3] line-clamp-2">
-                        {o.address || o.title || t('objects.untitled', { id: o.id })}
+                        {cleanAddress(o.address) || o.title || t('objects.untitled', { id: o.id })}
                       </span>
                       {seller && (
                         <span className="row-seller mt-1 text-[13px] text-muted-foreground">{seller}</span>

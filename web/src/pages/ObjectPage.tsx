@@ -3,7 +3,7 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError, getObject, type Meta, type ObjectItem, type Photo } from '../api'
-import { formatDate, formatMoney, formatPercent, formatPricePerSqm } from '../format'
+import { cleanAddress, formatDate, formatMoney, formatPercent, formatPricePerSqm } from '../format'
 import Dialog from '../blocks/Dialog'
 
 const MiniMap = lazy(() => import('../blocks/MiniMap'))
@@ -740,10 +740,10 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
           ← {t('objects.back_objects')}
         </a>
         <h1 className="obj-addr m-0 text-lg font-semibold leading-[1.3]">
-          {o.title || o.address || t('objects.untitled', { id: o.id })}
+          {o.title || cleanAddress(o.address) || t('objects.untitled', { id: o.id })}
         </h1>
-        {o.title && o.address ? (
-          <p className="obj-sub mt-0.5 text-sm text-muted-foreground">{o.address}</p>
+        {o.title && cleanAddress(o.address) ? (
+          <p className="obj-sub mt-0.5 text-sm text-muted-foreground">{cleanAddress(o.address)}</p>
         ) : null}
         <p className="obj-sub mt-0.5 text-sm text-muted-foreground">
           {t('objects.deal', {
