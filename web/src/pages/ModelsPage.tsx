@@ -57,7 +57,12 @@ export default function ModelsPage() {
     const d = p.deviation
     if (!d) return t('models.dev_none', { reason: t('models.dev_reason_unknown') })
     if (d.n_with_deviation > 0)
-      return t('models.dev_some', { with: d.n_with_deviation, total: d.n_valued })
+      // Счётчики — с группировкой тысяч: в тех же карточках object_count
+      // и qualityRows идут через toLocaleString («112 367», «5 329»).
+      return t('models.dev_some', {
+        with: d.n_with_deviation.toLocaleString(locale),
+        total: d.n_valued.toLocaleString(locale),
+      })
     const prefix = (d.dominant_reason ?? '').split(':')[0].trim()
     return t('models.dev_none', {
       reason: t(`models.dev_reason_${prefix}`, {
@@ -73,7 +78,7 @@ export default function ModelsPage() {
       case 'published':
         return t('models.liq_published', {
           version: l.model_version,
-          n: l.n_completed_events,
+          n: l.n_completed_events.toLocaleString(locale),
         })
       case 'uncalibrated':
         return t('models.liq_uncalibrated', { reason: l.reject_reason ?? '' })
@@ -81,8 +86,8 @@ export default function ModelsPage() {
         // «(объектов N)» убрано: число объектов уже в заголовке пары —
         // один факт, одна подача (критика Этапа 5)
         return t('models.liq_insufficient', {
-          n: l.n_completed_events,
-          min: l.min_events,
+          n: l.n_completed_events.toLocaleString(locale),
+          min: l.min_events.toLocaleString(locale),
         })
     }
   }

@@ -542,7 +542,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
               v.zone_fallback && 'fallback text-dev-pos font-semibold',
             )}
           >
-            {t('objects.dev_meta', { n: v.sample_size })}
+            {t('objects.dev_meta', { n: v.sample_size.toLocaleString(locale) })}
             {v.zone_fallback && `, ${t('objects.dev_fallback_compact')}`}
           </span>
         </>

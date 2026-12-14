@@ -190,7 +190,7 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
             <br />
             {v.model_version && t('objects.model_version', { version: v.model_version })}
             <br />
-            {t('objects.sample_line', { n: v.sample_size })}
+            {t('objects.sample_line', { n: v.sample_size.toLocaleString(locale) })}
             {v.r_squared != null && (
               <>
                 <br />
@@ -320,7 +320,7 @@ export default function ObjectPage({ id, meta, displayCurrency }: Props) {
                 <br />
               </>
             )}
-            {t('objects.hazard_events', { n: h.events_in_training })}
+            {t('objects.hazard_events', { n: h.events_in_training.toLocaleString(locale) })}
           </p>
         </>
       ) : (
