@@ -9,7 +9,7 @@
 //     mouseup (старый код: дельта 0 до конца жеста);
 // R2: zoom in/out — лейбл репроецируется (дельта > порога), при
 //     zoom-out состав лейблов растёт (кулинг реагирует на зум);
-// R3: клик по району (fill-полигон зоны) — навигация #/zones/<id>;
+// R3: клик по району (fill-полигон зоны) — боковая панель зоны (PB-58);
 // B:  сайдбар-фасеты аддендума владельца: «Typ» = Byt (cz-лексика
 //     Valuo вне локали), «Objektů» = голое число, «Medián» = «Kč»
 //     (символ), не код «CZK».
@@ -341,11 +341,12 @@ test.describe('PB-26 — reaction parity (pan/zoom/клик + фасеты са�
     expect(cnt2).toBeLessThan(cnt1)
   })
 
-  // R3: клик по fill-полигону района — навигация на страницу зоны
-  // (#/zones/<id>): реакция клика по региону есть и сравнивается с
-  // Valuo в таблице фазы 1 отчёта. PB-29: заливка municipal видна
-  // до z14 включительно — клик проверяется на z14.
-  test('PB26-R3: клик по району ведёт на #/zones/<id>', async ({ page }, testInfo) => {
+  // R3: клик по fill-полигону района — боковая панель зоны (PB-58:
+  // полноэкранного перехода #/zones/<id> нет; карта остаётся видимой):
+  // реакция клика по региону есть и сравнивается с Valuo в таблице
+  // фазы 1 отчёта. PB-29: заливка municipal видна до z14 включительно
+  // — клик проверяется на z14.
+  test('PB26-R3: клик по району открывает боковую панель зоны', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META14)
     const vp = page.viewportSize()!
     // Центр вьюпорта = центр карты [14.43, 50.08] — внутри полигона
@@ -353,7 +354,9 @@ test.describe('PB-26 — reaction parity (pan/zoom/клик + фасеты са�
     // центре 422 — смещение +20px вниз остаётся внутри и не зависит от
     // ширины вьюпорта (пинов на z14 нет — смещение косметично).
     await page.mouse.click(Math.round(vp.width / 2), Math.round(vp.height / 2) + 20)
-    await page.waitForURL(/#\/zones\/\d+/, { timeout: 10_000 })
+    await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(/zone=\d+/)
+    await expect(page).not.toHaveURL(/#\/zones\//)
   })
 
   // B: фасеты сайдбара (аддендум владельца): Typ — cz-лексика Valuo

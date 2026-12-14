@@ -22,13 +22,11 @@ import {
   type MapResponse,
   type Meta,
   type ObjectItem,
-  type Photo,
   type ZoneCard,
 } from '../api'
 import {
   cleanAddress,
   currencySymbol,
-  formatDate,
   formatMil,
   formatMoney,
   formatMoneySymbol,
@@ -38,6 +36,7 @@ import {
 } from '../format'
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
+import { ObjectDetailSections } from '../objectDetails'
 import { cn } from '../lib/utils'
 import {
   BarChart3,
@@ -1268,7 +1267,6 @@ export default function MapPage({
   // PB-22 §3: список объектов зоны — «Počet aktivních nabídek» (счёт
   // active) и таблица свойств (первый объект); сброс при смене зоны.
   const [zoneObjList, setZoneObjList] = useState<ObjectItem[] | null>(null)
-  const [attrsExpanded, setAttrsExpanded] = useState(false)
   // PB-21: версия areaGjRef — пины зон перерисовываются после загрузки
   // municipal-геометрии (центриды); ref маркеров пинов зон (отдельно от
   // markersRef — PB-11-маркеры не трогаем).
@@ -1325,28 +1323,21 @@ export default function MapPage({
   }
   const [selected, setSelected] = useState<ObjectItem | null>(null)
   // PB-46 (решение владельца 13.12): на desktop клик по per-object-пину
-  // открывает модель Valuo — левую колонку 464px и модал поверх scrim
-  // (probe pb46_click5/click6); ниже xl модель прежняя: пин → шторка
-  // с SheetCard (PB-23 §3).
+  // открывает левую колонку 464px; ниже xl модель прежняя: пин → шторка
+  // (PB-23 §3). PB-58 (директива 14.12): модал поверх scrim закрыт —
+  // полные свойства объекта живут в колонке (xl) и в mid-панели шторки
+  // (<xl); карта остаётся видимой и интерактивной.
   const [objColOpen, setObjColOpen] = useState(false)
-  const [objModalOpen, setObjModalOpen] = useState(false)
-  // PB-46: refs слоёв — Escape-обработчик читает их синхронно: два
-  // быстрых Escape (до ре-рендера) не закрывают один слой дважды.
+  // PB-46: ref слоя — Escape-обработчик читает его синхронно: два
+  // быстрых Escape (до ре-рендера) не закрывают слой дважды.
   const objColRef = useRef(false)
-  const objModalRef = useRef(false)
   const openObjLayers = useCallback(() => {
     objColRef.current = true
-    objModalRef.current = true
     setObjColOpen(true)
-    setObjModalOpen(true)
   }, [])
   const closeObjColumn = useCallback(() => {
     objColRef.current = false
     setObjColOpen(false)
-  }, [])
-  const closeObjModal = useCallback(() => {
-    objModalRef.current = false
-    setObjModalOpen(false)
   }, [])
   const xl = useXl()
   const [list, setList] = useState<ObjectItem[]>([])
@@ -1402,8 +1393,11 @@ export default function MapPage({
       removeAreaLayers(map)
       return
     }
+    // PB-58 (директива 14.12): клик по району — НЕ полноэкранный переход
+    // на #/zones/<id>, а боковая панель свойств зоны (та же, что у пина
+    // зоны): карта остаётся видимой и интерактивной.
     ensureAreaLayers(map, areaGjRef.current, (id) => {
-      location.hash = `#/zones/${id}`
+      openZoneSidebarRef.current(id)
     })
   }
   const applyRegionLayers = (map: maplibregl.Map) => {
@@ -1418,7 +1412,7 @@ export default function MapPage({
     })
   }
 
-  const expOf = (c: string | null) => meta.currencies.find((x) => x.code === c)?.exponent ?? 2
+  const expOf = (c: string | null | undefined) => meta.currencies.find((x) => x.code === c)?.exponent ?? 2
 
   const clearMarkers = () => {
     for (const m of markersRef.current) m.remove()
@@ -1556,6 +1550,12 @@ export default function MapPage({
     },
     [writeUrl],
   )
+  // applyAreaLayers (выше, до объявления openZoneSidebar) вызывает
+  // панель через ref — колбэк клика по полигону всегда свежий.
+  const openZoneSidebarRef = useRef(openZoneSidebar)
+  useEffect(() => {
+    openZoneSidebarRef.current = openZoneSidebar
+  }, [openZoneSidebar])
   const closeZoneSidebar = useCallback(() => {
     // Ref обновляем синхронно: writeUrl читает zoneSelRef до ре-рендера
     // (setState асинхронный), иначе в URL останется устаревший zone=….
@@ -1615,18 +1615,17 @@ export default function MapPage({
     [copyToClipboard],
   )
 
-  // PB-46: Escape закрывает верхний слой первым: модал, затем колонка
-  // (чтение — через refs: см. объявление слоёв).
+  // PB-46: Escape закрывает колонку объекта (чтение — через ref: см.
+  // объявление слоя). PB-58: модала нет — слой один.
   useEffect(() => {
-    if (!objColOpen && !objModalOpen) return
+    if (!objColOpen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (objModalRef.current) closeObjModal()
-      else closeObjColumn()
+      closeObjColumn()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [objColOpen, objModalOpen, closeObjModal, closeObjColumn])
+  }, [objColOpen, closeObjColumn])
 
   // PB-33: heart «Oblíbené» (Valuo: первая icon-кнопка секции адреса;
   // для анонима Valuo скрывает её за логином — probe4/probe5 12.12:
@@ -2399,10 +2398,12 @@ export default function MapPage({
         void getObject(op.id).then((o) => {
           setSelected(o)
           // PB-46 (решение владельца 13.12): на desktop пин открывает
-          // модель Valuo — колонку 464px + модал поверх scrim; шторка
-          // остаётся списком. Ниже xl — прежняя модель: пин раскрывает
-          // opt-in шторку (PB-23: PB-10, дефолт ВЫКЛ; клик по пину —
-          // явное действие пользователя) с SheetCard.
+          // модель Valuo — колонку 464px; шторка остаётся списком.
+          // PB-58 (директива 14.12): модал поверх scrim закрыт — карта
+          // видна и интерактивна справа от колонки. Ниже xl — прежняя
+          // модель: пин раскрывает opt-in шторку (PB-23: PB-10, дефолт
+          // ВЫКЛ; клик по пину — явное действие пользователя) с панелью
+          // полных свойств объекта (.map-sheet-obj).
           if (xlRef.current) {
             openObjLayers()
           } else {
@@ -2502,11 +2503,9 @@ export default function MapPage({
       setZoneCard(null)
       setZoneObj(null)
       setZoneObjList(null)
-      setAttrsExpanded(false)
       return
     }
     let cancelled = false
-    setAttrsExpanded(false)
     void getZone(zoneSel)
       .then((zc) => {
         if (!cancelled) setZoneCard(zc)
@@ -2756,7 +2755,9 @@ export default function MapPage({
             `<div class="map-pop-row"><span class="map-pop-k">${esc(k)}</span><span>${esc(val)}</span></div>`,
         )
         .join('') +
-      `<a class="map-pop-more" href="#/objects/${o.id}">${esc('Více')}</a></div>`
+      // PB-58 (директива 14.12): ссылка «Více» на полноэкранный экран
+      // объекта закрыта — полные свойства в колонке/mid-панели шторки.
+      `</div>`
     const pop = new maplibregl.Popup({ offset: 12, closeButton: true, maxWidth: '320px' })
     pop.setLngLat([p.lng, p.lat]).setHTML(html).addTo(map)
     popupRef.current = pop
@@ -2868,6 +2869,24 @@ export default function MapPage({
       // (без дублирования, форма Valuo).
       count: zc.n_objects.toLocaleString(locale),
       trend: zc.trend_down_share != null ? `↓ ${Math.round(zc.trend_down_share * 100)} %` : null,
+      // PB-58 (директива 14.12): панель зоны содержит ВСЮ статистику
+      // ZoneCard — средняя цена рядом с медианой; уровень/родитель/
+      // источник зоны (ZoneItem) — под названием; предупреждение о
+      // недостаточных данных для раскраски (zone_color_min_n).
+      avg: zc.avg_price_minor != null ? formatMoneySymbol(zc.avg_price_minor, cur, exp, locale) : '—',
+      zoneMeta: zc.zone
+        ? [
+            t(`zones.level_${zc.zone.level}`, { defaultValue: zc.zone.level }),
+            zc.zone.parent_name,
+            zc.zone.source,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : null,
+      insufficient:
+        zc.n_objects < zc.zone_color_min_n
+          ? t('zones.insufficient', { n: zc.zone_color_min_n, have: zc.n_objects })
+          : null,
       // PB-22 §3: секция «Počet aktivních nabídek» (счёт active из
       // списка объектов зоны) и таблица свойств (первый объект).
       activeCount: zoneObjList
@@ -3345,6 +3364,9 @@ export default function MapPage({
                 <section className="pr-[9.5rem]">
                   <h4 className="map-sidebar-title truncate">{pb21.title}</h4>
                   {pb21.subtitle && <p className="map-sidebar-address">{pb21.subtitle}</p>}
+                  {/* PB-58: уровень зоны, родительский элемент и источник
+                      данных (ZoneItem) — полнота модели в панели. */}
+                  {pb21.zoneMeta && <p className="map-sidebar-address">{pb21.zoneMeta}</p>}
                 </section>
                 {/* PB-25: odhad-карточка (Valuo «Valuo® cenový odhad»:
                     «Aktuální odhad» + крупное violet-значение + цена за
@@ -3392,8 +3414,10 @@ export default function MapPage({
                   </div>
                 </section>
                 {/* д — свойства объекта (Valuo: violet chip + table;
-                    атрибуты extract-пайплайна, cap 4 строки + «Zobrazit
-                    více»; без атрибутов — disabled «Doplnit údaje») */}
+                    атрибуты extract-пайплайна ПОЛНОСТЬЮ — PB-58: cap 4
+                    строки и «Zobrazit více» закрыты директивой
+                    14.12 «без обрезки»; без атрибутов — disabled
+                    «Doplnit údaje») */}
                 <section>
                   <div className="map-sidebar-head">
                     <span className="map-sidebar-chip map-sidebar-chip--violet" aria-hidden="true">
@@ -3410,29 +3434,18 @@ export default function MapPage({
                   {pb21.attrRows.length > 0 && (
                     <table className="map-sidebar-table mt-2">
                       <tbody>
-                        {pb21.attrRows
-                          .slice(0, attrsExpanded ? pb21.attrRows.length : 4)
-                          .map(([k, v]) => (
-                            <tr key={k}>
-                              <td className="map-sidebar-k">{k}</td>
-                              <td className="map-sidebar-v">{v}</td>
-                            </tr>
-                          ))}
+                        {pb21.attrRows.map(([k, v]) => (
+                          <tr key={k}>
+                            <td className="map-sidebar-k">{k}</td>
+                            <td className="map-sidebar-v">{v}</td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   )}
                   {pb21.attrRows.length === 0 && (
                     <button type="button" disabled className="map-sidebar-btn-link">
                       Doplnit údaje
-                    </button>
-                  )}
-                  {pb21.attrRows.length > 4 && (
-                    <button
-                      type="button"
-                      className="map-sidebar-btn-more"
-                      onClick={() => setAttrsExpanded((v) => !v)}
-                    >
-                      {attrsExpanded ? 'Zobrazit méně' : 'Zobrazit více'}
                     </button>
                   )}
                 </section>
@@ -3448,6 +3461,8 @@ export default function MapPage({
                   <div className="map-sidebar-card map-sidebar-card--grey grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                     <span className="map-sidebar-k">Medián</span>
                     <span className="map-sidebar-v tabular-nums">{pb21.median}</span>
+                    <span className="map-sidebar-k">Průměrná cena</span>
+                    <span className="map-sidebar-v tabular-nums">{pb21.avg}</span>
                     <span className="map-sidebar-k">Cena za m²</span>
                     <span className="map-sidebar-v tabular-nums">{pb21.ppsm}</span>
                     <span className="map-sidebar-k">Objektů</span>
@@ -3459,10 +3474,15 @@ export default function MapPage({
                       </>
                     )}
                   </div>
+                  {/* PB-58: insufficient-data warning как на экране зоны
+                      (ZonePage: zone_color_min_n против n_objects). */}
+                  {pb21.insufficient && (
+                    <p className="mt-1 text-[13px] text-muted-foreground">{pb21.insufficient}</p>
+                  )}
                 </section>
-                <a className="map-sidebar-link" href={`#/zones/${pb21.id}`}>
-                  Podrobnosti
-                </a>
+                {/* PB-58 (директива 14.12): ссылка «Podrobnosti» на
+                    полноэкранный экран зоны закрыта — панель содержит
+                    всю статистику зоны целиком. */}
               </>
             )}
             {/* ж — footer-атрибуция (Valuo: «Made with love Valuo© 2026»
@@ -3724,39 +3744,57 @@ export default function MapPage({
           </label>
         )}
         {/* PB-46: на desktop среднее положение — чистый список (модель
-            объекта = колонка + модал); SheetCard — только ниже xl. */}
+            объекта = колонка); SheetCard — только ниже xl. PB-58
+            (директива 14.12): mid-шторка ниже xl — ПАНЕЛЬ полных
+            свойств объекта (колонка на <xl не открывается; шторка —
+            существующая панель из директивы, карта остаётся видимой
+            над ней); обрезанный SheetCard-превью заменён всеми
+            секциями карточки объекта. */}
         {sheet === 'mid' && selected && !xl && (
-          <a
-            className="sheet-card row flex gap-3 border-b border-border px-3 pt-2 pb-4 text-inherit no-underline touch-manipulation"
-            href={`#/objects/${selected.id}`}
-          >
-            <SheetCard o={selected} locale={locale} expOf={expOf} displayCurrency={displayCurrency} />
-          </a>
+          <div className="map-sheet-obj px-3 pt-2 pb-4">
+            <section>
+              <h4 className="map-sidebar-title truncate">
+                {cleanAddress(selected.address) || selected.title || t('objects.untitled', { id: selected.id })}
+              </h4>
+              <p className="map-sidebar-address">
+                {t(`countries.${selected.country}`, { defaultValue: selected.country })} —{' '}
+                {t(`search.deal_${selected.deal_type}`, { defaultValue: selected.deal_type })}
+              </p>
+            </section>
+            <ObjectDetailSections
+              ctx={{ o: selected, expOf, displayCurrency }}
+              withStatus
+              zoneLink={false}
+            />
+          </div>
         )}
         {sheet === 'expanded' && (
           <ul className="object-list sheet-list px-3 pb-4">
             {list.map((o) => (
               <li key={o.id}>
-                <a
-                  className="row flex gap-3 border-b border-border py-[13px] text-inherit no-underline touch-manipulation"
-                  href={`#/objects/${o.id}`}
-                  onClick={(e) => {
+                {/* PB-58 (директива 14.12): строка списка НЕ ведёт на
+                    полноэкранный #/objects/<id> — открывает панель:
+                    колонку (xl) или mid-шторку с полными свойствами
+                    (<xl). */}
+                <button
+                  type="button"
+                  className="row flex w-full gap-3 border-b border-border py-[13px] text-left touch-manipulation"
+                  onClick={() => {
                     if (o.lat != null && o.lng != null && o.geom_kind === 'point' && mapRef.current) {
-                      e.preventDefault()
                       mapRef.current.flyTo({ center: [o.lng, o.lat], zoom: 14 })
-                      setSelected(o)
-                      // PB-46: на desktop строка списка открывает колонку
-                      // + модал (модель Valuo); ниже xl — mid с SheetCard.
-                      if (xl) {
-                        openObjLayers()
-                      } else {
-                        setSheet('mid')
-                      }
+                    }
+                    setSelected(o)
+                    // PB-46: на desktop строка списка открывает колонку
+                    // (модель Valuo); ниже xl — mid с панелью свойств.
+                    if (xl) {
+                      openObjLayers()
+                    } else {
+                      setSheet('mid')
                     }
                   }}
                 >
                   <SheetCard o={o} locale={locale} expOf={expOf} displayCurrency={displayCurrency} />
-                </a>
+                </button>
               </li>
             ))}
           </ul>
@@ -3764,26 +3802,18 @@ export default function MapPage({
       </div>
       )}
       </div>
-      {/* PB-46: модель Valuo на desktop — колонка + модал поверх scrim
-          (probe pb46_click5/click6 13.12). Слои рендерятся только при
-          выбранном объекте; ниже xl клик по пину их не открывает. */}
+      {/* PB-46: модель Valuo на desktop — колонка (probe pb46_click5
+          13.12). PB-58 (директива 14.12): модал поверх scrim закрыт —
+          карта остаётся видимой и интерактивной справа от колонки.
+          Слой рендерится только при выбранном объекте; ниже xl клик
+          по пину его не открывает (mid-шторка с панелью свойств). */}
       {objColOpen && selected && (
         <ObjectColumnPanel
           o={selected}
-          locale={locale}
           expOf={expOf}
           displayCurrency={displayCurrency}
           onClose={closeObjColumn}
           onShare={() => void copyObjectLink(selected.id)}
-        />
-      )}
-      {objModalOpen && selected && (
-        <ObjectDetailModal
-          o={selected}
-          locale={locale}
-          expOf={expOf}
-          displayCurrency={displayCurrency}
-          onClose={closeObjModal}
         />
       )}
       {/* PB-45: фильтр := Valuo drawer (решение владельца 13.12): probe
@@ -4121,50 +4151,26 @@ function SheetCard({
 }
 
 // PB-46: левая колонка 464px := Valuo (probe pb46_click5 13.12): white,
-// прямые углы, без тени, полная высота, scrollable. Хром секций — токены
-// сайдбара PB-22 §3 (.map-sidebar-*): chip + h5, card grey-light,
-// footer-атрибуция. Данные — только фактические: без odhad секция скрыта
-// (прецедент PB-25: не фабрикуем). Heart «Oblíbené» отложен — у PB нет
-// per-object избранного (PB-33 — только pb.favoriteZones); флаг владельцу.
+// прямые углы, без тени, полная высота, scrollable. PB-58 (директива
+// 14.12): модал поверх scrim закрыт (pb46_click6 отменён владельцем);
+// тело колонки — полные свойства объекта (objectDetails.tsx), карта
+// остаётся видимой справа. Хром шапки — токены сайдбара PB-22 §3
+// (.map-sidebar-*). Heart «Oblíbené» отложен — у PB нет per-object
+// избранного (PB-33 — только pb.favoriteZones); флаг владельцу.
 function ObjectColumnPanel({
   o,
-  locale,
   expOf,
   displayCurrency,
   onClose,
   onShare,
 }: {
   o: ObjectItem
-  locale: string
-  expOf: (c: string | null) => number
+  expOf: (c: string | null | undefined) => number
   displayCurrency: string
   onClose: () => void
   onShare: () => void
 }) {
   const { t } = useTranslation()
-  // C51.1: цена аренды — за месяц (тот же суффикс, что в SheetCard).
-  const sfx = o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
-  const price =
-    displayCurrency && o.price_display
-      ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale) + sfx
-      : o.price_minor != null && o.currency
-        ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
-        : t('objects.no_price')
-  const sqm =
-    o.price_minor != null && o.currency && o.area_sqm
-      ? formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm'))
-      : t('map.no_value')
-  const v = o.valuation
-  const devSign =
-    v?.price_deviation != null && v.price_deviation < 0
-      ? 'text-dev-neg'
-      : v?.price_deviation != null && v.price_deviation > 0
-        ? 'text-dev-pos'
-        : ''
-  const attrs = { ...(o.attributes ?? {}), ...(o.attributes_unmapped ?? {}) }
-  const av = (k: string): string | null =>
-    attrs[k] != null && attrs[k] !== '' ? String(attrs[k]) : null
-  const history = o.price_history ?? []
   return (
     <aside className="map-obj-column" role="complementary" aria-label="Objekt">
       <div className="absolute right-4 top-4 z-[1] flex gap-2">
@@ -4194,181 +4200,15 @@ function ObjectColumnPanel({
           {t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type })}
         </p>
       </section>
-      {/* Violet-карточка odhad := Valuo lilac r24; без отклонения секция
-          скрыта (интервал/причина — на экране объекта). */}
-      {v != null && v.price_deviation != null && (
-        <section className="map-obj-card--violet flex flex-col gap-1">
-          <span className="map-sidebar-odhad-label">Aktuální odhad</span>
-          <span className={cn('map-sidebar-odhad-val tabular-nums', devSign)}>
-            {formatPercent(v.price_deviation, locale)}
-          </span>
-          {v.interval_low_minor != null && v.interval_high_minor != null && (
-            <span className="map-sidebar-odhad-pps tabular-nums">
-              {formatMoney(v.interval_low_minor, o.currency, expOf(o.currency), locale)} –{' '}
-              {formatMoney(v.interval_high_minor, o.currency, expOf(o.currency), locale)}
-            </span>
-          )}
-        </section>
-      )}
-      {/* Цена + цена за м² (card grey-light — как Statistiky сайдбара). */}
-      <section className="map-sidebar-card map-sidebar-card--grey flex flex-col gap-1">
-        <span className="map-sidebar-odhad-label">Cena</span>
-        <span className="text-xl font-semibold tabular-nums">{price}</span>
-        <span className="map-sidebar-odhad-pps tabular-nums">{sqm}</span>
-      </section>
-      {/* г — история продаж (Valuo: yellow chip; данные — price_history
-          объекта; пусто — empty-state сайдбара, формулировка PB-32). */}
-      <section>
-        <div className="map-sidebar-head">
-          <span className="map-sidebar-chip map-sidebar-chip--yellow" aria-hidden="true">
-            <History className="size-4" aria-hidden="true" />
-          </span>
-          <h5 className="map-sidebar-h5">Historie prodejů</h5>
-        </div>
-        {history.length === 0 ? (
-          <div className="map-sidebar-card map-sidebar-card--grey map-sidebar-empty flex items-center justify-center gap-2">
-            <FileSearch className="size-6 shrink-0" aria-hidden="true" />
-            <span>Nebyly nalezeny žádné záznamy o prodeji</span>
-          </div>
-        ) : (
-          <table className="map-sidebar-card map-sidebar-card--grey map-sidebar-table">
-            <tbody>
-              {history.map((h) => (
-                <tr key={h.change_at}>
-                  <td className="map-sidebar-k">{formatDate(h.change_at, locale)}</td>
-                  <td className="map-sidebar-v tabular-nums">
-                    {formatMoney(h.price_minor, h.currency, expOf(h.currency), locale)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-      {/* д — свойства объекта (Valuo: violet chip + grid; фиксированные
-          строки — те же facts, что в SheetCard; полный table — на экране
-          объекта). */}
-      <section>
-        <div className="map-sidebar-head">
-          <span className="map-sidebar-chip map-sidebar-chip--violet" aria-hidden="true">
-            <Home className="size-4" aria-hidden="true" />
-          </span>
-          <h5 className="map-sidebar-h5">Vlastnosti nemovitosti</h5>
-        </div>
-        <div className="map-sidebar-card map-sidebar-card--grey grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-          <span className="map-sidebar-k">Místnosti</span>
-          <span className="map-sidebar-v tabular-nums">
-            {o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : '—'}
-          </span>
-          <span className="map-sidebar-k">Plocha</span>
-          <span className="map-sidebar-v tabular-nums">
-            {o.area_sqm != null ? `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}` : '—'}
-          </span>
-          <span className="map-sidebar-k">Typ</span>
-          <span className="map-sidebar-v">{o.property_type ?? '—'}</span>
-          <span className="map-sidebar-k">Patro</span>
-          <span className="map-sidebar-v">{av('floor') ?? '—'}</span>
-          <span className="map-sidebar-k">Stav</span>
-          <span className="map-sidebar-v">
-            {av('condition') ? t(`objects.val_${av('condition')}`, { defaultValue: av('condition') }) : '—'}
-          </span>
-          <span className="map-sidebar-k">Rok výstavby</span>
-          <span className="map-sidebar-v tabular-nums">{av('year_built') ?? '—'}</span>
-        </div>
-      </section>
-      <a className="map-sidebar-link" href={`#/objects/${o.id}`}>
-        Podrobnosti
-      </a>
+      {/* PB-58 (директива 14.12): тело колонки — ВСЕ свойства объекта:
+          те же секции карточки, что на экране объекта
+          (objectDetails.tsx) — фото, оценка, цена, статус, уход с
+          рынка, характеристики, описание, расположение (зона без
+          ссылки — полноэкранный переход закрыт), продавец, объявления,
+          служебные сведения. Ссылка «Podrobnosti» закрыта. */}
+      <ObjectDetailSections ctx={{ o, expOf, displayCurrency }} withStatus zoneLink={false} />
       <footer className="map-sidebar-footer">PropertyBoss © 2026</footer>
     </aside>
   )
 }
 
-// PB-46: модал поверх scrim := Valuo (probe pb46_click6 13.12): scrim
-// rgba(114,136,144,0.75), white-панель ~875px по центру, полная высота,
-// rounded-top 24px; галерея фото слева, инфо справа (Valuo-композиция).
-// CTA «Zobrazit celý objekt» — переход на экран объекта (у Valuo CTA —
-// «Kontaktovat makléře»; у PB механизма контакта нет — флаг владельцу).
-function ObjectDetailModal({
-  o,
-  locale,
-  expOf,
-  displayCurrency,
-  onClose,
-}: {
-  o: ObjectItem
-  locale: string
-  expOf: (c: string | null) => number
-  displayCurrency: string
-  onClose: () => void
-}) {
-  const { t } = useTranslation()
-  const photos = o.photos ?? []
-  const photoSrc = (p: Photo): string => p.card_url ?? p.list_url ?? p.original_url
-  const sfx = o.deal_type === 'rent' ? `/${t('objects.per_month')}` : ''
-  const price =
-    displayCurrency && o.price_display
-      ? formatMoney(o.price_display.minor, o.price_display.currency, expOf(o.price_display.currency), locale) + sfx
-      : o.price_minor != null && o.currency
-        ? formatMoney(o.price_minor, o.currency, expOf(o.currency), locale) + sfx
-        : t('objects.no_price')
-  const sqm =
-    o.price_minor != null && o.currency && o.area_sqm
-      ? formatPricePerSqm(o.price_minor, o.currency, expOf(o.currency), locale, o.area_sqm, t('search.sqm'))
-      : t('map.no_value')
-  const v = o.valuation
-  const devSign =
-    v?.price_deviation != null && v.price_deviation < 0
-      ? 'text-dev-neg'
-      : v?.price_deviation != null && v.price_deviation > 0
-        ? 'text-dev-pos'
-        : ''
-  return (
-    <div
-      className="map-obj-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label={cleanAddress(o.address) || o.title || t('objects.untitled', { id: o.id })}
-    >
-      {/* Тап по scrim = закрыть (прецедент бэкдропа PB-45). */}
-      <div className="map-obj-scrim" onClick={onClose} aria-hidden="true" />
-      <div className="map-obj-panel">
-        <button
-          type="button"
-          aria-label="Zavřít"
-          className="map-sidebar-close absolute right-4 top-4 z-[1] flex h-10 w-10 cursor-pointer items-center justify-center"
-          onClick={onClose}
-        >
-          <X className="size-5" aria-hidden="true" />
-        </button>
-        <div className={cn('map-obj-grid', photos.length === 0 && 'map-obj-grid--single')}>
-          {photos.length > 0 && (
-            <div className="map-obj-gallery">
-              {photos.map((p) => (
-                <img key={p.ord} src={photoSrc(p)} alt="" loading="lazy" />
-              ))}
-            </div>
-          )}
-          <div className="flex min-w-0 flex-col gap-2">
-            <h2 className="m-0 text-2xl font-bold leading-[1.2]">
-              {o.title || cleanAddress(o.address) || t('objects.untitled', { id: o.id })}
-            </h2>
-            {o.title && cleanAddress(o.address) ? (
-              <p className="m-0 text-base font-semibold">{cleanAddress(o.address)}</p>
-            ) : null}
-            <span className="mt-2 text-xl font-semibold tabular-nums">{price}</span>
-            <span className="map-sidebar-odhad-pps tabular-nums">{sqm}</span>
-            {v != null && v.price_deviation != null && (
-              <span className={cn('text-[15px] font-medium tabular-nums', devSign)}>
-                {formatPercent(v.price_deviation, locale)}
-              </span>
-            )}
-            <a className="map-obj-cta mt-4 self-start" href={`#/objects/${o.id}`}>
-              Zobrazit celý objekt
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}

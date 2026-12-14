@@ -6,7 +6,7 @@
 //    (автодополнение, URL-state, сегмент-pill) цел;
 // 2. номерные маркеры количества (cells) поверх choropleth — вторичный
 //    слой: приглушены (opacity < 1), но видимы, кликабельны и не теряют
-//    тап-таргет 44×44; клик по полигону зоны — #/zones/{id}.
+//    тап-таргет 44×44; клик по полигону зоны — боковая панель (PB-58).
 // Локаль закреплена ru (как в pb6.spec.ts).
 import { test, expect, type Page } from '@playwright/test'
 
@@ -257,12 +257,12 @@ test('PB7-3: номерные маркеры приглушены, но види
   await expect(sheet).toHaveClass(/map-sheet-expanded/, { timeout: 10_000 })
 })
 
-// --- Пункт 2 (регрессия choropleth): клик по полигону зоны — переход
-// #/zones/{id} при живых номерных маркерах количества.
+// --- Пункт 2 (регрессия choropleth): клик по полигону зоны — боковая
+// панель зоны при живых номерных маркерах количества (PB-58).
 test.describe('choropleth-навигация', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('PB7-4: клик по полигону зоны — #/zones/{id} (маркеры не мешают)', async ({ page }) => {
+  test('PB7-4: клик по полигону зоны — боковая панель (маркеры не мешают)', async ({ page }) => {
     await page.goto('/')
     // PB-11 (пункт 1): маркеры opt-in — сценарий «живые маркеры» включает.
     await enableMarkers(page)
@@ -270,7 +270,11 @@ test.describe('choropleth-навигация', () => {
     await page.waitForTimeout(1500)
     // Южная полоса (green, zone 4): точка клика вне номерных маркеров.
     await page.mouse.click(195, 674)
-    await expect(page).toHaveURL(/#\/zones\/4/, { timeout: 10_000 })
+    // PB-58: клик по полигону открывает боковую панель зоны (additive
+    // zone=4 в URL), а не полноэкранный переход; маркеры не мешают.
+    await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(/zone=4/)
+    await expect(page).not.toHaveURL(/#\/zones\//)
   })
 })
 

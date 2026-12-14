@@ -223,7 +223,6 @@ test('PB10-3: типографика — в chrome карты нет кирил�
       '.map-legend',
       '.map-kpi',
       '.map-pop-k',
-      '.map-pop-more',
       '.map-sheet .sheet-handle',
     ]
     const out: string[] = []

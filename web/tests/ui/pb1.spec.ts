@@ -7,7 +7,7 @@
 // Тесты утверждают точные русские строки (ключи i18n зеркальны в
 // en.json — те же 28 ключей), поэтому локаль закреплена как ru во
 // всех проектах; обе локали вьют покрываются существующим сьютом.
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -215,29 +215,6 @@ function mockPB1(page: Page, m: PB1Mocks = {}) {
 
 const hashOf = (page: Page) => page.evaluate(() => window.location.hash)
 const decodedHash = (page: Page) => hashOf(page).then(decodeURIComponent)
-
-// Остановка попапа перед кликом: после открытия MapLibre перевякоривает
-// карточку (anchor-right → anchor-top-right), а раскрытие шторки в mid
-// ресайзит in-flow область карты — под параллельной нагрузкой эти
-// смещения растягиваются на секунды и приходят пачками (мутирует не сам
-// попап, а его экранное положение внутри контейнера карты). Клик в
-// движении разрывается между mousedown и mouseup: click приходит на
-// предка — без навигации. Ждём, пока бокс ссылки не перестанет меняться
-// три замера подряд (~300 мс покоя).
-async function waitForSettled(loc: Locator, timeoutMs = 5_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  let prev = ''
-  let stable = 0
-  while (Date.now() < deadline) {
-    const box = await loc.boundingBox().catch(() => null)
-    const cur = box ? `${Math.round(box.x)}:${Math.round(box.y)}` : ''
-    stable = cur !== '' && cur === prev ? stable + 1 : 0
-    prev = cur
-    if (stable >= 2) return true
-    await new Promise((r) => setTimeout(r, 150))
-  }
-  return false
-}
 
 // --- Пункт 1: автодополнение адреса (комбобокс + перелёт при выборе).
 
@@ -503,15 +480,14 @@ test('PB1-5: слои — ошибка кадастра показывает с�
   await expect(panel.getByText('Katastr: vrstva nenačetla')).toBeVisible({ timeout: 10_000 })
 })
 
-// --- Пункт 6: попап пина — карточка ≥4 полей + «Подробнее».
+// --- Пункт 6: попап пина — карточка ≥4 полей. PB-58 (директива 14.12):
+// ссылки «Více» на полноэкранный экран объекта в попапе нет — полные
+// свойства открывает панель: колонка (xl) или mid-шторка (<xl).
 
-test('PB1-6: попап пина — карточка, aria-label пина и переход «Více»', async ({ page }) => {
+test('PB1-6: попап пина — карточка и aria-label; ссылки «Více» нет (PB-58)', async ({ page }) => {
   pinRu(page)
   mockPB1(page)
   await page.goto('/')
-  // PB-10 (пункт 2): шторка opt-in — включаем (collapseSheet работает
-  // только с существующей ручкой).
-  await enableSheet(page)
   // PB-11 (пункт 1): маркеры opt-in — включаем до ожидания пина.
   await enableMarkers(page)
   await page.waitForSelector('.map-pin', { timeout: 20_000 })
@@ -534,46 +510,10 @@ test('PB1-6: попап пина — карточка, aria-label пина и п
   expect(txt).toContain('Podlaží')
   expect(txt).toContain('хорошее')
   expect(txt).toContain('1998')
-  const more = pop.locator('.map-pop-more')
-  await expect(more).toHaveText('Více')
-  await expect(more).toHaveAttribute('href', '#/objects/1')
-  // Положение mid укорачивает контейнер карты, а .maplibregl-map имеет
-  // overflow:hidden — низ попапа (вместе со ссылкой «Подробнее») срезается
-  // границей контейнера, и физический клик в срезанную зону не доходит до
-  // ссылки. Перед кликом опускаем шторку в collapsed (тапы по ручке
-  // mid→expanded→collapsed): контейнер карты становится во весь экран и
-  // попап помещается целиком.
-  const sheet = page.locator('.map-sheet')
-  const handle = page.locator('.sheet-handle')
-  async function collapseSheet(): Promise<void> {
-    for (let i = 0; i < 3; i++) {
-      if (/map-sheet-collapsed/.test((await sheet.getAttribute('class')) ?? '')) return
-      await handle.click()
-      await waitForSettled(sheet)
-    }
-  }
-  // Реальный клик с повтором: под параллельной нагрузкой гейта попап
-  // садится несколько секунд (перевякоривание MapLibre + ресайз карты
-  // шторкой), и клик в движении разрывается между mousedown и mouseup —
-  // click приходит на предка попапа, без навигации. Перед каждым кликом
-  // ждём остановку карточки (waitForSettled); попытка, попавшая в карту
-  // и закрывшая попап, — переоткрываем пином. Ссылка уже сверена выше.
-  let navigated = false
-  for (let i = 0; i < 6 && !navigated; i++) {
-    if (!(await more.isVisible().catch(() => false))) {
-      await pin.click()
-      await expect(pop).toBeVisible({ timeout: 3_000 })
-    }
-    await collapseSheet()
-    if (await waitForSettled(more)) {
-      await more.click({ timeout: 3_000 }).catch(() => {})
-      navigated = await page
-        .waitForURL(/#\/objects\/1/, { timeout: 1_500 })
-        .then(() => true)
-        .catch(() => false)
-    }
-  }
-  expect(navigated, 'переход по «Подробнее» не сработал за 6 попыток').toBe(true)
+  // PB-58: «Více» закрыта — ни .map-pop-more, ни якорей на #/objects/<id>
+  // в попапе нет (полные свойства — панель, не полноэкранный переход).
+  await expect(pop.locator('.map-pop-more')).toHaveCount(0)
+  await expect(pop.locator('a[href*="#/objects/"]')).toHaveCount(0)
 })
 
 // --- Пункт 7: KPI области (ср./медиана/диапазон цены за м² + n).

@@ -10,9 +10,10 @@
 //    choropleth/chrome PB-20 не задеты;
 // 3. клик по пину открывает левую боковую панель (~416px, additive к
 //    шторке): заголовок (адрес зоны), блок «Vlastnosti» (комнаты, тип),
-//    статистика (медиана, цена за м², количество, тренд), ссылка
-//    «Podrobnosti» → #/zones/<id>; URL получает additive-параметр
-//    zone=…; активный пин подсвечен;
+//    статистика (медиана, средняя цена, цена за м², количество, тренд),
+//    под названием — уровень/родитель/источник зоны; атрибуты полностью
+//    (PB-58); ссылка «Podrobnosti» закрыта (PB-58); URL получает
+//    additive-параметр zone=…; активный пин подсвечен;
 // 4. Close закрывает панель и очищает zone=… из URL;
 // 5. deep-link #/map?...&zone=11 открывает панель при загрузке.
 // Мок-слой — как в PB-11/PB-17/PB-18: перехват **/api/** и
@@ -294,9 +295,10 @@ test.describe('PB-21 deep-parity — пины зон и боковая пане�
 
   // Пункт 3: клик по estimate-пину зоны 11 открывает левую боковую
   // панель: заголовок (Praha 5) + адрес объекта, «Vlastnosti»
-  // (комнаты/тип), «Statistiky» (медиана/цена за м²/количество/тренд),
-  // «Podrobnosti» → #/zones/11; URL получает zone=11; активный пин
-  // подсвечен (estimate + count зоны 11).
+  // (комнаты/тип), «Statistiky» (медиана/средняя цена/цена за м²/
+  // количество/тренд), уровень/родитель/источник зоны под названием;
+  // ссылка «Podrobnosti» закрыта (PB-58); URL получает zone=11;
+  // активный пин подсвечен (estimate + count зоны 11).
   test('PB21-3: клик по пину открывает левую панель свойств', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
@@ -322,7 +324,12 @@ test.describe('PB-21 deep-parity — пины зон и боковая пане�
     expect(statK).toContain('Objektů')
     expect(statV[statK.indexOf('Objektů')]).toBe('120')
     await expect(sidebar).toContainText('↓ 25 %')
-    await expect(sidebar.getByRole('link', { name: 'Podrobnosti' })).toHaveAttribute('href', '#/zones/11')
+    // PB-58: ссылка «Podrobnosti» закрыта; статистика полна — средняя
+    // цена рядом с медианой; уровень/родитель/источник зоны под названием.
+    await expect(sidebar.locator('.map-sidebar-link')).toHaveCount(0)
+    await expect(sidebar).toContainText('Průměrná cena')
+    const metas = await sidebar.locator('.map-sidebar-address').allTextContents()
+    expect(metas.some((m) => m.includes('test'))).toBe(true)
     // URL: additive-параметр выбранной зоны.
     await expect(page).toHaveURL(/zone=11/)
     // Активный пин подсвечен: estimate + count зоны 11.
@@ -354,6 +361,9 @@ test.describe('PB-21 deep-parity — пины зон и боковая пане�
     await expect(sidebar).toBeVisible({ timeout: 20_000 })
     await expect(sidebar).toContainText('Praha 5')
     await expect(sidebar).toContainText('Výstaviště 391')
-    await expect(sidebar).toContainText('Podrobnosti')
+    // PB-58: панель deep-link'а содержит статистику зоны («Podrobnosti»
+    // закрыта — ссылка не рендерится).
+    await expect(sidebar).toContainText('Statistiky')
+    await expect(sidebar.locator('.map-sidebar-link')).toHaveCount(0)
   })
 })

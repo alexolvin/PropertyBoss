@@ -146,7 +146,7 @@ test('U33: три положения листа — касание ручки', 
   await expect(sheet).toHaveClass(/collapsed/)
 })
 
-test('U35: метка → лист mid с карточкой', async ({ page }, testInfo) => {
+test('U35: метка → лист mid с панелью полных свойств', async ({ page }, testInfo) => {
   pinLocale(page, testInfo)
   mockMap(page)
   await page.goto('/')
@@ -157,7 +157,16 @@ test('U35: метка → лист mid с карточкой', async ({ page }, 
   await enableSheet(page)
   await page.locator('.map-pin').first().click()
   await expect(page.locator('.map-sheet')).toHaveClass(/mid/)
-  await expect(page.locator('.sheet-card')).toBeVisible()
+  // PB-58 (директива 14.12): mid-шторка показывает панель полных
+  // свойств объекта (objectDetails.tsx), а не обрезанное превью;
+  // полноэкранного перехода к объекту нет.
+  const panel = page.locator('.map-sheet-obj')
+  await expect(panel).toBeVisible()
+  await expect(panel.locator('.map-sidebar-title')).toHaveText('Test 1')
+  // Цена мока 8 500 000 Kč (разделитель лок-зависим — регэксп).
+  await expect(panel.locator('.price-now')).toContainText(/8[\s,]?500[\s,]?000/)
+  await expect(page.locator('.sheet-card')).toHaveCount(0)
+  await expect(page).not.toHaveURL(/#\/objects\//)
 })
 
 test('U35: строка списка → лист mid', async ({ page }, testInfo) => {

@@ -267,7 +267,7 @@ test.beforeEach(async ({ page }) => {
 test.describe('choropleth', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
-  test('PB6-1: полигоны окрашены квантильной шкалой; клик по зоне — #/zones/{id}', async ({ page }) => {
+  test('PB6-1: полигоны окрашены квантильной шкалой; клик по зоне — боковая панель', async ({ page }) => {
     await page.goto('/')
     await page.waitForSelector('.map-canvas', { timeout: 20_000 })
     // Ждём полигоны (geojson зон + пересчёт границ) и рендер WebGL.
@@ -301,9 +301,13 @@ test.describe('choropleth', () => {
       expect(near(s, [244, 245, 247], 8), `полоса ${name} НЕ голый basemap`).toBe(false)
       expect(inRampHull(s), `полоса ${name} в hull рампы`).toBe(true)
     }
-    // Количество объектов не потеряно: клик по полигону — переход в зону.
+    // Количество объектов не потеряно: клик по полигону — боковая панель
+    // зоны (PB-58: полноэкранного перехода #/zones/{id} нет; карта
+    // остаётся видимой над панелью).
     await page.mouse.click(195, 674)
-    await expect(page).toHaveURL(/#\/zones\/4/, { timeout: 10_000 })
+    await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
+    await expect(page).toHaveURL(/zone=4/)
+    await expect(page).not.toHaveURL(/#\/zones\//)
   })
 })
 

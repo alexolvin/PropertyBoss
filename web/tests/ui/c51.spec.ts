@@ -3,8 +3,9 @@
 // TZ-R1 C51 — приёмка исправлений UI по отзыву владельца (8 подпунктов):
 // C51.1 тип сделки виден в строке и шторке (аренда — «/мес» + метка);
 // C51.2 кроны — целые (цена и цена/м² без галер);
-// C51.3 карточка шторки карты: цена + адрес — заголовок, статус оценки —
-//      вторая строка;
+// C51.3 панель шторки карты (PB-58: панель полных свойств вместо
+//      обрезанной карточки): адрес — заголовок, цена с суффиксом
+//      периода и статус оценки — в блоках панели;
 // C51.4 характеристики — только пользовательские: метки attr_*, значения
 //      val_*/_label; технические ключи и «протёкшие» i18n-ключи отфильтрованы;
 // C51.5 площадь — одна на объект (area_sqm/total_area/usable_area —
@@ -370,7 +371,7 @@ function mockMap(page: Page): void {
   })
 }
 
-test('C51.3/C51.1: карта — карточка шторки: цена+адрес заголовок, статус второй строкой', async ({
+test('C51.3/C51.1: карта — панель шторки: адрес заголовок, цена и оценка в блоках', async ({
   page,
 }, testInfo) => {
   pinLocale(page, testInfo)
@@ -382,33 +383,26 @@ test('C51.3/C51.1: карта — карточка шторки: цена+адр
   // PB-10 (пункт 2): шторка opt-in — включаем до клика по метке.
   await enableSheet(page)
   await page.locator('.map-pin').first().click()
-  const card = page.locator('.sheet-card')
-  await expect(card).toBeVisible({ timeout: 15_000 })
+  // PB-58 (директива 14.12): mid-шторка — панель полных свойств
+  // (objectDetails.tsx), а не обрезанное превью SheetCard.
+  const panel = page.locator('.map-sheet-obj')
+  await expect(panel).toBeVisible({ timeout: 15_000 })
   const ru = isRu(testInfo)
 
-  // C51.1: цена аренды — за месяц.
-  await expect(card.locator('.price')).toContainText(ru ? '/мес' : '/mo')
+  // C51.3: заголовок панели — адрес объекта (идентифицирует объект).
+  await expect(panel.locator('.map-sidebar-title')).toHaveText('Test 1')
 
-  // C51.3: первая строка — цена + адрес (заголовок идентифицирует
-  // объект); статус оценки — отдельная вторая строка.
-  const layout = await card.locator(':scope > span').first().evaluate((el) => {
-    const kids = Array.from(el.children)
-    const title = kids[0]
-    return {
-      titleHasPrice: !!title?.querySelector('.price'),
-      titleHasAddr: !!title?.querySelector('.addr'),
-      addrText: title?.querySelector('.addr')?.textContent?.trim() ?? '',
-      devText: kids[1]?.textContent?.trim() ?? '',
-      factsText: kids[3]?.textContent ?? '',
-    }
-  })
-  expect(layout.titleHasPrice, 'цена не в заголовке карточки').toBe(true)
-  expect(layout.titleHasAddr, 'адрес не в заголовке карточки').toBe(true)
-  expect(layout.addrText).toBe('Test 1')
-  expect(layout.devText, 'статус оценки не второй строкой').toMatch(/10\s?%/)
-  // C51.1: тип сделки и параметры — в строке фактов карточки.
-  expect(layout.factsText).toContain(ru ? 'аренда' : 'rent')
-  expect(layout.factsText).toContain('40') // площадь в м²
+  // C51.1: цена аренды — за месяц (суффикс периода в блоке цены).
+  await expect(panel.locator('.price-now')).toContainText(ru ? '/мес' : '/mo')
+
+  // C51.1: тип сделки — подписью под заголовком (search.deal_rent).
+  await expect(panel.locator('.map-sidebar-address')).toContainText(ru ? 'аренда' : 'rent')
+
+  // C51.3: статус оценки — в блоке оценки (отклонение −10 %).
+  await expect(panel).toContainText(/10\s?%/)
+
+  // C51.1: параметры — в блоке характеристик (площадь 40 м²/м²).
+  await expect(panel).toContainText(ru ? '40 м²' : '40 m²')
 })
 
 // Полный объект для мокапа детальной (образец object.spec.ts).

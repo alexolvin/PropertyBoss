@@ -10,9 +10,9 @@
 //    + глиф); цена и точный адрес — в aria-label; текста на пине нет;
 // 2. Порог зума (PB-29: z < 15, meta default_zoom 14) пер-объектных
 //    пинов нет (ряд object_points непуст в моке — гейт на фронте);
-// 3. Клик по пину — object-сайдбар: шторка открывается (setSheetOn,
-//    PB-10 opt-in) и SheetCard показывает цену + точный адрес
-//    (getObject → /api/objects/<id>).
+// 3. Клик по пину — PB-58 (директива 14.12): mid-шторка с панелью
+//    полных свойств (точный адрес + цена; getObject →
+//    /api/objects/<id>); модала/полноэкранный переход закрыты.
 // Мок-слой — как в PB-21/PB-22/PB-23 §3 (перехват **/api/** и tiles;
 // municipal-полигоны вокруг центра Праги при z16).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
@@ -239,7 +239,7 @@ const makeObjs = () => ({
 })
 
 // Полная карточка объекта для getObject(/api/objects/<id>) — клик по
-// пер-объектному пину (SheetCard: цена + точный адрес).
+// пер-объектному пину открывает панель полных свойств (PB-58).
 const makeObjItem = (id: number) => {
   const op = OBJ_POINTS.find((o) => o.id === id)
   return {
@@ -350,20 +350,23 @@ test.describe('PB-23 — per-object estimate-пины z16 + object-сайдба�
     await expect(page.locator('.map-pin-estimate')).toHaveCount(0)
   })
 
-  // Пункт 3 (сайдбар): клик по пину — object-сайдбар: шторка
-  // открывается (PB-10 opt-in) и SheetCard показывает цену + точный
-  // адрес объекта (getObject).
-  test('PB26-3: клик по пину — object-сайдбар с ценой и адресом', async ({ page }, testInfo) => {
+  // Пункт 3 (сайдбар): клик по пину — PB-58 (директива 14.12): модала/
+  // полноэкранный переход закрыты; ниже xl пин открывает mid-шторку с
+  // панелью полных свойств (objectDetails.tsx): точный адрес + цена.
+  test('PB26-3: клик по пину — панель с ценой и адресом', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await expect(page.locator('.map-pin-round')).toHaveCount(3, { timeout: 20_000 })
     await page.locator('.map-pin-round').first().click()
-    // Шторка раскрыта (setSheetOn + sheet='mid') и карточка на месте.
+    // Шторка раскрыта (setSheetOn + sheet='mid') и панель на месте.
     await expect(page.locator('.map-sheet')).toBeVisible({ timeout: 10_000 })
-    const card = page.locator('.sheet-card')
-    await expect(card).toBeVisible({ timeout: 10_000 })
-    // Точный адрес + цена (SheetCard: .addr + .price; валюта — код
-    // «CZK» в обеих локалях, см. PB26-1).
-    await expect(card.locator('.addr')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
-    await expect(card.locator('.price')).toContainText('CZK')
+    const panel = page.locator('.map-sheet-obj')
+    await expect(panel).toBeVisible({ timeout: 10_000 })
+    // Точный адрес + цена (панель: .map-sidebar-title + .price-now;
+    // разделитель разрядов лок-зависим — регэксп по цифрам).
+    await expect(panel.locator('.map-sidebar-title')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
+    await expect(panel.locator('.price-now')).toContainText(/7[\s,]?500[\s,]?000/)
+    // PB-58: модала/scrim нет; перехода к полноэкранному объекту нет.
+    await expect(page.locator('.map-obj-modal')).toHaveCount(0)
+    await expect(page).not.toHaveURL(/#\/objects\//)
   })
 })

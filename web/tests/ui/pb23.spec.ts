@@ -19,8 +19,8 @@
 //    16px/700 #0F2830;
 // 3. Skeleton «Nahrávám ...» пока карточка зоны грузится (delay-мок);
 //    таблица свойств: чешские лейблы фиксированы вне локали, значения —
-//    i18n (прецедент fmtExtra ObjectPage), cap 4 строки +
-//    «Zobrazit více/méně».
+//    i18n (прецедент fmtExtra ObjectPage); PB-58: атрибуты ПОЛНОСТЬЮ
+//    (cap 4 и «Zobrazit více/méně» закрыты директивой 14.12).
 // Мок-слой — как в PB-21/PB-22 (перехват **/api/** и tiles; три
 // municipal-полигона вокруг центра Праги при z16).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
@@ -333,7 +333,9 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     expect(await cssOf(page, '.map-sidebar-address', 'font-size')).toBe('14px')
     expect(await cssOf(page, '.map-sidebar-address', 'font-weight')).toBe('500')
     expect(await cssOf(page, '.map-sidebar-address', 'color')).toBe('rgb(114, 136, 144)')
-    await expect(page.locator('.map-sidebar-address')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
+    // PB-58: под адресом — zoneMeta-строка (второй .map-sidebar-address);
+    // адрес — первый элемент.
+    await expect(page.locator('.map-sidebar-address').first()).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
     // Close: 40×40, white, radius 8, dark-teal #014751 (Valuo).
     expect(await cssOf(page, '.map-sidebar-close', 'width')).toBe('40px')
     expect(await cssOf(page, '.map-sidebar-close', 'height')).toBe('40px')
@@ -388,15 +390,17 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     expect(await cssOf(page, '.map-sidebar-chip--grey', 'background-color')).toBe('rgb(229, 235, 242)')
     await expect(page.locator('.map-sidebar-h5').nth(3)).toHaveText('Statistiky')
     await expect(page.locator('.map-sidebar')).toContainText('Medián')
-    // Ссылка на зону — Valuo link (underline).
-    await expect(page.locator('.map-sidebar-link')).toHaveText('Podrobnosti')
-    await expect(page.locator('.map-sidebar-link')).toHaveAttribute('href', '#/zones/11')
+    // PB-58: ссылка «Podrobnosti» закрыта; статистика полна — средняя
+    // цена рядом с медианой.
+    await expect(page.locator('.map-sidebar-link')).toHaveCount(0)
+    await expect(page.locator('.map-sidebar')).toContainText('Průměrná cena')
   })
 
   // Пункт 3: skeleton «Nahrávám ...» до загрузки карточки; таблица
-  // свойств — чешские лейблы фиксированы, значения i18n/passthrough,
-  // cap 4 + «Zobrazit více/méně».
-  test('PB23-3: skeleton загрузки и таблица атрибутов', async ({ page }, testInfo) => {
+  // свойств — чешские лейблы фиксированы, значения i18n/passthrough;
+  // PB-58: атрибуты ПОЛНОСТЬЮ (cap и «Zobrazit více/méně» закрыты
+  // директивой 14.12).
+  test('PB23-3: skeleton загрузки и таблица атрибутов полностью', async ({ page }, testInfo) => {
     await openMap(page, testInfo, { withAttrs: true, zoneDelayMs: 1500 })
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
     await page.locator('.map-pin-estimate').first().click()
@@ -408,30 +412,24 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     await expect(page.locator('.map-sidebar-title')).toHaveText('Praha 5', { timeout: 10_000 })
     await expect(page.locator('.map-sidebar-skeleton')).toHaveCount(0)
     // Таблица атрибутов: лейблы — чешская лексика вне локали (фикс.
-    // ключи SIDEBAR_ATTR_KEYS), cap 4 строки initially.
+    // ключи SIDEBAR_ATTR_KEYS); PB-58 — все строки сразу, без cap.
     const kTexts = await page.locator('.map-sidebar-table td.map-sidebar-k').allTextContents()
-    expect(kTexts).toEqual(['Typ konstrukce', 'Rok výstavby', 'Počet podlaží', 'Energ. náročnost'])
-    const vTexts = await page.locator('.map-sidebar-table td.map-sidebar-v').allTextContents()
-    // Числа — passthrough; строки — i18n-маппинг (не сырой ключ).
-    expect(vTexts[1]).toBe('1938')
-    expect(vTexts[2]).toBe('4')
-    expect(vTexts[3]).toBe('D')
-    expect(vTexts[0]).not.toBe('cihlova')
-    // «Zobrazit více» — разворот до 5 строк, затем «Zobrazit méně».
-    const more = page.locator('.map-sidebar-btn-more')
-    await expect(more).toHaveText('Zobrazit více')
-    await more.click()
-    await expect(more).toHaveText('Zobrazit méně')
-    const kAll = await page.locator('.map-sidebar-table td.map-sidebar-k').allTextContents()
-    expect(kAll).toEqual([
+    expect(kTexts).toEqual([
       'Typ konstrukce',
       'Rok výstavby',
       'Počet podlaží',
       'Energ. náročnost',
       'Výtah',
     ])
-    const vAll = await page.locator('.map-sidebar-table td.map-sidebar-v').allTextContents()
-    expect(vAll[4]).not.toBe('ano')
+    const vTexts = await page.locator('.map-sidebar-table td.map-sidebar-v').allTextContents()
+    // Числа — passthrough; строки — i18n-маппинг (не сырой ключ).
+    expect(vTexts[1]).toBe('1938')
+    expect(vTexts[2]).toBe('4')
+    expect(vTexts[3]).toBe('D')
+    expect(vTexts[0]).not.toBe('cihlova')
+    expect(vTexts[4]).not.toBe('ano')
+    // PB-58: кнопки «Zobrazit více/méně» нет — обрезки нет.
+    await expect(page.locator('.map-sidebar-btn-more')).toHaveCount(0)
   })
 
   // PB-32: «Sdílet» — icon-кнопка правого верха сайдбара (Valuo:

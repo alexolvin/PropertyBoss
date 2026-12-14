@@ -1,23 +1,25 @@
 // PB-46 — модель Valuo на desktop (решение владельца 13.12): клик по
-// per-object-пину открывает ДВА слоя одновременно (probe pb46_click5 /
+// per-object-пину открывает левую колонку (probe pb46_click5 /
 // pb46_click6, live Valuo 1440×900):
-//   1. левую колонку div.fixed inset-0 w-full xl:max-w-[464px] — white,
-//      прямые углы (radius 0), без тени, полная высота, scrollable;
-//   2. модал div.fixed.inset-0.z-[9999] поверх scrim rgba(114,136,144,0.75)
-//      (Valuo gray-500/75): white-панель ~875px по центру, полная высота,
-//      rounded-top 24px; колонка под модалом — inert.
-// Ниже xl (<1280) модель прежняя: пин → opt-in шторка (PB-10/PB-23) с
-// SheetCard; среднее положение шторки на desktop — чистый список (без
-// SheetCard). Экран объекта на desktop — широкая колонка (object-main,
-// 60rem) + две колонки блоков на xl (.object-cols).
+//   левую колонку div.fixed inset-0 w-full xl:max-w-[464px] — white,
+//   прямые углы (radius 0), без тени, полная высота, scrollable.
+// PB-58 (директива 14.12): модал поверх scrim закрыт — карта остаётся
+// видимой и интерактивной справа от колонки; тело колонки — ВСЕ свойства
+// объекта (objectDetails.tsx: фото, оценка, цена, статус, уход с рынка,
+// характеристики, описание, расположение, продавец, объявления,
+// служебные сведения).
+// Ниже xl (<1280) модель: пин → mid-шторка с панелью полных свойств
+// (PB-58: обрезанный SheetCard-превью заменён всеми секциями); среднее
+// положение шторки на desktop — чистый список (без панели). Экран
+// объекта на desktop — широкая колонка (object-main, 60rem) + две
+// колонки блоков на xl (.object-cols).
 // Приёмка:
-// 1. desktop: колонка 464×полная высота, white, radius 0, без тени;
-//    модал: scrim rgba(114,136,144,0.75), панель ~875 по центру,
-//    rounded-top 24; шторка не открывается;
-// 2. Escape закрывает верхний слой (модал → колонка);
-// 3. тап по scrim закрывает модал; × колонки закрывает колонку;
-// 4. mobile: пин → шторка + SheetCard (регрессия PB-23 §3), слои 0;
-// 5. desktop: mid шторки без SheetCard (selected есть), mobile — с ним;
+// 1. desktop: колонка 464×полная высота, white, radius 0, без тени,
+//    полные свойства внутри; модала/scrim нет; шторка не открывается;
+// 2. Escape закрывает колонку;
+// 3. × колонки закрывает колонку;
+// 4. mobile: пин → mid-шторка с панелью полных свойств, слои 0;
+// 5. desktop: mid шторки без панели объекта (selected есть), mobile — с ней;
 // 6. экран объекта: desktop main 60rem + column-count 2; mobile — 480/1.
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -108,8 +110,9 @@ const OBJ_POINTS = [
   },
 ]
 
-// Полная карточка объекта (GET /api/objects/<id>): колонка PB-46 рендерит
-// odhad (violet-карточка), историю (price_history) и фото-галерею модала.
+// Полная карточка объекта (GET /api/objects/<id>): колонка PB-46/mid-панель
+// PB-58 рендерят все секции objectDetails.tsx (фото, оценка, цена, статус,
+// характеристики, расположение, продавец, объявления, служебные).
 const makeObjItem = (id: number) => {
   const op = OBJ_POINTS.find((o) => o.id === id)
   return {
@@ -232,11 +235,12 @@ async function toDesktop(page: Page): Promise<void> {
   await page.waitForTimeout(300)
 }
 
-test.describe('PB-46 — модель Valuo на desktop (колонка + модал)', () => {
+test.describe('PB-46 — модель Valuo на desktop (колонка с полными свойствами)', () => {
   // Пункт 1: клик по пину на xl открывает колонку 464px (white, radius 0,
-  // без тени, полная высота) и модал поверх scrim gray-500/75 (панель
-  // ~875 по центру, rounded-top 24); шторка не открывается.
-  test('PB46-1: desktop — колонка 464 + модал поверх scrim', async ({ page }, testInfo) => {
+  // без тени, полная высота); тело — ВСЕ свойства объекта
+  // (objectDetails.tsx). PB-58: модала поверх scrim нет — карта видна
+  // справа; шторка не открывается (шторка — список).
+  test('PB46-1: desktop — колонка 464 с полными свойствами, без модала', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await toDesktop(page)
     await page.locator('.map-pin-round').first().click()
@@ -251,82 +255,77 @@ test.describe('PB-46 — модель Valuo на desktop (колонка + мо�
     expect(await cssOf(page, '.map-obj-column', 'background-color')).toBe('rgb(255, 255, 255)')
     expect(await cssOf(page, '.map-obj-column', 'border-top-left-radius')).toBe('0px')
     expect(await cssOf(page, '.map-obj-column', 'box-shadow')).toBe('none')
-    // Модал: scrim + панель.
-    const modal = page.locator('.map-obj-modal')
-    await expect(modal).toBeVisible()
-    expect(await cssOf(page, '.map-obj-scrim', 'background-color')).toBe('rgba(114, 136, 144, 0.75)')
-    const pb = await page.locator('.map-obj-panel').boundingBox()
-    expect(pb).not.toBeNull()
-    expect(Math.round(pb!.width)).toBe(875)
-    expect(Math.round(pb!.x)).toBe(Math.round((1440 - 875) / 2))
-    expect(Math.round(pb!.y)).toBe(0)
-    expect(await cssOf(page, '.map-obj-panel', 'border-top-left-radius')).toBe('24px')
-    expect(await cssOf(page, '.map-obj-panel', 'background-color')).toBe('rgb(255, 255, 255)')
+    // PB-58: модала/scrim нет — карта остаётся видимой и интерактивной.
+    await expect(page.locator('.map-obj-scrim')).toHaveCount(0)
+    await expect(page.locator('.map-obj-modal')).toHaveCount(0)
+    await expect(page.locator('.map-canvas')).toBeVisible()
     // Шторка не открывается (шторка — список).
     await expect(page.locator('.map-sheet')).toHaveCount(0)
-    // Содержимое колонки: адрес + секции (odhad/цена/история/свойства).
+    // Содержимое колонки: адрес + все секции карточки объекта.
     await expect(col.locator('.map-sidebar-title')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
-    await expect(col.getByText('Historie prodejů')).toBeVisible()
-    await expect(col.getByText('Vlastnosti nemovitosti')).toBeVisible()
-    await expect(col.locator('.map-obj-card--violet')).toBeVisible()
-    // Модал: заголовок + CTA на экран объекта + галерея.
-    await expect(page.locator('.map-obj-panel h2')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
-    await expect(page.locator('.map-obj-gallery img')).toHaveCount(1)
-    await expect(page.locator('.map-obj-cta')).toHaveAttribute('href', '#/objects/201')
+    expect((await col.locator('h2').allTextContents()).length).toBeGreaterThanOrEqual(8)
+    await expect(col.locator('.photo').first()).toBeVisible()
+    // Цена мока 201: 7 500 000 Kč (разделитель лок-зависим — регэксп).
+    await expect(col.locator('.price-now')).toContainText(/7[\s,]?500[\s,]?000/)
+    // Статус (PB-58: withStatus в панелях; лексика — чешский фикс).
+    await expect(col.getByText('Stav', { exact: true })).toBeVisible()
+    await expect(col.getByText('Test Reality')).toBeVisible()
+    // Ссылки на полноэкранные переходы закрыты (PB-58).
+    await expect(col.locator('a[href*="#/objects/"]')).toHaveCount(0)
+    await expect(col.locator('a[href*="#/zones/"]')).toHaveCount(0)
   })
 
-  // Пункт 2: Escape закрывает верхний слой первым: модал, затем колонка.
-  test('PB46-2: Escape — моodal затем колонка', async ({ page }, testInfo) => {
+  // Пункт 2: Escape закрывает колонку (PB-58: модала нет — один слой).
+  test('PB46-2: Escape закрывает колонку', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await toDesktop(page)
     await page.locator('.map-pin-round').first().click()
-    await expect(page.locator('.map-obj-modal')).toBeVisible()
-    await expect(page.locator('.map-obj-column')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.locator('.map-obj-modal')).toHaveCount(0)
     await expect(page.locator('.map-obj-column')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.locator('.map-obj-column')).toHaveCount(0)
   })
 
-  // Пункт 3: тап по scrim закрывает модал (колонка остаётся); × колонки
-  // закрывает колонку.
-  test('PB46-3: scrim-тап и × колонки', async ({ page }, testInfo) => {
+  // Пункт 3: × колонки закрывает колонку; карта справа от колонки
+  // остаётся видимой (PB-58: scrim-тапа больше нет).
+  test('PB46-3: × колонки закрывает колонку', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await toDesktop(page)
     await page.locator('.map-pin-round').first().click()
-    await expect(page.locator('.map-obj-modal')).toBeVisible()
-    // Точка справа от панели (панель 282..1157 при 1440) — на scrim.
-    await page.locator('.map-obj-scrim').click({ position: { x: 1300, y: 450 } })
-    await expect(page.locator('.map-obj-modal')).toHaveCount(0)
     await expect(page.locator('.map-obj-column')).toBeVisible()
+    await expect(page.locator('.map-canvas')).toBeVisible()
     await page.locator('.map-obj-column button[aria-label="Zavřít"]').click()
     await expect(page.locator('.map-obj-column')).toHaveCount(0)
   })
 
-  // Пункт 4: mobile (<xl) — модель прежняя: пин → opt-in шторка с
-  // SheetCard; слои Valuo не рендерятся (регрессия PB-23 §3).
-  test('PB46-4: mobile — шторка + SheetCard, слоёв нет', async ({ page }, testInfo) => {
+  // Пункт 4: mobile (<xl) — пин → mid-шторка с ПАНЕЛЬЮ полных свойств
+  // (PB-58); слои Valuo не рендерятся (регрессия PB-23 §3).
+  test('PB46-4: mobile — mid-шторка с панелью свойств, слоёв нет', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await page.locator('.map-pin-round').first().click()
     await expect(page.locator('.map-sheet')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.sheet-card')).toBeVisible()
+    await expect(page.locator('.map-sheet')).toHaveClass(/mid/)
+    const panel = page.locator('.map-sheet-obj')
+    await expect(panel).toBeVisible()
+    // Полные свойства: адрес + секции карточки (objectDetails.tsx).
+    await expect(panel.locator('.map-sidebar-title')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
+    expect((await panel.locator('h2').allTextContents()).length).toBeGreaterThanOrEqual(8)
+    await expect(panel.locator('.price-now')).toContainText(/7[\s,]?500[\s,]?000/)
+    await expect(panel.getByText('Stav', { exact: true })).toBeVisible()
     await expect(page.locator('.map-obj-column')).toHaveCount(0)
     await expect(page.locator('.map-obj-modal')).toHaveCount(0)
   })
 
   // Пункт 5: на desktop среднее положение шторки — чистый список:
-  // SheetCard не рендерится даже при selected; на mobile — рендерится.
-  test('PB46-5: desktop mid шторки без SheetCard', async ({ page }, testInfo) => {
+  // панель объекта не рендерится даже при selected; на mobile —
+  // рендерится (PB-58).
+  test('PB46-5: desktop mid шторки без панели объекта', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await toDesktop(page)
-    // selected появляется кликом по пину (слои затем закрываем).
-    // Ждём открытия слоёв до Escape: клик по пину асинхронен (getObject),
-    // Escape до монтирования слоёв ушёл бы в пустоту.
+    // selected появляется кликом по пину (открывается колонка, PB-46).
+    // Ждём открытия колонки до Escape: клик по пину асинхронен (getObject),
+    // Escape до монтирования колонки ушёл бы в пустоту.
     await page.locator('.map-pin-round').first().click()
-    await expect(page.locator('.map-obj-modal')).toBeVisible({ timeout: 10_000 })
-    await page.keyboard.press('Escape')
-    await expect(page.locator('.map-obj-modal')).toHaveCount(0)
+    await expect(page.locator('.map-obj-column')).toBeVisible({ timeout: 10_000 })
     await page.keyboard.press('Escape')
     await expect(page.locator('.map-obj-column')).toHaveCount(0)
     // Шторка opt-in (PB-10): чекбокс «Panel seznamu» в поповере «Vrstvy».
@@ -336,9 +335,10 @@ test.describe('PB-46 — модель Valuo на desktop (колонка + мо�
     await page.locator('.sheet-handle').click() // collapsed → mid
     await expect(page.locator('.map-sheet')).toBeVisible()
     await expect(page.locator('.sheet-card')).toHaveCount(0)
-    // Mobile: тот же mid с selected — SheetCard на месте.
+    await expect(page.locator('.map-sheet-obj')).toHaveCount(0)
+    // Mobile: тот же mid с selected — панель полных свойств на месте.
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.locator('.sheet-card')).toHaveCount(1)
+    await expect(page.locator('.map-sheet-obj')).toHaveCount(1)
   })
 
   // Пункт 6: экран объекта на desktop — широкая колонка (60rem) и две

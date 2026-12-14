@@ -804,25 +804,9 @@
     color: var(--valuo-grey-light); /* Valuo: disabled-state */
     text-align: left;
   }
-  .map-sidebar-btn-more {
-    display: block;
-    margin: 8px auto 0;
-    padding: 6px 12px;
-    border: 1px solid var(--valuo-grey-light);
-    border-radius: 8px;
-    background: var(--valuo-white);
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--valuo-ink);
-    cursor: pointer;
-  }
-  .map-sidebar-link {
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--valuo-ink);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
+  /* PB-58: «Zobrazit více» (.map-sidebar-btn-more) и «Podrobnosti»
+     (.map-sidebar-link) закрыты директивой 14.12 — правила удалены
+     вместе с механизмом обрезки (тесты фиксируют отсутствие). */
   .map-sidebar-footer {
     padding-top: 8px;
     font-size: 14px;
@@ -834,16 +818,13 @@
     color: var(--valuo-ink); /* Valuo: «Nahrávám ...» */
   }
 
-  /* --- PB-46: модель Valuo на desktop (решение владельца 13.12). Probe
-     pb46_click5/click6 (live Valuo 1440×900): клик по per-object-пину
-     открывает ДВА слоя одновременно:
-       1. левую колонку div.fixed inset-0 w-full xl:max-w-[464px] — white,
-          прямые углы (radius 0), без тени, полная высота, scrollable;
-       2. модал div.fixed.inset-0.z-[9999] поверх scrim rgba(114,136,144,0.75)
-          (Valuo gray-500/75): white-панель ~875px по центру, полная
-          высота, rounded-top 24px; колонка под модалом — inert.
-     Ниже xl (<1280) модель прежняя: пин → шторка (bottom sheet) с
-     SheetCard. Хром секций колонки — токены сайдбара PB-22 §3
+  /* --- PB-46/PB-58: модель Valuo на desktop (решение владельца 13.12;
+     PB-58, директива 14.12 — модал поверх scrim закрыт). Клик по
+     per-object-пину открывает левую колонку 464px — white, прямые углы
+     (radius 0), без тени, полная высота, scrollable; карта остаётся
+     видимой и интерактивной справа. Ниже xl (<1280) модель прежняя: пин
+     → шторка (bottom sheet) с панелью полных свойств объекта
+     (.map-sheet-obj). Хром секций — токены сайдбара PB-22 §3
      (.map-sidebar-*): чипы, card grey-light, заголовки, footer. */
   .map-obj-column {
     position: fixed;
@@ -864,71 +845,12 @@
     border-radius: 0; /* Valuo: прямые углы колонки */
     box-shadow: none; /* Valuo: у колонки нет тени */
   }
-  /* Violet-карточка odhad := Valuo lilac r24 (probe: rgb(210,196,251)). */
-  .map-obj-card--violet {
-    padding: 16px 20px;
-    border-radius: 24px;
-    background: var(--valuo-violet-light);
-  }
-  .map-obj-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-  }
-  /* Scrim := Valuo gray-500/75 (probe: rgba(114,136,144,0.75)). */
-  .map-obj-scrim {
-    position: absolute;
-    inset: 0;
-    background: rgba(114, 136, 144, 0.75);
-  }
-  .map-obj-panel {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    width: 875px;
-    max-width: 100%;
-    transform: translateX(-50%);
-    overflow-y: auto;
-    padding: 32px 40px 48px;
-    background: var(--valuo-white);
-    color: var(--valuo-ink);
-    border-radius: 24px 24px 0 0; /* Valuo: rounded-top панели */
-  }
-  /* Галерея слева / инфо справа (Valuo: фото-колонка + правая колонка). */
-  .map-obj-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 32px;
-  }
-  .map-obj-grid--single {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .map-obj-gallery {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
-  .map-obj-gallery img {
+  /* PB-58 (директива 14.12): mid-шторка ниже xl — панель полных свойств
+     объекта (objectDetails.tsx): секции несут собственные разделители
+     (border-b py-4); класс — контейнерный хук панели. */
+  .map-sheet-obj {
     display: block;
-    width: 100%;
-    border-radius: 12px;
-  }
-  /* Зелёная CTA := Valuo green r24 h40 (probe: rgb(0,211,127)); текст —
-     dark-teal (white на green даёт 2.07:1 — прецедент PB-42/PB-8). */
-  .map-obj-cta {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 40px;
-    padding: 0 24px;
-    border-radius: 24px;
-    background: var(--valuo-green);
-    color: var(--valuo-dark-teal);
-    font-size: 15px;
-    font-weight: 600;
-    text-decoration: none;
+    min-width: 0;
   }
   /* PB-46: экран объекта на xl — две колонки (owner: «wide 2-column»).
      Multi-column сохраняет порядок блоков (столбец 1 сверху вниз, затем
@@ -1104,15 +1026,6 @@
   .map-pop-k {
     color: var(--muted-foreground);
     white-space: nowrap;
-  }
-  .map-pop-more {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--spacing-touch);
-    margin-top: 4px;
-    font-weight: 600;
-    color: var(--foreground);
-    text-decoration: underline;
   }
 
   /* --- Служебное раскрытие экрана объекта (§6.3.7): native <details>,

@@ -12,8 +12,9 @@
 //    yellow-dark #AE9847 (seal-check, js-pin-sale);
 // 3. Pink-rect PB-25 (.map-pin-object + --valuo-pink) мёртв —
 //    probe показал, что js-pin-flat = зон-чипы, не per-object;
-// 4. Клик по кругу — SheetCard с ценой + адресом (семантика PB
-//    сохранена; Valuo drill-down zoom не переносим).
+// 4. Клик по кругу — PB-58: mid-шторка с панелью полных свойств
+//    (цена + адрес; семантика PB сохранена, Valuo drill-down zoom
+//    не переносим).
 // Мок-слой — как в PB-26/PB-28 (перехват **/api/** и tiles;
 // municipal-полигоны вокруг центра Праги при z16).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
@@ -307,16 +308,21 @@ test.describe('PB-37 — per-object круги := Valuo circle-container', () =>
     expect(pink).toBe('')
   })
 
-  // Пункт 4: клик по кругу — SheetCard с ценой + адресом (семантика
-  // PB сохранена; Valuo drill-down zoom не переносим).
-  test('PB37-4: клик по кругу — SheetCard с ценой и адресом', async ({ page }, testInfo) => {
+  // Пункт 4: клик по кругу — PB-58 (директива 14.12): mid-шторка с
+  // панелью полных свойств (точный адрес + цена); семантика PB
+  // сохранена (drill-down zoom Valuo не переносим).
+  test('PB37-4: клик по кругу — панель с ценой и адресом', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await expect(page.locator('.map-pin-round')).toHaveCount(2, { timeout: 20_000 })
     await page.locator('.map-pin-round-active').first().click()
     await expect(page.locator('.map-sheet')).toBeVisible({ timeout: 10_000 })
-    const card = page.locator('.sheet-card')
-    await expect(card).toBeVisible({ timeout: 10_000 })
-    await expect(card.locator('.addr')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
-    await expect(card.locator('.price')).toContainText('CZK')
+    const panel = page.locator('.map-sheet-obj')
+    await expect(panel).toBeVisible({ timeout: 10_000 })
+    await expect(panel.locator('.map-sidebar-title')).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
+    // Цена мока 7 500 000 Kč (разделитель разрядов лок-зависим —
+    // регэксп по цифрам).
+    await expect(panel.locator('.price-now')).toContainText(/7[\s,]?500[\s,]?000/)
+    // PB-58: модала/scrim нет.
+    await expect(page.locator('.map-obj-modal')).toHaveCount(0)
   })
 })
