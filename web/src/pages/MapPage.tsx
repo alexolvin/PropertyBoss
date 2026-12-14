@@ -2079,8 +2079,10 @@ export default function MapPage({
     // «дырок»); старые серверы/мок-фикстуры без ряда падают на
     // districts (прежнее поведение PB-14).
     const ids = (data.districts_all ?? data.districts ?? []).map((d) => d.zone_id)
-    setZoneError(null)
     if (ids.length === 0) {
+      // Запрос геометрии не ставится — зависшую ошибку зоны чистим здесь
+      // (иначе баннер висит вечно без запроса, который мог бы его снять).
+      setZoneError(null)
       areaGjRef.current = null
       // PB-21: пины зон очищаются (геометрии нет).
       setAreaGjV((v) => v + 1)
@@ -2090,6 +2092,12 @@ export default function MapPage({
     }
     void getZonesGeoJSON(ids)
       .then((fc) => {
+        // Ошибка чистится ТОЛЬКО после успешного запроса (не в начале
+        // эффекта): «Zkusit znovu» скрывает сообщение лишь после удачного
+        // повтора. Раньше ошибка снималась в начале эффекта — сообщение
+        // исчезало до прихода повторного запроса, и состояние не
+        // соответствовало результату повтора (гейт PB-57, D-1).
+        setZoneError(null)
         const src = data.districts_all ?? data.districts ?? []
         const byId = new Map<number, MapDistrict>()
         for (const d of src) byId.set(d.zone_id, d)

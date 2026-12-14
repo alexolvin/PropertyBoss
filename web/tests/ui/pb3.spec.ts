@@ -134,6 +134,23 @@ function mockPB3(page: Page, m: PB3Mocks = {}) {
   return { mapCalls, listCalls }
 }
 
+// Стабилизация goto/рендера (гейт PB-57, регрессия PB3-2): под нагрузкой
+// полного прогона (workers=4) первичная загрузка бандла может не уложиться
+// в waitForSelector — React не успевает смонтироваться, и .map-search input
+// (статичная разметка шапки) не появляется. По таймауту — один reload:
+// повторный запрос бандла восстанавливает монтаж; если монтаж не
+// восстанавливается и после reload — ошибка пробрасывается как есть.
+// Утверждения тестов не изменяются.
+async function openMapPB3(page: Page) {
+  await page.goto('/')
+  try {
+    await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  } catch {
+    await page.reload()
+    await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  }
+}
+
 // Опции select «Комнаты» (ru): прежние 6 целы и в начале, новые — в конце
 // (порядок Valuo: kk-нотация, затем «6 и более»).
 const ROOMS_OPTIONS_RU = [
@@ -162,8 +179,7 @@ const ROOMS_OPTIONS_RU = [
 test('PB3-1: комнаты — «6+» добавлена в конец, фильтрует в пустую выборку без ошибок', async ({ page }) => {
   pinRu(page)
   const m = mockPB3(page, { mapBody: MAP_EMPTY })
-  await page.goto('/')
-  await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  await openMapPB3(page)
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
@@ -189,8 +205,7 @@ test('PB3-1: комнаты — «6+» добавлена в конец, фил�
 test('PB3-2: комнаты — kk-нотация выбираема и фильтрует (1kk, 2plus1, 5kk)', async ({ page }) => {
   pinRu(page)
   const m = mockPB3(page)
-  await page.goto('/')
-  await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  await openMapPB3(page)
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
@@ -215,8 +230,7 @@ test('PB3-2: комнаты — kk-нотация выбираема и филь
 test('PB3-3: состояние — «до реконструкции» выбираема и уходит в API', async ({ page }) => {
   pinRu(page)
   const m = mockPB3(page)
-  await page.goto('/')
-  await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  await openMapPB3(page)
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
@@ -286,8 +300,7 @@ test('PB3-5: список — kk-токен в select и в параметре A
 test('PB3-6: регрессия — числовое rooms=3 выбираемо и уходит в API', async ({ page }) => {
   pinRu(page)
   const m = mockPB3(page)
-  await page.goto('/')
-  await page.waitForSelector('.map-search input', { timeout: 20_000 })
+  await openMapPB3(page)
   await expect
     .poll(() => m.mapCalls.length, { timeout: 10_000 })
     .toBeGreaterThan(0)
