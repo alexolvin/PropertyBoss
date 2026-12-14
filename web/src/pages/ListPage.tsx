@@ -704,7 +704,7 @@ export default function ListPage({ meta, displayCurrency }: Props) {
               // C51.1: тип сделки виден без раскрытия строки (аренда и
               // продажа иначе неотличимы, кроме порядка цены).
               const facts = [
-                o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : null,
+                o.area_sqm != null ? `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}` : null,
                 o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : null,
                 o.deal_type
                   ? t(`search.deal_${o.deal_type}`, { defaultValue: o.deal_type })

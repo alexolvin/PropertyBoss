@@ -2648,7 +2648,7 @@ export default function MapPage({
       ])
     }
     if (o.rooms != null) rows.push(['Místnosti', t('objects.rooms_n', { count: o.rooms })])
-    if (o.area_sqm != null) rows.push(['Plocha', `${o.area_sqm} ${t('search.sqm')}`])
+    if (o.area_sqm != null) rows.push(['Plocha', `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}`])
     const floor = av('floor')
     if (floor) rows.push(['Podlaží', floor])
     const cond = av('condition')
@@ -4013,7 +4013,7 @@ function SheetCard({
       </span>
       <span className="row-facts mt-1.5 text-[13px] text-muted-foreground">
         {[
-          `${t('map.fact_area')}: ${o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : '—'}`,
+          `${t('map.fact_area')}: ${o.area_sqm != null ? `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}` : '—'}`,
           `${t('map.fact_rooms')}: ${o.rooms != null ? t('objects.rooms_n', { count: o.rooms }) : '—'}`,
           `${t('map.fact_floor')}: ${floor ?? '—'}`,
           `${t('map.fact_condition')}: ${cond ? t(`objects.val_${cond}`, { defaultValue: cond }) : '—'}`,
@@ -4169,7 +4169,7 @@ function ObjectColumnPanel({
           </span>
           <span className="map-sidebar-k">Plocha</span>
           <span className="map-sidebar-v tabular-nums">
-            {o.area_sqm != null ? `${o.area_sqm} ${t('search.sqm')}` : '—'}
+            {o.area_sqm != null ? `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}` : '—'}
           </span>
           <span className="map-sidebar-k">Typ</span>
           <span className="map-sidebar-v">{o.property_type ?? '—'}</span>
