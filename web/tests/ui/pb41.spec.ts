@@ -23,7 +23,9 @@
 // (mobile Filtrovat-row2) не тронуты.
 // PB-48 (13.12): глиф zoom-кнопок ≥sm := текст +/− 28px/700 (Valuo
 // probe #1 PB-41) — PB41-1 заменяет svg-20 для Přiblížit/Oddálit на
-// text-assertion; mobile (<sm) — lucide статус-кво (PB41-2 не тронут).
+// text-assertion; PB-49 (14.12): mobile (<sm) := текст +/− 22px/700
+// mono (Valuo mobile probe 14.12) — PB41-2 svg-20 для этих двух
+// заменён на text-assertion (family monospace), геометрия/U36/row2 целы.
 // Мок-слой — как в PB-36/PB-40 (перехват **/api/** и tiles).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -298,12 +300,15 @@ test.describe('PB-41 — правый кластер контролов: гео�
       ['Přiblížit', '+'],
       ['Oddálit', '−'],
     ] as const) {
-      const g = await page
-        .locator(`.map-ctrl[aria-label="${label}"] span[aria-hidden="true"]`)
-        .evaluate((el) => {
-          const s = getComputedStyle(el)
-          return { text: el.textContent ?? '', fontSize: s.fontSize, fontWeight: s.fontWeight }
-        })
+      const g = await page.locator(`.map-ctrl[aria-label="${label}"]`).evaluate((el) => {
+        // PB-49: в кнопке два span[aria-hidden] (mobile/desktop);
+        // видимый на вьюпорте один — выбираем по display.
+        const span = [...el.querySelectorAll('span[aria-hidden="true"]')].find(
+          (s) => getComputedStyle(s).display !== 'none',
+        )
+        const s = span ? getComputedStyle(span) : null
+        return { text: span?.textContent ?? '', fontSize: s?.fontSize ?? '', fontWeight: s?.fontWeight ?? '' }
+      })
       expect(g.text, label).toBe(glyph)
       expect(g.fontSize, label).toBe('28px')
       expect(g.fontWeight, label).toBe('700')
@@ -323,10 +328,35 @@ test.describe('PB-41 — правый кластер контролов: гео�
       expect(b.h, b.label).toBe(44)
       expect(parseFloat(b.radius), b.label).toBeGreaterThan(1000)
       expect(b.shadow, b.label).toContain('4px 6px')
+      // PB-49: глиф zoom-кнопок mobile — текст +/− 22px/700 (Valuo
+      // mobile probe 14.12); svg-20 для этих двух заменён на text ниже.
+      if (b.label === 'Přiblížit' || b.label === 'Oddálit') continue
       expect(b.svgW, b.label).toBe(20)
       expect(b.svgH, b.label).toBe(20)
       // U36 regression: тап-таргет ≥44.
       expect(b.h, b.label).toBeGreaterThanOrEqual(44)
+    }
+    for (const [label, glyph] of [
+      ['Přiblížit', '+'],
+      ['Oddálit', '−'],
+    ] as const) {
+      const g = await page.locator(`.map-ctrl[aria-label="${label}"]`).evaluate((el) => {
+        const span = [...el.querySelectorAll('span[aria-hidden="true"]')].find(
+          (s) => getComputedStyle(s).display !== 'none',
+        )
+        const s = span ? getComputedStyle(span) : null
+        return {
+          text: span?.textContent ?? '',
+          fontSize: s?.fontSize ?? '',
+          fontWeight: s?.fontWeight ?? '',
+          fontFamily: s?.fontFamily ?? '',
+        }
+      })
+      expect(g.text, label).toBe(glyph)
+      expect(g.fontSize, label).toBe('22px')
+      expect(g.fontWeight, label).toBe('700')
+      // PB-49: Valuo mobile family — monospace-стек (probe 14.12).
+      expect(g.fontFamily, label).toContain('monospace')
     }
     for (let i = 1; i < boxes.length; i++) {
       expect(boxes[i].y - boxes[i - 1].y, boxes[i].label).toBe(52)

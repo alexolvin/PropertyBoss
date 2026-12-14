@@ -10,9 +10,12 @@
 //  • ≥sm (desktop-проба): текстовый глиф 28px/700, цвет наследуется
 //    (currentColor — токены bg-card/text-foreground; ink Valuo не
 //    хардкодим, наблюдение §1.2 PB-41 — продуктовый уровень);
-//  • <sm (гейт-проекты 320/390/430): статус-кво PB-4 (lucide 20×20) —
-//    mobile-truth для глифов Valuo не измерен (probe #3 фиксировал
-//    только геометрию Leaflet 40×48), guard в PB48-2.
+//  • <sm (гейт-проекты 320/390/430): PB-49 (14.12) — текстовый глиф
+//    22px/700 mono := Valuo mobile (probe pb49 14.12: 22px/700,
+//    «Lucida Console», Monaco, monospace, U+2212); guard PB-48 «lucide
+//    статус-кво (mobile-truth не измерен)» заменён измеренным truth —
+//    PB48-2 инвертирован, svg из кнопки удалён вовсе (импорты lucide
+//    Plus/Minus удалены); детали mobile-глифа — pb49.spec.
 // Мок-слой — как в PB-36/PB-40/PB-41 (перехват **/api/** и tiles).
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import fs from 'node:fs'
@@ -224,11 +227,15 @@ test.describe('PB-48 — глифы zoom-контролов ≥sm := Valuo те�
     ] as const) {
       const g = await page.locator(`.map-ctrl[aria-label="${label}"]`).evaluate((el) => {
         const svg = el.querySelector('svg')
-        const span = el.querySelector('span[aria-hidden="true"]')
+        // PB-49: в кнопке два span[aria-hidden] (mobile 22px + desktop
+        // 28px); видимый на вьюпорте один — выбираем по display.
+        const span = [...el.querySelectorAll('span[aria-hidden="true"]')].find(
+          (s) => getComputedStyle(s).display !== 'none',
+        )
         const ss = span ? getComputedStyle(span) : null
         const bs = getComputedStyle(el)
         return {
-          svgDisplay: svg ? getComputedStyle(svg).display : 'none',
+          svgPresent: !!svg,
           spanText: span?.textContent ?? '',
           fontSize: ss?.fontSize ?? '',
           fontWeight: ss?.fontWeight ?? '',
@@ -236,7 +243,8 @@ test.describe('PB-48 — глифы zoom-контролов ≥sm := Valuo те�
           btnColor: bs.color,
         }
       })
-      expect(g.svgDisplay, label).toBe('none')
+      // PB-49: svg lucide удалён из кнопки вовсе (обе ветки текстовые).
+      expect(g.svgPresent, label).toBe(false)
       expect(g.spanText, label).toBe(glyph)
       expect(g.fontSize, label).toBe('28px')
       expect(g.fontWeight, label).toBe('700')
@@ -264,24 +272,34 @@ test.describe('PB-48 — глифы zoom-контролов ≥sm := Valuo те�
       .toContain('zoom=16')
   })
 
-  // Пункт 2 (гейт-вьюпорты <sm): guard статуса PB-4 — lucide svg 20×20
-  // видим, текстовый глиф скрыт (mobile-truth Valuo для глифов не
-  // измерен — probe #3 фиксировал только геометрию Leaflet 40×48).
-  test('PB48-2: mobile — статус-кво lucide svg 20×20, текст скрыт', async ({ page }, testInfo) => {
+  // Пункт 2 (гейт-вьюпорты <sm): PB-49 — mobile-глиф := Valuo mobile
+  // текст 22px/700 (probe pb49 14.12); guard PB-48 «статус-кво lucide
+  // svg 20×20, текст скрыт» (mobile-truth не был измерен) инвертирован:
+  // svg удалён из кнопки вовсе, видимый span — мобильный 22px/700.
+  // Детали (family mono, наследование цвета, U36, handler) — pb49.spec.
+  test('PB48-2: mobile — текст +/− 22px/700 (PB-49 truth), svg отсутствует', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
-    for (const label of ['Přiblížit', 'Oddálit']) {
+    for (const [label, glyph] of [
+      ['Přiblížit', '+'],
+      ['Oddálit', '−'],
+    ] as const) {
       const g = await page.locator(`.map-ctrl[aria-label="${label}"]`).evaluate((el) => {
         const svg = el.querySelector('svg')
-        const span = el.querySelector('span[aria-hidden="true"]')
+        const span = [...el.querySelectorAll('span[aria-hidden="true"]')].find(
+          (s) => getComputedStyle(s).display !== 'none',
+        )
+        const ss = span ? getComputedStyle(span) : null
         return {
-          svgDisplay: svg ? getComputedStyle(svg).display : 'none',
-          svgW: svg ? Math.round(svg.getBoundingClientRect().width) : -1,
-          spanDisplay: span ? getComputedStyle(span).display : 'none',
+          svgPresent: !!svg,
+          spanText: span?.textContent ?? '',
+          fontSize: ss?.fontSize ?? '',
+          fontWeight: ss?.fontWeight ?? '',
         }
       })
-      expect(g.svgDisplay, label).not.toBe('none')
-      expect(g.svgW, label).toBe(20)
-      expect(g.spanDisplay, label).toBe('none')
+      expect(g.svgPresent, label).toBe(false)
+      expect(g.spanText, label).toBe(glyph)
+      expect(g.fontSize, label).toBe('22px')
+      expect(g.fontWeight, label).toBe('700')
     }
   })
 })

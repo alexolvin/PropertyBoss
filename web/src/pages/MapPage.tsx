@@ -50,8 +50,6 @@ import {
   Info,
   Layers,
   Locate,
-  Minus,
-  Plus,
   Search,
   Share2,
   SlidersHorizontal,
@@ -3413,10 +3411,11 @@ export default function MapPage({
             onClick={() => mapRef.current?.zoomIn()}
           >
             {/* PB-48: ≥sm — текстовый глиф +/− := Valuo (probe #1 PB-41:
-                28px/700, цвет наследуется currentColor — токены тем);
-                <sm — lucide svg (mobile-truth Valuo для глифов не
-                измерен — статус-кво PB-4). */}
-            <Plus className="size-5 sm:hidden" />
+                28px/700); PB-49: <sm — текстовый глиф 22px/700 mono :=
+                Valuo mobile (probe 14.12: 22px/700, «Lucida Console»,
+                Monaco, monospace, U+2212); цвет наследуется
+                currentColor на обеих ветках (токены тем). */}
+            <span aria-hidden="true" className="block font-mono text-[22px] font-bold leading-none sm:hidden">+</span>
             <span aria-hidden="true" className="hidden sm:block text-[28px] font-bold leading-none">+</span>
           </button>
           <button
@@ -3425,7 +3424,7 @@ export default function MapPage({
             className={ROUND_CTRL}
             onClick={() => mapRef.current?.zoomOut()}
           >
-            <Minus className="size-5 sm:hidden" />
+            <span aria-hidden="true" className="block font-mono text-[22px] font-bold leading-none sm:hidden">−</span>
             <span aria-hidden="true" className="hidden sm:block text-[28px] font-bold leading-none">−</span>
           </button>
           {/* PB task1 §3: доступ к слоям — иконка в правом стеке
