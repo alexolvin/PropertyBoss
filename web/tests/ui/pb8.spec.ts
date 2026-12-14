@@ -282,8 +282,8 @@ test('PB8-4: легенда отклонений — скрыта по умол�
   const panel = page.locator('.map-layers')
   // PB-9 (пункт 2): в поповере также чекбоксы KPI-полосы и панели
   // разделов; PB-10 (пункт 2): + чекбокс нижней панели; PB-11 (пункт 1):
-  // + чекбокс маркеров — всего 8.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
+  // + чекбокс маркеров; PB-57 (пункт 1): + «Choropleth cen» — всего 9.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(9)
   const cb = panel.getByLabel('Legenda odchylek')
   await expect(cb).not.toBeChecked()
   await cb.check()

@@ -193,11 +193,12 @@ test('PB11-2: маркеры opt-in — чекбокс включает и ск�
   mockPB11(page)
   await page.goto('/')
   await page.waitForSelector('.map-page', { timeout: 20_000 })
-  // По умолчанию маркеров нет; в поповере 8 чекбоксов, 8-й — маркеры.
+  // По умолчанию маркеров нет; в поповере 9 чекбоксов, 9-й — маркеры
+  // (PB-57 пункт 1 добавил «Choropleth cen» четвёртым).
   await expect(page.locator('.map-pin')).toHaveCount(0)
   await page.getByRole('button', { name: 'Vrstvy', exact: true }).click()
   const panel = page.locator('.map-layers')
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(9)
   const cb = panel.getByLabel('Markery objektů')
   await expect(cb).not.toBeChecked()
   // Включение — пины появляются (функционал сохранён: режим points).

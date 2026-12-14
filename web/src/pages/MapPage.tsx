@@ -130,7 +130,11 @@ const ROOM_OPTIONS = [1, 2, 3, 4, 5, 6] as const
 // Существующие опции и порядок не тронуты — новые в конце (порядок Valuo:
 // kk-опции, затем 6+).
 const ROOM_EXTRA = ['1kk', '1plus1', '2kk', '2plus1', '3kk', '3plus1', '4kk', '4plus1', '5kk', '5plus1', '6plus'] as const
-const LAYER_IDS = ['base', 'cadastral', 'heat'] as const
+// PB-57 (пункт 1): districts — choropleth районов/регионов как честный
+// слой меню: рендерится ТОЛЬКО при включённой галочке «Choropleth cen»
+// (state.layers / URL layers=), по умолчанию ВКЛ (дефолтный вид Valuo —
+// choropleth по районам).
+const LAYER_IDS = ['base', 'cadastral', 'heat', 'districts'] as const
 const SORT_VALUES = ['date_desc', 'date_asc', 'price_asc', 'price_desc', 'ppsm_asc', 'ppsm_desc'] as const
 
 // PB-22 §5: флаг «onboarding «Inzerát» просмотрен» — карточка первого
@@ -249,7 +253,9 @@ const DEFAULT_STATE: MapState = {
   condition: '',
   ownership_type: '',
   sort: 'date_desc',
-  layers: ['base'],
+  // PB-57: districts в дефолте — прежний дефолтный вид (choropleth виден)
+  // сохраняется; URL layers= пишется только при отличии от этого дефолта.
+  layers: ['base', 'districts'],
   sheet: '',
   zone: '',
 }
@@ -410,10 +416,14 @@ const choroColors = (): readonly string[] => [
   cssVar('--pb-choro-c4', '#ff3300'),
 ]
 // PB-17/18: полупрозрачность municipal-уровня на близких зумах.
-// PB-19 (пункт 4): на зуме страны fill НЕПРОЗРАЧЕН (opacity 1) —
-// подписи базовой карты не просвечивают под choropleth; см.
-// applyChoroplethZoom.
-const CHORO_FILL_OPACITY = 0.75
+// PB-19 (пункт 4): на зуме страны municipal-слой скрыт (виден уровень
+// регионов, fill-opacity 0.37 — Valuo-полупрозрачность).
+// PB-57 (пункт 3): честность под оверлеями — municipal-заливка убавлена
+// 0.75 → 0.5: подложка различима под слоями (эталон читаемости — Valuo:
+// regional-уровень 0.373, municipal-rampe high-saturation стопов c0..c4
+// остаётся идентифицируемой при 50% просвечивания фона; прежние 0.75
+// скрывали basemap почти полностью).
+const CHORO_FILL_OPACITY = 0.5
 // PB-17 (пункт 2): лёгкое сглаживание — R=10 км, своё ×10: приоритет —
 // соответствие цвета собственному значению муниципалитета (Valuo красит
 // per-municipality, шаги между соседями видимы и допустимы).
@@ -862,6 +872,16 @@ function smoothPpsm(features: SmoothFeature[]): void {
   })
 }
 
+// PB-57 (пункт 2): bidirectional-toggle требует честного снятия слоёв —
+// click-хендлер municipal-уровня хранится в ref (прецедент
+// regionLayerHandlersRef): после removeLayer прежний хендлер снимается,
+// иначе повторное создание слоя навешивало бы дубли (location.hash —
+// идемпотентен, но дубли обработчиков — дефект честности).
+const areaLayerHandlersRef = new WeakMap<
+  maplibregl.Map,
+  { click: (e: maplibregl.MapLayerMouseEvent) => void }
+>()
+
 function ensureAreaLayers(
   map: maplibregl.Map,
   gj: GeoJSON.FeatureCollection | null,
@@ -899,10 +919,14 @@ function ensureAreaLayers(
       source: 'pb-areas',
       paint: { 'line-color': choroBorder(), 'line-width': 1, 'line-opacity': 1 },
     })
-    map.on('click', 'pb-areas-fill', (e) => {
+    const prevClick = areaLayerHandlersRef.get(map)
+    if (prevClick) map.off('click', 'pb-areas-fill', prevClick.click)
+    const click = (e: maplibregl.MapLayerMouseEvent) => {
       const id = e.features?.[0]?.properties?.id
       if (id) onAreaClick(Number(id))
-    })
+    }
+    map.on('click', 'pb-areas-fill', click)
+    areaLayerHandlersRef.set(map, { click })
   } else {
     src.setData(gj ?? EMPTY_FC)
     // Квантильные границы пересчитываются под новую выборку.
@@ -1090,6 +1114,36 @@ function ensureRegionLayers(
     map.setPaintProperty('pb-regions-fill', 'fill-color', fillColor as string)
   }
   applyChoroplethZoom(map)
+}
+
+// PB-57 (пункт 2): выключение галочки «Choropleth cen» снимает слои и
+// источники с карты (а не скрывает видимость): подложка полностью
+// видимa и интерактивна; включение обратно рисует из кэша refs
+// (areaGjRef/regionGjRef) без повторного запроса. Хендлеры снимаются
+// явно (WeakMap-реестры), tooltip региона — DOM-элемент удаляется.
+function removeAreaLayers(map: maplibregl.Map) {
+  if (map.getLayer('pb-areas-fill')) map.removeLayer('pb-areas-fill')
+  if (map.getLayer('pb-areas-line')) map.removeLayer('pb-areas-line')
+  if (map.getSource('pb-areas')) map.removeSource('pb-areas')
+  const prev = areaLayerHandlersRef.get(map)
+  if (prev) {
+    map.off('click', 'pb-areas-fill', prev.click)
+    areaLayerHandlersRef.delete(map)
+  }
+}
+
+function removeRegionLayers(map: maplibregl.Map) {
+  if (map.getLayer('pb-regions-fill')) map.removeLayer('pb-regions-fill')
+  if (map.getLayer('pb-regions-line')) map.removeLayer('pb-regions-line')
+  if (map.getSource('pb-regions')) map.removeSource('pb-regions')
+  const prev = regionLayerHandlersRef.get(map)
+  if (prev) {
+    map.off('mousemove', 'pb-regions-fill', prev.move)
+    map.off('mouseout', 'pb-regions-fill', prev.out)
+    map.off('click', 'pb-regions-fill', prev.click)
+    regionLayerHandlersRef.delete(map)
+  }
+  map.getContainer().querySelectorAll('.map-region-tip').forEach((el) => el.remove())
 }
 
 function ensureCadastralLayer(map: maplibregl.Map, gj: GeoJSON.FeatureCollection | null) {
@@ -1335,6 +1389,34 @@ export default function MapPage({
   const styleKeyRef = useRef('')
   const reloadAfterMoveRef = useRef(false)
   const cadastralTimerRef = useRef<number | null>(null)
+
+  // PB-57 (пункт 1): districts-гейт — municipal/region choropleth
+  // рисуется ТОЛЬКО при включённой галочке «Choropleth cen» (тот же
+  // layers.includes(...)-паттерн, что у base/cadastral/heat). Выключение
+  // снимает слои с карты; данные кэшируются в refs — включение обратно
+  // рисует без повторного запроса. Вызывается из трёх точек: style.load
+  // (восстановление после смены стиля), layersKey-эффект (toggle) и
+  // load()-эффект (данные пришли/опустели).
+  const applyAreaLayers = (map: maplibregl.Map) => {
+    if (!stateRef.current.layers.includes('districts')) {
+      removeAreaLayers(map)
+      return
+    }
+    ensureAreaLayers(map, areaGjRef.current, (id) => {
+      location.hash = `#/zones/${id}`
+    })
+  }
+  const applyRegionLayers = (map: maplibregl.Map) => {
+    if (!stateRef.current.layers.includes('districts')) {
+      removeRegionLayers(map)
+      return
+    }
+    ensureRegionLayers(map, regionGjRef.current, {
+      onDrill: () => {
+        reloadAfterMoveRef.current = true
+      },
+    })
+  }
 
   const expOf = (c: string | null) => meta.currencies.find((x) => x.code === c)?.exponent ?? 2
 
@@ -1717,16 +1799,11 @@ export default function MapPage({
       styleKeyRef.current = layers.includes('base') ? cfg.style_url : 'plain'
       ensureCadastralLayer(map, cadastralGjRef.current)
       ensureHeatLayer(map, lastDataRef.current, layers.includes('heat'))
-      ensureAreaLayers(map, areaGjRef.current, (id) => {
-        location.hash = `#/zones/${id}`
-      })
-      // PB-18 (пункт 1): восстановление слоя регионов после смены стиля.
-      // PB task2 (пункт 2): ctrl — drill-down (перезагрузка на moveend).
-      ensureRegionLayers(map, regionGjRef.current, {
-        onDrill: () => {
-          reloadAfterMoveRef.current = true
-        },
-      })
+      // PB-57 (пункт 1): choropleth районов восстанавливается только при
+      // включённой галочке «Choropleth cen» (гейты читают stateRef;
+      // данные кэшируются в refs).
+      applyAreaLayers(map)
+      applyRegionLayers(map)
     })
     // PB-17 (пункт 5a) + PB-18 (пункты 1, 3): UI зума страны — уровень
     // choropleth (регион/municipal), подпись «Česko» и подписи городов;
@@ -1830,6 +1907,14 @@ export default function MapPage({
     }
     if (!styleChanged) ensureHeatLayer(map, lastDataRef.current, layers.includes('heat'))
     // При смене стиля heat восстановит style.load.
+    // PB-57 (пункты 1, 2): districts-гейт — вкл/выкл choropleth районов
+    // (municipal + regions) по чекбоксу «Choropleth cen»: выключение
+    // снимает слои/источники/хендлеры, включение рисует из кэша refs.
+    // При смене стиля восстановит style.load (данные в refs).
+    if (!styleChanged) {
+      applyAreaLayers(map)
+      applyRegionLayers(map)
+    }
     // eslint-disable-line react-hooks/exhaustive-deps
   }, [layersKey, cfg?.style_url, fetchCadastral])
 
@@ -1999,9 +2084,8 @@ export default function MapPage({
       areaGjRef.current = null
       // PB-21: пины зон очищаются (геометрии нет).
       setAreaGjV((v) => v + 1)
-      ensureAreaLayers(map, null, (id) => {
-        location.hash = `#/zones/${id}`
-      })
+      // PB-57 (пункт 1): гейт — слои рисуются только при districts.
+      applyAreaLayers(map)
       return
     }
     void getZonesGeoJSON(ids)
@@ -2032,9 +2116,8 @@ export default function MapPage({
         // PB-21: геометрия municipal-зон загружена — пины зон могут
         // появиться (центриды из этих полигонов).
         setAreaGjV((v) => v + 1)
-        ensureAreaLayers(map, gj, (id) => {
-          location.hash = `#/zones/${id}`
-        })
+        // PB-57 (пункт 1): гейт — слои рисуются только при districts.
+        applyAreaLayers(map)
       })
       .catch((e) => {
         if (e instanceof ApiError) {
@@ -2058,7 +2141,8 @@ export default function MapPage({
     const regionIds = (data.regions_all ?? []).map((d) => d.zone_id)
     if (regionIds.length === 0) {
       regionGjRef.current = null
-      ensureRegionLayers(map, null)
+      // PB-57 (пункт 1): гейт — слои рисуются только при districts.
+      applyRegionLayers(map)
     } else {
       const byRid = new Map<number, MapDistrict>()
       for (const d of data.regions ?? []) byRid.set(d.zone_id, d)
@@ -2096,12 +2180,9 @@ export default function MapPage({
           })
           const gj = { type: 'FeatureCollection' as const, features } as unknown as GeoJSON.FeatureCollection
           regionGjRef.current = gj
-          // PB task2 (пункт 2): ctrl — drill-down (перезагрузка на moveend).
-          ensureRegionLayers(map, gj, {
-            onDrill: () => {
-              reloadAfterMoveRef.current = true
-            },
-          })
+          // PB-57 (пункт 1): гейт — слои рисуются только при districts.
+          // PB task2 (пункт 2): ctrl — drill-down зашит в гейт.
+          applyRegionLayers(map)
         })
         .catch(() => {
           // Региональный уровень — additive-слой; при сбое выборки
@@ -2109,7 +2190,8 @@ export default function MapPage({
           // голый basemap). Явная деградация, не пустой catch:
           // ref очищается и слой пересоздаётся пустым.
           regionGjRef.current = null
-          ensureRegionLayers(map, null)
+          // PB-57 (пункт 1): гейт — слои рисуются только при districts.
+          applyRegionLayers(map)
         })
     }
     // eslint-disable-line react-hooks/exhaustive-deps
@@ -3505,6 +3587,9 @@ export default function MapPage({
                 ['base', 'Základní mapa'],
                 ['cadastral', 'Katastr (ČÚZK)'],
                 ['heat', 'Teplá mapa cen'],
+                // PB-57 (пункт 1): districts — choropleth районов как
+                // честный слой меню: рендерится только при галочке.
+                ['districts', 'Choropleth cen'],
               ] as const
             ).map(([id, label]) => (
               <label

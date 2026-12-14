@@ -227,18 +227,19 @@ function decodePNG(buf: Buffer): {
   }
 }
 
-// Ожидаемый цвет = fill (0.75, CHORO_FILL_OPACITY) поверх фона стиля
-// #f4f5f7 (0.25). PB task1 §2: рампа CHORO_COLORS — палитра Valuo
+// Ожидаемый цвет = fill (0.5, CHORO_FILL_OPACITY — PB-57 пункт 3:
+// карта читаема под оверлеями) поверх фона стиля #f4f5f7 (0.5).
+// PB task1 §2: рампа CHORO_COLORS — палитра Valuo
 // green→yellow-green→yellow→orange→true-red:
 // C0 #52b374, C1 #87d92f, C2 #d1ff00, C3 #ffd500, C4 #ff3300.
-// Значения = точный blend municipal-уровня (fill-opacity 0.75 поверх
+// Значения = точный blend municipal-уровня (fill-opacity 0.5 поверх
 // #f4f5f7) — те же константы, что BLEND19 в pb19.spec.ts (гейт PB19-5).
 const BLEND = {
-  c0: [123, 196, 149],
-  c1: [162, 224, 97],
-  c2: [218, 253, 62],
-  c3: [252, 221, 62],
-  c4: [252, 100, 62],
+  c0: [163, 212, 182],
+  c1: [190, 231, 147],
+  c2: [227, 250, 124],
+  c3: [250, 229, 124],
+  c4: [250, 148, 124],
 } as const
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп
 // рампы (blend); инвариант hull сохранён как страховка.

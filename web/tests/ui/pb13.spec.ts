@@ -225,16 +225,16 @@ const hexRGB = (hex: string): [number, number, number] => {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255]
 }
 
-// fill-opacity 0.75 (CHORO_FILL_OPACITY) поверх фона стиля #f4f5f7
-// (прецедент PB-6 BLEND); PB task1 §2: рампа CHORO_COLORS — палитра
-// Valuo green→yellow-green→yellow→orange→true-red:
+// fill-opacity 0.5 (CHORO_FILL_OPACITY — PB-57 пункт 3) поверх фона
+// стиля #f4f5f7 (прецедент PB-6 BLEND); PB task1 §2: рампа CHORO_COLORS
+// — палитра Valuo green→yellow-green→yellow→orange→true-red:
 // C0 #52b374, C1 #87d92f, C2 #d1ff00, C3 #ffd500, C4 #ff3300.
 const BLEND13 = {
-  c0: [123, 196, 149],
-  c1: [162, 224, 97],
-  c2: [218, 253, 62],
-  c3: [252, 221, 62],
-  c4: [252, 100, 62],
+  c0: [163, 212, 182],
+  c1: [190, 231, 147],
+  c2: [227, 250, 124],
+  c3: [250, 229, 124],
+  c4: [250, 148, 124],
 } as const
 
 // PB-17: step по квантильным корзинам — пиксель полосы = точный стоп

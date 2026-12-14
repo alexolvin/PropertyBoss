@@ -474,8 +474,9 @@ test('PB1-5: слои — включение, запрос кадастра и �
   await expect(panel).toBeVisible()
   // PB-8 (пункт 2): 4-й чекбокс — легенда отклонений (opt-in слой).
   // PB-9 (пункт 2): чекбоксы KPI-полосы и панели разделов; PB-10 (пункт 2):
-  // чекбокс нижней панели; PB-11 (пункт 1): чекбокс маркеров — всего 8.
-  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(8)
+  // чекбокс нижней панели; PB-11 (пункт 1): чекбокс маркеров; PB-57
+  // (пункт 1): чекбокс «Choropleth cen» — всего 9.
+  await expect(panel.locator('input[type="checkbox"]')).toHaveCount(9)
   // PB-31 (пункт 1): с выключенным слоем credit ČÚZK в атрибуции нет —
   // контрол собирает attribution только используемых источников.
   await expect(page.locator('.maplibregl-ctrl-attrib')).not.toContainText('ČÚZK')
