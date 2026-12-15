@@ -6,6 +6,8 @@
     "tab_settings": "Settings"
   },
   "map": {
+    "error_network": "Network error",
+    "error_offline": "No connection",
     "tab": "Map",
     "search": "Search by address",
     "search_ph": "Street, city…",

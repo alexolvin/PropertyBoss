@@ -6,6 +6,8 @@
     "tab_settings": "Настройки"
   },
   "map": {
+    "error_network": "Ошибка сети",
+    "error_offline": "Нет соединения",
     "tab": "Карта",
     "search": "Поиск по адресу",
     "search_ph": "Улица, город…",

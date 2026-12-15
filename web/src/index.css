@@ -156,6 +156,15 @@
     /* Placeholder поиска — Valuo-токен без затемнения: 8.50:1. */
     --pb-search-placeholder: #9bb9c4;
   }
+  /* PB-59 D-03 (dark): ink-хосты на ТЁМНЫХ поверхностях (шторка
+     sheet-obj, ObjectPage) возвращают --foreground — как до PB-59;
+     токен --valuo-ink не затемняем глобально, потому что колонка
+     .map-obj-column несёт white-фон (Valuo-модель) и держит ink в
+     обеих схемах. Вне слоя — побеждает @layer components. */
+  .map-sheet-obj,
+  .object-cols {
+    color: var(--foreground);
+  }
 }
 
 @theme inline {
@@ -851,6 +860,13 @@
   .map-sheet-obj {
     display: block;
     min-width: 0;
+    /* PB-59 D-03: objectDetails наследует цвет контейнера — ink-хост
+       едиен во всех панелях (раньше sheet-obj/ObjectPage давали
+       --foreground вместо --valuo-ink). */
+    color: var(--valuo-ink);
+  }
+  .object-cols {
+    color: var(--valuo-ink);
   }
   /* PB-46: экран объекта на xl — две колонки (owner: «wide 2-column»).
      Multi-column сохраняет порядок блоков (столбец 1 сверху вниз, затем

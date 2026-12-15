@@ -1303,6 +1303,26 @@ export default function MapPage({
   // чекбокс в поповере «Vrstvy»; состояние шторки/сортировка/список
   // сохранены полностью — чекбокс включает обратно.
   const [sheetOn, setSheetOn] = useState(false)
+  // PB-59 D-01: при включенной шторке в mid/expanded правый кластер
+  // прижимается над её верхом — иначе кнопки перекрывают строки списка.
+  const sheetRaised = sheetOn && sheet !== 'collapsed'
+  const sheetElRef = useRef<HTMLDivElement | null>(null)
+  const [raisedBottom, setRaisedBottom] = useState<number | null>(null)
+  // Высота шторки контентная (пустой mid — handle+sort ~90px; cap
+  // работает только на expanded), а низ шторки выше низа вьюпорта —
+  // смещение кластера меряется по фактическому верху шторки.
+  useEffect(() => {
+    if (!sheetRaised) return
+    const measure = () => {
+      const el = sheetElRef.current
+      if (!el) return
+      setRaisedBottom(window.innerHeight - el.getBoundingClientRect().top + 6)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    if (sheetElRef.current) ro.observe(sheetElRef.current)
+    return () => ro.disconnect()
+  }, [sheetRaised])
   // PB-11 (пункт 1): маркеры объектов/количества — opt-in (дефолтный
   // вид Valuo — district-choropleth без маркеров): по умолчанию ВЫКЛ,
   // чекбокс «Markery objektů» в поповере «Vrstvy»; пины/ячейки, их
@@ -1470,7 +1490,11 @@ export default function MapPage({
         setData(d)
         setMoved(false)
       } catch (e) {
-        setError(String(e))
+        setError(
+          e instanceof ApiError && e.kind !== 'server'
+            ? t(`map.error_${e.kind}`)
+            : String(e),
+        )
       }
     },
     [cfg?.style_url, buildMapQuery],
@@ -1709,6 +1733,32 @@ export default function MapPage({
       document.removeEventListener('keydown', onKey)
     }
   }, [favOpen])
+
+  // PB-59 D-04: Esc / клик вне для поповеров Vrstvy и O mapě — тот же
+  // паттерн, что у fav-popover выше; клик по кнопке поповера её не
+  // закрывает (toggling остаётся на onClick кнопки).
+  useEffect(() => {
+    if (!layersOpen && !aboutOpen) return
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as HTMLElement
+      if (layersOpen && (el.closest('.map-layers') || el.closest('button[aria-label="Vrstvy"]'))) return
+      if (aboutOpen && (el.closest('.map-about') || el.closest('button[aria-label="O mapě"]'))) return
+      setLayersOpen(false)
+      setAboutOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLayersOpen(false)
+        setAboutOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [layersOpen, aboutOpen])
 
   const gotoFavorite = useCallback(
     (id: number) => {
@@ -3503,7 +3553,23 @@ export default function MapPage({
             ~504px) — без наложений (замер 12.12, геометрия 44px — как до
             PB-41). На ≥360px — вертикальная центровка; на ≥sm кнопки
             48×48 (PB-41 parity) — колонка 272px. */}
-        <div className="pointer-events-auto absolute right-2 top-1/2 z-[3] flex -translate-y-1/2 flex-col gap-2 max-[360px]:top-[13rem] max-[360px]:translate-y-0">
+        <div
+          className={`map-cluster pointer-events-auto absolute right-2 z-[3] flex gap-2 ${
+            sheetRaised
+              ? 'flex-row'
+              : 'top-1/2 -translate-y-1/2 flex-col max-[360px]:top-[13rem] max-[360px]:translate-y-0'
+          }`}
+          style={
+            sheetRaised
+              ? {
+                  bottom:
+                    raisedBottom != null
+                      ? `${raisedBottom}px`
+                      : `calc(${sheet === 'expanded' ? 55 : 42}dvh + 3.5rem)`,
+                }
+              : undefined
+          }
+        >
           <button
             type="button"
             aria-label="Geolokace"
@@ -3559,7 +3625,7 @@ export default function MapPage({
         </div>
         {aboutOpen && (
           <div
-            className="pointer-events-auto absolute right-16 top-1/2 z-[6] w-64 -translate-y-1/2 rounded-lg border border-border bg-card p-3 text-sm text-foreground shadow-lg"
+            className="map-about pointer-events-auto absolute right-16 top-1/2 z-[6] w-64 -translate-y-1/2 rounded-lg border border-border bg-card p-3 text-sm text-foreground shadow-lg"
             role="note"
           >
             PropertyBoss zobrazuje inzáty a odchylky cen od trhu. Filtry —
@@ -3690,9 +3756,22 @@ export default function MapPage({
         )}
       </div>
       {error && (
-        <div className="error map-err mx-3 my-2 whitespace-pre-wrap text-[15px] text-destructive">
-          {error}
-        </div>
+        <>
+          <div className="error map-err mx-3 my-2 whitespace-pre-wrap text-[15px] text-destructive">
+            {error}
+          </div>
+          {/* PB-59 D-05: retry — тот же паттерн, что у zoneError. */}
+          <button
+            type="button"
+            className="retry-btn map-err mx-3 pointer-events-auto min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[14px] py-2 text-[15px] text-foreground"
+            onClick={() => {
+              const m = mapRef.current
+              if (m) void load(m)
+            }}
+          >
+            Zkusit znovu
+          </button>
+        </>
       )}
       {/* PB-6 (пункт 2): шторка — часть плавающего chrome: скруглённый
           верх, полупрозрачность не нужна (контентный список), но тень
@@ -3702,6 +3781,7 @@ export default function MapPage({
           aria/счётчик — чешская лексика вне локали (прецедент PB-8). */}
       {sheetOn && (
       <div
+        ref={sheetElRef}
         className={`map-sheet map-sheet-${sheet} pointer-events-auto overflow-auto rounded-t-xl border-t border-border bg-background shadow-[0_-4px_16px_rgba(0,0,0,0.10)]`}
         role="region"
         aria-label="Objekty v oblasti"
@@ -3824,7 +3904,9 @@ export default function MapPage({
           Valuo рендерит w-screen шторку — PB mobile-шторка уже
           full-width, остаётся как есть (inset-x-0 bottom-0).
           Бэкдроп — на стороне вызывающего (прецедент U07/onboarding);
-          тап по нему = onClose. */}
+          тап по нему = onClose. PB-59: на 320×568 контент выше вьюпорта
+          (stacked-пары D-02) — cap 92dvh + внутренний скролл <xl, иначе
+          верхние поля диалога (Сделка) вне viewport и некликабельны. */}
       {filtersOpen && (
         <div
           className="map-filter-backdrop fixed inset-0 z-[50] bg-black/25"
@@ -3836,7 +3918,7 @@ export default function MapPage({
         open={filtersOpen}
         label={t('objects.filter_title')}
         onClose={() => setFiltersOpen(false)}
-        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))] xl:inset-x-auto xl:right-10 xl:top-10 xl:bottom-10 xl:mx-0 xl:w-[28rem] xl:overflow-y-auto xl:rounded-[45px] xl:border-0 xl:pb-4 xl:shadow-[0_8px_13px_rgba(0,0,0,0.08)]"
+        className="sheet fixed inset-x-0 bottom-0 z-[51] mx-auto max-w-[30rem] border-t border-border bg-card p-4 pb-[calc(16px+env(safe-area-inset-bottom))] max-xl:max-h-[92dvh] max-xl:overflow-y-auto xl:inset-x-auto xl:right-10 xl:top-10 xl:bottom-10 xl:mx-0 xl:w-[28rem] xl:overflow-y-auto xl:rounded-[45px] xl:border-0 xl:pb-4 xl:shadow-[0_8px_13px_rgba(0,0,0,0.08)]"
       >
         {/* PB-1 (пункт 2): фильтры map-view — те же группы, что у списка
             (internal/api listParams); страна сохранена первой. */}
@@ -3905,7 +3987,7 @@ export default function MapPage({
           </label>
           <div className="block text-sm text-muted-foreground">
             <span className="mb-1 block">{t('map.filter_price')}</span>
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-sm:flex-col">
               <input
                 type="number"
                 min="0"
@@ -3930,7 +4012,7 @@ export default function MapPage({
           </div>
           <div className="block text-sm text-muted-foreground">
             <span className="mb-1 block">{t('map.filter_area')}</span>
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-sm:flex-col">
               <input
                 type="number"
                 min="0"
