@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-12
+// Last modified: 2026-12-15
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -163,6 +163,11 @@ const FAV_KEY = 'pb.favoriteZones'
 // колонку, перекрывающую пины (U35/PB1-6). Глифы zoom — PB-48 (≥sm
 // текст +/− 28px/700); цвет/позиция — вне scope (наблюдения отчёта
 // PB-41): ink vs --foreground, центр vs низ правого края.
+// PB-60 D-07: hover/active-фидбек ≥sm — bg-accent (единственный hover-
+// токен проекта: строки подсказок поиска MapPage:3136); правило — в
+// index.css (.map-ctrl:hover/:active под @media min-width 40rem):
+// Tailwind hover:-вариант мёртв в touch-контексте (@media
+// (hover:hover) не выполняется, CDP-эмуляция не перекрывает).
 const ROUND_CTRL =
   'map-ctrl flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-card text-foreground shadow-md sm:h-12 sm:w-12 sm:shadow-[0_0_4px_3px_rgba(0,0,0,0.075)]'
 
@@ -3250,7 +3255,9 @@ export default function MapPage({
                   role="option"
                   aria-selected={i === acIndex}
                   className={
-                    'cursor-pointer px-3 py-2 text-sm text-foreground ' +
+                    // PB-60 D-06: строка подсказки ≥44 по меньшей стороне
+                    // на mobile (min-h-touch); desktop — прежняя высота.
+                    'cursor-pointer px-3 py-2 text-sm text-foreground max-sm:min-h-touch ' +
                     (i === acIndex ? 'bg-accent text-accent-foreground' : '')
                   }
                   onMouseDown={(e) => e.preventDefault()}
@@ -3361,7 +3368,13 @@ export default function MapPage({
             отложены — нет механизма/данных в PB (флаг владельцу). */}
         {zoneSel != null && (
           <aside
-            className="map-sidebar pointer-events-auto absolute left-3 top-[8rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-4 overflow-auto rounded-xl p-4 max-sm:top-[11.5rem]"
+            className={
+              'map-sidebar pointer-events-auto absolute left-3 top-[8rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-4 overflow-auto rounded-xl p-4 max-sm:top-[11.5rem]' +
+              // PB-60 D-08: при открытой колонке объекта (≥xl — единственное
+              // место, где колонка fixed-слева 464px) сайдбар смещается
+              // правее колонки + 24px зазор — оба видны, наложения нет.
+              (objColOpen && selected ? ' xl:left-[30.5rem]' : '')
+            }
             role="complementary"
             aria-label="Vlastnosti zóny"
           >
@@ -3378,7 +3391,7 @@ export default function MapPage({
                 type="button"
                 aria-label={zoneFav ? 'Odebrat z oblíbených' : 'Přidat k oblíbeným'}
                 aria-pressed={zoneFav}
-                className="map-sidebar-fav flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+                className="map-sidebar-fav flex h-10 w-10 max-sm:h-11 max-sm:w-11 shrink-0 cursor-pointer items-center justify-center"
                 onClick={toggleZoneFavorite}
               >
                 <Heart className="size-5" aria-hidden="true" />
@@ -3386,7 +3399,7 @@ export default function MapPage({
               <button
                 type="button"
                 aria-label="Sdílet"
-                className="map-sidebar-share flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+                className="map-sidebar-share flex h-10 w-10 max-sm:h-11 max-sm:w-11 shrink-0 cursor-pointer items-center justify-center"
                 onClick={copyZoneLink}
               >
                 <Share2 className="size-5" aria-hidden="true" />
@@ -3394,7 +3407,7 @@ export default function MapPage({
               <button
                 type="button"
                 aria-label="Zavřít"
-                className="map-sidebar-close flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center"
+                className="map-sidebar-close flex h-10 w-10 max-sm:h-11 max-sm:w-11 shrink-0 cursor-pointer items-center justify-center"
                 onClick={closeZoneSidebar}
               >
                 <X className="size-5" aria-hidden="true" />
@@ -3672,7 +3685,10 @@ export default function MapPage({
             12.12: на 320 и 390 поповер перекрывал кнопку на 40×44px). */}
         {layersOpen && (
           <div
-            className="map-layers pointer-events-auto absolute bottom-full left-3 right-16 z-[6] mb-1 rounded-lg border border-border bg-card px-3 py-2 shadow-lg"
+            // PB-60 D-10: на ≥sm поповер не тянется на всю ширину карты
+            // (на 1280 — ~1200px под 7 чекбоксов); cap 400px; mobile —
+            // прежняя полная ширина (left-3/right-16).
+            className="map-layers pointer-events-auto absolute bottom-full left-3 right-16 z-[6] mb-1 rounded-lg border border-border bg-card px-3 py-2 shadow-lg sm:max-w-[25rem]"
             role="group"
             aria-label="Vrstvy"
           >

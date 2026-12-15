@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-11
+// Last modified: 2026-12-15
 // PB-29 — городской зум как у Valuo: объекты вместо закрашенных
 // областей. При z ≥ 15 (порог mapa.valuo.cz — пины появляются с z15):
 // 1. пины зон (estimate + count) и per-object пины ВИДНЫ на z15
@@ -435,7 +435,11 @@ test.describe('PB-29 — городской зум: объекты (пины) в
   test('PB29-3: клик по зон-пину на z15 — левая панель свойств', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META15)
     await expect(page.locator('.map-pin-zone-count').first()).toBeVisible({ timeout: 20_000 })
-    await page.locator('.map-pin-zone-count').first().click()
+    // Крыло чипа: per-object-кольцо (z-index 3) стоит на точке зоны и
+    // накрывает центр count-пина (PB-60 z-index-стек).
+    const pin = page.locator('.map-pin-zone-count').first()
+    const pinBox = (await pin.boundingBox())!
+    await pin.click({ position: { x: Math.max(4, pinBox.width / 2 - 30), y: pinBox.height / 2 } })
     await expect(page.locator('.map-sidebar')).toBeVisible({ timeout: 10_000 })
     // Заголовок панели — имя зоны (карточка /api/zones/11).
     await expect(page.locator('.map-sidebar-title').first()).toContainText('Praha 5', {

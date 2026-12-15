@@ -8,8 +8,9 @@
 // локальный аналог login-gated heart Valuo (probe4/probe5).
 // Приёмка:
 // 1. Панель white #FFF + тень Valuo; адрес h4 24px/500 #0F2830 + p
-//    14px/500 #728890 (grey-green); close 40×40 white radius-8 +
-//    dark-teal #014751; footer-атрибуция «PropertyBoss © 2026»
+//    14px/500 #728890 (grey-green); close 44×44 white radius-8 +
+//    dark-teal #014751 (mobile — PB-60 D-06); footer-атрибуция
+//    «PropertyBoss © 2026»
 //    14px #9BB9C4 right; без атрибутов объекта — disabled
 //    «Doplnit údaje»;
 // 2. Chip-заголовки секций 28×28 rounded-8: red #FF7585
@@ -318,8 +319,9 @@ async function openSidebar(page: Page): Promise<void> {
 
 test.describe('PB-22 §3 — сайдбар Valuo object-структура', () => {
   // Пункт 1: панель white + тень; адрес h4 24/500 #0F2830 + p 14/500
-  // #728890; close 40×40 white #014751; footer-атрибуция; без
-  // атрибутов объекта — disabled «Doplnit údaje».
+  // #728890; close 44×44 white #014751 (mobile — PB-60 D-06);
+  // footer-атрибуция; без атрибутов объекта — disabled «Doplnit
+  // údaje».
   test('PB23-1: структура панели — адрес, close, footer, доп. данные', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await openSidebar(page)
@@ -336,9 +338,11 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     // PB-58: под адресом — zoneMeta-строка (второй .map-sidebar-address);
     // адрес — первый элемент.
     await expect(page.locator('.map-sidebar-address').first()).toHaveText('Výstaviště 391, Praha 7 - Bubeneč')
-    // Close: 40×40, white, radius 8, dark-teal #014751 (Valuo).
-    expect(await cssOf(page, '.map-sidebar-close', 'width')).toBe('40px')
-    expect(await cssOf(page, '.map-sidebar-close', 'height')).toBe('40px')
+    // Close: white, radius 8, dark-teal #014751 (Valuo); 44×44 на
+    // mobile (PB-60 D-06 — tap-таргет ≥44; Valuo-эталон 40×40 =
+    // desktop-вид, гейт-проекты все mobile).
+    expect(await cssOf(page, '.map-sidebar-close', 'width')).toBe('44px')
+    expect(await cssOf(page, '.map-sidebar-close', 'height')).toBe('44px')
     expect(await cssOf(page, '.map-sidebar-close', 'background-color')).toBe('rgb(255, 255, 255)')
     expect(await cssOf(page, '.map-sidebar-close', 'border-radius')).toBe('8px')
     expect(await cssOf(page, '.map-sidebar-close', 'color')).toBe('rgb(1, 71, 81)')
@@ -433,8 +437,9 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
   })
 
   // PB-32: «Sdílet» — icon-кнопка правого верха сайдбара (Valuo:
-  // icon-кнопки секции адреса): chrome как у close (40×40 white
-  // radius-8 dark-teal), слева от close (close — крайняя справа);
+  // icon-кнопки секции адреса): chrome как у close (44×44 white на
+  // mobile — PB-60 D-06; radius-8 dark-teal), слева от close
+  // (close — крайняя справа);
   // клик копирует deep-link (текущий URL с zone=…) и подтверждает
   // toast'ом (DESIGN.md §6.5).
   test('PB32-1: «Sdílet» — копирование ссылки зоны и toast', async ({ page }, testInfo) => {
@@ -463,8 +468,9 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
 
   // PB-33: heart «Oblíbené» — первая icon-кнопка правого верха сайдбара
   // (Valuo probe3: heart → share; у PB + close, close остаётся крайней
-  // справа). Chrome единый с close/share (40×40 white radius-8
-  // dark-teal); клик — toggle локального избранного зоны: aria-pressed
+  // справа). Chrome единый с close/share (44×44 white на mobile —
+  // PB-60 D-06; radius-8 dark-teal); клик — toggle локального
+  // избранного зоны: aria-pressed
   // + fill-heart red (#ef4444) + toast (DESIGN.md §6.5) +
   // localStorage pb.favoriteZones; состояние переживает reload.
   test('PB33-1: heart «Oblíbené» — локальное избранное зоны и persistence', async ({ page }, testInfo) => {
@@ -474,9 +480,10 @@ test.describe('PB-22 §3 — сайдбар Valuo object-структура', ()
     const fav = page.locator('.map-sidebar-fav')
     await expect(fav).toHaveAttribute('aria-label', 'Přidat k oblíbeným')
     await expect(fav).toHaveAttribute('aria-pressed', 'false')
-    // Chrome единый с close/share: 40×40 white radius-8 dark-teal.
-    expect(await cssOf(page, '.map-sidebar-fav', 'width')).toBe('40px')
-    expect(await cssOf(page, '.map-sidebar-fav', 'height')).toBe('40px')
+    // Chrome единый с close/share: white radius-8 dark-teal; 44×44 на
+    // mobile (PB-60 D-06).
+    expect(await cssOf(page, '.map-sidebar-fav', 'width')).toBe('44px')
+    expect(await cssOf(page, '.map-sidebar-fav', 'height')).toBe('44px')
     expect(await cssOf(page, '.map-sidebar-fav', 'background-color')).toBe('rgb(255, 255, 255)')
     expect(await cssOf(page, '.map-sidebar-fav', 'border-radius')).toBe('8px')
     expect(await cssOf(page, '.map-sidebar-fav', 'color')).toBe('rgb(1, 71, 81)')

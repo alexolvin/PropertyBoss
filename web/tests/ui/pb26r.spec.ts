@@ -1,3 +1,5 @@
+// Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
+// Last modified: 2026-12-15
 // PB-26 — reaction parity: динамическая реакция карты (pan/zoom/клик).
 // Прямое наблюдение владельца: «у меня карта перемещается отдельно от
 // названий» — DOM-лейблы «Česko»/городов должны двигаться В СИНХРОНЕ с
@@ -365,7 +367,11 @@ test.describe('PB-26 — reaction parity (pan/zoom/клик + фасеты са�
   test('PB26-B: сайдбар — Typ=Byt, Objektů=голоe число, Medián=Kč', async ({ page }, testInfo) => {
     await openMap(page, testInfo, META16)
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
-    await page.locator('.map-pin-estimate').first().click()
+    // Крыло чипа: per-object-кольцо (z-index 3) стоит на точке зоны и
+    // накрывает центр estimate-пина (PB-60 z-index-стек).
+    const pin = page.locator('.map-pin-estimate').first()
+    const pinBox = (await pin.boundingBox())!
+    await pin.click({ position: { x: Math.max(4, pinBox.width / 2 - 30), y: pinBox.height / 2 } })
     const sidebar = page.locator('.map-sidebar')
     await expect(sidebar).toBeVisible({ timeout: 10_000 })
     // B1: «Typ» — Byt (лексика фиксирована вне локали).

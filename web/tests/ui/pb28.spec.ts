@@ -1,4 +1,4 @@
-// Last modified: 2026-12-13
+// Last modified: 2026-12-15
 // PB-25 — собственный рендер OpenMapTiles в стиле Valuo (аддитивная
 // приёмка к PB-22/23/25-спекам):
 // 1. style-файл valuo-map-style.json: source и glyphs → OpenFreeMap
@@ -293,7 +293,11 @@ test.describe('PB-25 — рендер OpenMapTiles в стиле Valuo (адди
   test('PB28-3: odhad-карточка — реальные данные зоны', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
-    await page.locator('.map-pin-estimate').first().click()
+    // Крыло чипа: per-object-кольцо (z-index 3) накрывает центр
+    // estimate-пина на точке зоны (PB-60 z-index-стек).
+    const pin = page.locator('.map-pin-estimate').first()
+    const pinBox = (await pin.boundingBox())!
+    await pin.click({ position: { x: Math.max(4, pinBox.width / 2 - 30), y: pinBox.height / 2 } })
     const sidebar = page.locator('.map-sidebar')
     await expect(sidebar).toBeVisible({ timeout: 10_000 })
     await expect(sidebar.locator('.map-sidebar-odhad-label')).toHaveText('Aktuální odhad')
@@ -312,7 +316,11 @@ test.describe('PB-25 — рендер OpenMapTiles в стиле Valuo (адди
   test('PB28-4: атрибут Sklep — data-driven строка', async ({ page }, testInfo) => {
     await openMap(page, testInfo)
     await expect(page.locator('.map-pin-estimate')).toHaveCount(2, { timeout: 20_000 })
-    await page.locator('.map-pin-estimate').first().click()
+    // Крыло чипа: per-object-кольцо (z-index 3) накрывает центр
+    // estimate-пина на точке зоны (PB-60 z-index-стек).
+    const pin = page.locator('.map-pin-estimate').first()
+    const pinBox = (await pin.boundingBox())!
+    await pin.click({ position: { x: Math.max(4, pinBox.width / 2 - 30), y: pinBox.height / 2 } })
     const sidebar = page.locator('.map-sidebar')
     await expect(sidebar).toBeVisible({ timeout: 10_000 })
     await expect(sidebar).toContainText('Sklep', { timeout: 10_000 })
