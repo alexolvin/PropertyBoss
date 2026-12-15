@@ -150,7 +150,10 @@ test('D-04: Vrstvy и O mapě закрываются Escape и кликом вн
   await expect(page.locator('.map-layers')).toHaveCount(0)
   await vrsty.click()
   await expect(page.locator('.map-layers')).toBeVisible()
-  await page.locator('.map-canvas').click({ position: { x: 40, y: 40 } })
+  // «Клик вне» — полоса канваса между хром-рядом (pill поиска, низ
+  // ≈52) и верхом поповера (top≈90): (40,40) попал бы в pill поиска,
+  // (40,120) — в сам поповер (on-меню на 320 во всю ширину).
+  await page.locator('.map-canvas').click({ position: { x: 40, y: 70 } })
   await expect(page.locator('.map-layers')).toHaveCount(0)
   const about = page.getByRole('button', { name: 'O mapě' })
   await about.click()
@@ -159,7 +162,7 @@ test('D-04: Vrstvy и O mapě закрываются Escape и кликом вн
   await expect(page.locator('.map-about')).toHaveCount(0)
   await about.click()
   await expect(page.locator('.map-about')).toBeVisible()
-  await page.locator('.map-canvas').click({ position: { x: 40, y: 40 } })
+  await page.locator('.map-canvas').click({ position: { x: 40, y: 70 } })
   await expect(page.locator('.map-about')).toHaveCount(0)
 })
 

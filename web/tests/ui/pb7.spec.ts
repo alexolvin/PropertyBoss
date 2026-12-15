@@ -153,11 +153,11 @@ test.beforeEach(async ({ page }) => {
   mockPB7(page)
 })
 
-// --- Пункт 1: поиск — PB task1 §1: шапка в два ряда, поиск в ряду 2
-// на всю ширину (левый край у левого края панели — поиск не смещён
+// --- Пункт 1: поиск — PB-61 ось 1: шапка одноуровневая, поиск в
+// едином ряду (левый край у левого края панели — поиск не смещён
 // вправо, как до PB-7); функционал (автодополнение, URL-state,
 // сегмент-pill) цел.
-test('PB7-1: поиск в ряду 2 на всю ширину (левый край у панели, не смещён вправо)', async ({ page }) => {
+test('PB7-1: одноуровневый ряд — поиск левым краем у панели (не смещён вправо)', async ({ page }) => {
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const panel = page.locator('.map-header-panel')
@@ -170,15 +170,14 @@ test('PB7-1: поиск в ряду 2 на всю ширину (левый кр�
   // Поиск не шире панели и внутри неё по горизонтали.
   expect(sb!.x).toBeGreaterThanOrEqual(pb!.x - 1)
   expect(sb!.x + sb!.width).toBeLessThanOrEqual(pb!.x + pb!.width + 1)
-  // PB task1 §1: поиск — во втором ряду (ниже ряда вордмарка), левый
-  // край у левого края панели (не смещён вправо).
-  const wordmark = panel.locator('span').first()
-  const wb = await wordmark.boundingBox()
-  expect(wb).not.toBeNull()
-  expect(sb!.y).toBeGreaterThan(wb!.y + wb!.height)
+  // PB-61 ось 1: единый ряд — поиск вертикально центрирован в панели
+  // (тот же уровень, что и chrome); левый край у левого края панели
+  // (не смещён вправо). На <md левая группа (вордмарк) свёрнута —
+  // колонка поиска начинается от padding-а панели.
+  expect(Math.abs(sb!.y + sb!.height / 2 - (pb!.y + pb!.height / 2))).toBeLessThanOrEqual(12)
   expect(sb!.x - pb!.x).toBeLessThanOrEqual(20)
-  // Поиск занимает бо́льшую часть ширины ряда (flex-1; Filtrovat —
-  // узкая иконка справа).
+  // Поиск занимает бо́льшую часть ряда (flex-1 колонка; правая группа —
+  // heart + иконка фильтров).
   expect(sb!.width).toBeGreaterThanOrEqual(pb!.width * 0.6)
 })
 
@@ -278,34 +277,39 @@ test.describe('choropleth-навигация', () => {
   })
 })
 
-// --- Пункт 1 (регрессия широкого вьюпорта): PB task1 §1 — на 1440
-// шапка ДВУХРЯДНАЯ (flex-column): ряд 1 вордмарк+heart, ряд 2 поиск +
-// Filtrovat; поиск в ряду 2 на всю ширину. Прежняя одноуровневая grid-
-// схема PB-8 (поиск по центру) заменена на двухрядную Valuo.
+// --- Пункт 1 (регрессия широкого вьюпорта): PB-61 ось 1 — на 1440
+// шапка ОДНОУРОВНЕВАЯ (flex-row): вордмарк, поиск и Valuo-кластер на
+// едином горизонтальном уровне; поиск — центрированная колонка с cap
+// ≤36rem. Прежняя двухрядная flex-column схема PB task1 §1 заменена.
 test.describe('широкий вьюпорт', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('PB7-5: двухрядная шапка на 1440 — поиск в ряду 2 на всю ширину', async ({ page }) => {
+  test('PB7-5: одноуровневая шапка на 1440 — единый ряд: вордмарк, поиск, кластер', async ({ page }) => {
     await page.goto('/')
     await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
     const panel = page.locator('.map-header-panel')
-    // PB task1 §1: шапка — flex-column (два ряда), не grid одной строки.
+    // PB-61 ось 1: шапка — единый ряд (flex-row), не два ряда column.
     expect(await panel.evaluate((el) => getComputedStyle(el).display)).toBe('flex')
-    expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('column')
+    expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('row')
     const search = page.locator('.map-header-panel .map-search')
     await expect(search).toHaveCount(1)
     const pb = await panel.boundingBox()
     const sb = await search.boundingBox()
     expect(pb).not.toBeNull()
     expect(sb).not.toBeNull()
-    // Поиск — во втором ряду (ниже вордмарка), на всю ширину.
+    // Единый уровень: поиск — правее вордмарка, вертикальные центры в
+    // одной полосе (±12px).
     const wordmark = panel.locator('span').first()
     const wb = await wordmark.boundingBox()
     expect(wb).not.toBeNull()
-    expect(sb!.y).toBeGreaterThan(wb!.y + wb!.height)
-    expect(sb!.width).toBeGreaterThanOrEqual(pb!.width * 0.6)
-    // PB-35: иконка Filtrovat ряда 2 — точка входа на <md; на ≥md
-    // скрыта (md:hidden), Valuo-кластер — в ряду 1.
+    expect(Math.abs(sb!.y + sb!.height / 2 - (wb!.y + wb!.height / 2))).toBeLessThanOrEqual(12)
+    expect(sb!.x).toBeGreaterThan(wb!.x + wb!.width)
+    // Поиск — центрированная колонка с cap 36rem (не на всю ширину
+    // ряда: по краям вордмарк и Valuo-кластер).
+    expect(sb!.width).toBeGreaterThanOrEqual(400)
+    expect(sb!.width).toBeLessThanOrEqual(36 * 16 + 1)
+    // PB-35: иконка Filtrovat — точка входа на <md; на ≥md скрыта
+    // (md:hidden), Valuo-кластер — в правой группе (PB-61 ось 1).
     const vw = page.viewportSize()?.width ?? 1440
     if (vw >= 768) {
       await expect(page.locator('.map-filt-row2')).toBeHidden()

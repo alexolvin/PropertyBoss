@@ -145,26 +145,26 @@ function mockPB8(page: Page) {
   return { listCalls }
 }
 
-// --- Пункт 1 (геометрия): PB task1 §1 — на 1440 шапка ДВУХРЯДНАЯ
-// (flex-column как у Valuo): ряд 1 вордмарк+heart, ряд 2 поиск +
-// Filtrovat. Прежняя одноуровневая grid-схема PB-8 (<80px, поиск по
-// центру, segment-pill в шапке) заменена; сегмент переехал в диалог.
+// --- Пункт 1 (геометрия): PB-61 ось 1 — на 1440 шапка ОДНОУРОВНЕВАЯ
+// (flex-row): вордмарк, поиск и Valuo-кластер+heart на едином ряду;
+// сегмент живёт в Valuo-кластере ≥md и в диалоге фильтров. Прежняя
+// двухрядная flex-column схема PB task1 §1 заменена.
 test.describe('широкий вьюпорт', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('PB8-1: двухрядная шапка на 1440 — ряд 1: вордмарк+heart, ряд 2: поиск+Filtrovat', async ({ page }) => {
+  test('PB8-1: одноуровневая шапка на 1440 — единый ряд: вордмарк, поиск, кластер+heart', async ({ page }) => {
     pinRu(page)
     mockPB8(page)
     await page.goto('/')
     await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
     const panel = page.locator('.map-header-panel')
-    // PB task1 §1: шапка — flex-column (два ряда), не grid одной строки.
+    // PB-61 ось 1: шапка — единый ряд (flex-row), не два ряда column.
     expect(await panel.evaluate((el) => getComputedStyle(el).display)).toBe('flex')
-    expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('column')
+    expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('row')
     const pb = await panel.boundingBox()
     expect(pb).not.toBeNull()
-    // Ряд 1: вордмарк слева, heart справа (justify-between) —
-    // вертикальные центры в одной полосе (±12px).
+    // Единый уровень: вордмарк слева, heart справа — вертикальные
+    // центры в одной полосе (±12px).
     const wordmark = panel.locator('span').first()
     const heart = panel.locator('.map-heart')
     const wb = await wordmark.boundingBox()
@@ -173,15 +173,17 @@ test.describe('широкий вьюпорт', () => {
     expect(hb).not.toBeNull()
     expect(hb!.x).toBeGreaterThan(wb!.x + wb!.width)
     expect(Math.abs(hb!.y + hb!.height / 2 - (wb!.y + wb!.height / 2))).toBeLessThanOrEqual(12)
-    // Heart — у правого края панели (justify-between; px-3 + border).
+    // Heart — у правого края панели (правая группа; px-3 + border).
     expect(pb!.x + pb!.width - (hb!.x + hb!.width)).toBeLessThanOrEqual(16)
-    // Ряд 2: поиск — ниже ряда 1. PB-35: иконка Filtrovat ряда 2 —
+    // PB-61 ось 1: поиск — на едином уровне с вордмарком (центры в
+    // одной полосе ±12px), правее вордмарка. PB-35: иконка Filtrovat —
     // точка входа на <md; на ≥md скрыта (md:hidden), Valuo-кластер —
-    // в ряду 1.
+    // в правой группе.
     const search = panel.locator('.map-search')
     const sb = await search.boundingBox()
     expect(sb).not.toBeNull()
-    expect(sb!.y).toBeGreaterThanOrEqual(wb!.y + wb!.height)
+    expect(Math.abs(sb!.y + sb!.height / 2 - (wb!.y + wb!.height / 2))).toBeLessThanOrEqual(12)
+    expect(sb!.x).toBeGreaterThan(wb!.x + wb!.width)
     const vw = page.viewportSize()?.width ?? 1440
     if (vw >= 768) {
       await expect(panel.locator('.map-filt-row2')).toBeHidden()
@@ -192,8 +194,7 @@ test.describe('широкий вьюпорт', () => {
     } else {
       const fb = await panel.locator('.map-filt-row2').boundingBox()
       expect(fb).not.toBeNull()
-      expect(fb!.y).toBeGreaterThanOrEqual(wb!.y + wb!.height)
-      expect(Math.abs(sb!.y + sb!.height / 2 - (fb!.y + fb!.height / 2))).toBeLessThanOrEqual(12)
+      expect(Math.abs(fb!.y + fb!.height / 2 - (sb!.y + sb!.height / 2))).toBeLessThanOrEqual(12)
       expect(fb!.x).toBeGreaterThan(sb!.x + sb!.width)
       // На <md сегмент в шапке скрыт (кластер <md hidden).
       await expect(panel.getByRole('button', { name: 'Koupě', exact: true })).toHaveCount(0)
@@ -323,32 +324,33 @@ test('PB8-5: типографика — чешский сабтйтл/placeholde
   expect(txt).not.toMatch(/[А-Яа-яЁёІіЇїЄєҐґ]/)
 })
 
-// --- Пункт 1 (узкие вьюпорты): PB task1 §1 — шапка двухрядная на любой
-// ширине (flex-column): поиск отдельной строкой в ряду 2 на всю ширину,
-// Filtrovat справа от него; grid не включается (display flex). Проверка
+// --- Пункт 1 (узкие вьюпорты): PB-61 ось 1 — шапка одноуровневая на
+// любой ширине (flex-row): поиск — flex-1 колонка единого ряда, левый
+// край у левого края панели; Filtrovat справа в том же ряду. Проверка
 // на всех 12 проектах (320/390/430).
-test('PB8-6: поиск в ряду 2 на всю ширину, display flex', async ({ page }) => {
+test('PB8-6: поиск в едином ряду, display flex, левый край у панели', async ({ page }) => {
   pinRu(page)
   mockPB8(page)
   await page.goto('/')
   await page.waitForSelector('.map-header-panel', { timeout: 20_000 })
   const panel = page.locator('.map-header-panel')
   expect(await panel.evaluate((el) => getComputedStyle(el).display)).toBe('flex')
-  expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('column')
+  // PB-61 ось 1: единый ряд (flex-row), не два ряда column.
+  expect(await panel.evaluate((el) => getComputedStyle(el).flexDirection)).toBe('row')
   const pb = await panel.boundingBox()
   const sb = await panel.locator('.map-search').boundingBox()
   expect(pb).not.toBeNull()
   expect(sb).not.toBeNull()
-  // Поиск — ниже вордмарка (ряд 2), внутри панели.
-  const logo = await panel.locator('span').first().boundingBox()
-  expect(sb!.y).toBeGreaterThan(logo!.y + logo!.height)
+  // Поиск — внутри панели (единый ряд).
   expect(sb!.y).toBeGreaterThanOrEqual(pb!.y - 1)
   expect(sb!.y + sb!.height).toBeLessThanOrEqual(pb!.y + pb!.height + 1)
   // Один поиск-бар ( PB-5: .map-header-search слит в .map-search).
   await expect(page.locator('.map-header-search')).toHaveCount(0)
-  // PB task1 §1: поиск — flex-1 в ряду 2 (бо́льшая часть ширины панели);
-  // Filtrovat — правее поиска в том же ряду.
+  // PB-61: поиск — flex-1 колонка единого ряда (бо́льшая часть ширины
+  // панели); левый край у левого края панели (на <md вордмарк свёрнут —
+  // колонка начинается от padding-а). Filtrovat — правее в том же ряду.
   expect(sb!.width).toBeGreaterThanOrEqual(pb!.width * 0.6)
+  expect(sb!.x - pb!.x).toBeLessThanOrEqual(20)
   const filt = page.getByRole('button', { name: 'Filtrovat', exact: true })
   const fb = await filt.boundingBox()
   expect(fb).not.toBeNull()

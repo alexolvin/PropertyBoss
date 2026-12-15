@@ -2638,6 +2638,14 @@ export default function MapPage({
     }
   }, [acActive, qTrimmed])
 
+  // PB-61 ось 3: активная подсказка — в зоне видимости listbox при
+  // навигации ↑↓ (длинный список; block: 'nearest' — страница не
+  // скроллится, скроллится только ul с overflow-auto).
+  useEffect(() => {
+    if (acIndex < 0) return
+    document.getElementById(`pb-ac-opt-${acIndex}`)?.scrollIntoView({ block: 'nearest' })
+  }, [acIndex])
+
   const pickSuggestion = (r: GeocodeResult) => {
     setQ(r.display_name)
     qRef.current = r.display_name
@@ -3034,11 +3042,19 @@ export default function MapPage({
           {/* PB-13 (пункт 2) / PB task1: шапка НЕПРОЗРАЧНА — bg-card без
               альфы и backdrop-blur (opaque — новый дизайн, решение
               владельца 12.12); border и функциональность — как были. */}
-          <div className="map-header-panel pointer-events-none -mx-3 -mt-2 flex flex-col gap-2 border-x-0 border-t-0 border-border bg-card px-3 py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
-            {/* PB task1 §1: ряд 1 — вордмарк + сабтйтл слева, heart
-                справа (flex с justify-between). */}
-            <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2">
+          <div className="map-header-panel pointer-events-none -mx-3 -mt-2 flex items-center gap-2 border-x-0 border-t-0 border-border bg-card px-3 py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
+            {/* PB-61 ось 1: одноуровневая шапка — ОДИН ряд на всех
+                вьюпортах (прежние два ряда PB task1 §1): левая группа —
+                вордмарк + сабтйтл (на <md свёрнута — один ряд не душит
+                поле поиска), поиск по центру (flex-1 + центрирование в
+                своей колонке, ширина ≤36rem — прецедент PB-8), правая
+                группа — Valuo-кластер ≥md + heart + иконка фильтров
+                <md (PB-35). Панель pointer-events-none, её кликабельные
+                дети — auto (пины под фоном панели остаются кликабельными). */}
+            {/* PB-13 (пункт 2) / PB task1: шапка НЕПРОЗРАЧНА — bg-card без
+                альфы и backdrop-blur (opaque — новый дизайн, решение
+                владельца 12.12); border и функциональность — как были. */}
+            <span className="flex shrink-0 items-center gap-2 max-md:hidden">
               <span className="text-[15px] font-semibold lowercase tracking-tight text-foreground">
                 propertyboss
               </span>
@@ -3046,127 +3062,26 @@ export default function MapPage({
                   как у Valuo (header__logo-wrap: лого + claim через
                   разделитель). */}
               <span className="h-6 w-px shrink-0 bg-[var(--pb-header-divider)]" aria-hidden="true" />
-              {/* 320×568: сабтйтл скрыт — панель остаётся компактной. */}
               {/* PB-8 (пункт 3): подпись как у Valuo — чешская лексика
                   фиксирована вне локали; размер — Valuo (11px, две
                   строки). Цвет — --pb-claim-fg: в light затемнённый
                   Valuo #728890 (axe color-contrast 3.72 < 4.5 на белом
-                  card), в dark — сам Valuo-токен. */}
-              <span className="text-[11px] leading-snug text-[var(--pb-claim-fg)] max-[360px]:hidden">
+                  card), в dark — сам Valuo-токен. PB-61: на <md вся
+                  левая группа свёрнута (max-md:hidden) — прежняя
+                  max-[360px]:hidden-правило на неё покрыто. */}
+              <span className="text-[11px] leading-snug text-[var(--pb-claim-fg)]">
                 mapa nemovitostí
               </span>
             </span>
-            {/* PB-35: правый кластер ряда 1 := Valuo probe6 (12.12):
-                сегмент Koupě/Pronájem + «Filtrovat» + heart (крайний).
-                Сегмент возвращён из диалога фильтров (task1 §1 перенёс
-                его в диалог — решение владельца 12.12 PB-35); общий
-                обработчик setDealType (сразу, URL + синхронизация
-                черновика); «Filtrovat» — тот же openFilters, что и
-                иконка ряда 2. Тап-таргет 44×44 (h-11, U41.2). На <md
-                кластер скрыт — точка входа: иконка ряда 2; на ≥md
-                иконка ряда 2 скрыта (md:hidden) — ровно один
-                «Filtrovat» на вьюпорт (role-локаторы strict-mode). */}
-            <div className="pointer-events-auto flex items-center gap-2">
-            <div className="map-header-cluster hidden items-center gap-2 md:flex">
-              <span
-                className="flex overflow-hidden rounded-xl bg-muted"
-                role="group"
-                aria-label="Prodej / pronájem"
-              >
-                <button
-                  type="button"
-                  aria-pressed={state.deal_type === 'sale'}
-                  className={cn(
-                    'flex h-11 cursor-pointer items-center justify-center rounded-lg px-3 text-sm text-foreground',
-                    state.deal_type === 'sale' && 'map-deal-seg-active',
-                  )}
-                  onClick={() => setDealType('sale')}
-                >
-                  Koupě
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={state.deal_type === 'rent'}
-                  className={cn(
-                    'flex h-11 cursor-pointer items-center justify-center rounded-lg px-3 text-sm text-foreground',
-                    state.deal_type === 'rent' && 'map-deal-seg-active',
-                  )}
-                  onClick={() => setDealType('rent')}
-                >
-                  Pronájem
-                </button>
-              </span>
-              <button
-                type="button"
-                aria-label="Filtrovat"
-                className="flex h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium text-foreground"
-                onClick={openFilters}
-              >
-                <SlidersHorizontal className="size-5" />
-                Filtrovat
-              </button>
-            </div>
-            {/* PB-34: heart — button, вход в поповер избранного (Valuo:
-                header-heart — вход в избранное; там login-gated, PB —
-                локальный аналог PB-33). Hit-area 44×44 (size-11, U41.2
-                тап-таргет); глиф size-4 — визуальный паритет с Valuo. */}
-            <div className="relative" ref={favWrapRef}>
-              <button
-                type="button"
-                aria-label="Oblíbené zóny"
-                aria-haspopup="true"
-                aria-expanded={favOpen}
-                className="map-heart flex size-11 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
-                onClick={() => setFavOpen((v) => !v)}
-              >
-                <Heart className="size-4" />
-              </button>
-              {favOpen && (
-                <div className="map-fav-pop absolute right-0 top-full z-[60] mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
-                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Oblíbené zóny
-                  </div>
-                  {favZones.length === 0 ? (
-                    <div className="px-3 py-2 text-sm text-muted-foreground">
-                      Zatím nejsou žádné oblíbené zóny
-                    </div>
-                  ) : favNames == null ? (
-                    <div className="px-3 py-2 text-sm text-muted-foreground">Načítám…</div>
-                  ) : (
-                    <ul className="max-h-64 overflow-y-auto">
-                      {favZones.map((id) => (
-                        <li key={id}>
-                          <button
-                            type="button"
-                            className="flex w-full cursor-pointer items-center px-3 py-2 text-left text-sm text-foreground hover:bg-accent"
-                            onClick={() => gotoFavorite(id)}
-                          >
-                            {favNames[id] ?? `Zóna ${id}`}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-            </div>
-            </div>
-            {/* PB task1 §1: ряд 2 — поиск на всю ширину. PB-35: иконка
-                фильтров справа — точка входа на <md; на ≥md скрыта
-                (md:hidden), кластер в ряду 1. */}
-            <div className="flex items-center gap-2">
-            {/* PB task1 §1: поиск — на всю ширину ряда 2 (flex-1);
-                класс-инвариант .map-search, лупа, input, автодополнение
-                и URL-state сохранены. PB-42: видимый контейнер := Valuo
-                probe 12.13 — белая pill + inset-ring 1px + тень
-                0 1px 2px rgba(0,0,0,0.05) (прежний claim «borderless-
-                поле как у Valuo» опровергнут probe-ом). Ring-цвет —
-                var(--border): Valuo grey-light #e5ebf2 ≈ #dcdee3 в
-                light и адаптивен в dark (фиксированный Valuo-токен
-                дал бы яркий ring на тёмной панели). */}
-            <div className="flex min-w-0 flex-1 items-center">
-              <label className="map-search pointer-events-auto relative flex min-w-0 flex-1 items-center gap-2 rounded-full bg-card px-3 shadow-[inset_0_0_0_1px_var(--border),0_1px_2px_rgba(0,0,0,0.05)]">
+            {/* PB-61: поиск по центру — flex-1 + justify-center в своей
+                колонке; ширина ≤36rem (PB-8: min(36rem,34vw) — теперь
+                один cap: на <md колонка узка и max-w не срабатывает,
+                поле заполняет колонку). Класс-инвариант .map-search,
+                лупа, input, автодополнение и URL-state сохранены;
+                PB-42: pill-контейнер := Valuo probe 12.13 — белая pill
+                + inset-ring 1px + тень 0 1px 2px rgba(0,0,0,0.05). */}
+            <div className="flex min-w-0 flex-1 items-center justify-center">
+              <label className="map-search pointer-events-auto relative flex min-w-0 w-full max-w-[36rem] items-center gap-2 rounded-full bg-card px-3 shadow-[inset_0_0_0_1px_var(--border),0_1px_2px_rgba(0,0,0,0.05)]">
           {/* PB-10 (пункт 1): a11y-подписи поиска — chrome карты, чешская
               лексика фиксирована вне локали (прецедент placeholder PB-8). */}
           <span className="sr-only">Hledat adresu</span>
@@ -3270,11 +3185,107 @@ export default function MapPage({
           )}
               </label>
             </div>
-            {/* PB task1 §1: иконка фильтров справа от поиска — тот же
-                глиф SlidersHorizontal (PB-14); aria-label «Filtrovat» —
-                инвариант для тестов; map-ctrl — хук control-кнопок (U36).
-                PB-35: точка входа на <md; на ≥md скрыта (md:hidden) —
-                кластер в ряду 1 (map-header-cluster). */}
+            {/* PB-35: правый кластер := Valuo probe6 (12.12):
+                сегмент Koupě/Pronájem + «Filtrovat» + heart (крайний).
+                Сегмент возвращён из диалога фильтров (task1 §1 перенёс
+                его в диалог — решение владельца 12.12 PB-35); общий
+                обработчик setDealType (сразу, URL + синхронизация
+                черновика); «Filtrovat» — тот же openFilters, что и
+                иконка правой группы. Тап-таргет 44×44 (h-11, U41.2).
+                На <md кластер скрыт — точка входа: иконка в правой
+                группе; на ≥md иконка скрыта (md:hidden) — ровно один
+                «Filtrovat» на вьюпорт (role-локаторы strict-mode). */}
+            <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+            <div className="map-header-cluster hidden items-center gap-2 md:flex">
+              <span
+                className="flex overflow-hidden rounded-xl bg-muted"
+                role="group"
+                aria-label="Prodej / pronájem"
+              >
+                <button
+                  type="button"
+                  aria-pressed={state.deal_type === 'sale'}
+                  className={cn(
+                    'flex h-11 cursor-pointer items-center justify-center rounded-lg px-3 text-sm text-foreground',
+                    state.deal_type === 'sale' && 'map-deal-seg-active',
+                  )}
+                  onClick={() => setDealType('sale')}
+                >
+                  Koupě
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={state.deal_type === 'rent'}
+                  className={cn(
+                    'flex h-11 cursor-pointer items-center justify-center rounded-lg px-3 text-sm text-foreground',
+                    state.deal_type === 'rent' && 'map-deal-seg-active',
+                  )}
+                  onClick={() => setDealType('rent')}
+                >
+                  Pronájem
+                </button>
+              </span>
+              <button
+                type="button"
+                aria-label="Filtrovat"
+                className="flex h-11 cursor-pointer items-center gap-2 px-3 text-sm font-medium text-foreground"
+                onClick={openFilters}
+              >
+                <SlidersHorizontal className="size-5" />
+                Filtrovat
+              </button>
+            </div>
+            {/* PB-34: heart — button, вход в поповер избранного (Valuo:
+                header-heart — вход в избранное; там login-gated, PB —
+                локальный аналог PB-33). Hit-area 44×44 (size-11, U41.2
+                тап-таргет); глиф size-4 — визуальный паритет с Valuo. */}
+            <div className="relative" ref={favWrapRef}>
+              <button
+                type="button"
+                aria-label="Oblíbené zóny"
+                aria-haspopup="true"
+                aria-expanded={favOpen}
+                className="map-heart flex size-11 cursor-pointer items-center justify-center text-muted-foreground hover:text-foreground"
+                onClick={() => setFavOpen((v) => !v)}
+              >
+                <Heart className="size-4" />
+              </button>
+              {favOpen && (
+                <div className="map-fav-pop absolute right-0 top-full z-[60] mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card py-2 shadow-[0_8px_13px_rgba(0,0,0,0.08)]">
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Oblíbené zóny
+                  </div>
+                  {favZones.length === 0 ? (
+                    <div className="px-3 py-2 text-sm text-muted-foreground">
+                      Zatím nejsou žádné oblíbené zóny
+                    </div>
+                  ) : favNames == null ? (
+                    <div className="px-3 py-2 text-sm text-muted-foreground">Načítám…</div>
+                  ) : (
+                    <ul className="max-h-64 overflow-y-auto">
+                      {favZones.map((id) => (
+                        <li key={id}>
+                          <button
+                            type="button"
+                            className="flex w-full cursor-pointer items-center px-3 py-2 text-left text-sm text-foreground hover:bg-accent"
+                            onClick={() => gotoFavorite(id)}
+                          >
+                            {favNames[id] ?? `Zóna ${id}`}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+            {/* PB task1 §1: иконка фильтров — тот же глиф
+                SlidersHorizontal (PB-14); aria-label «Filtrovat» —
+                инвариант для тестов; map-ctrl — хук control-кнопок
+                (U36). PB-35: точка входа на <md; на ≥md скрыта
+                (md:hidden) — кластер в шапке (map-header-cluster).
+                PB-61: перенесена в правую группу — шапка
+                одноуровневая (единый ряд). */}
             <button
               type="button"
               aria-label="Filtrovat"
@@ -3312,7 +3323,7 @@ export default function MapPage({
             градиентная pill. */}
         {kpi && kpiOn && (
           <div
-            className="map-kpi pointer-events-none absolute left-3 top-[8rem] z-[3] flex max-w-[calc(100%_-_1.5rem)] max-sm:top-[11.5rem] sm:max-w-[calc(100%_-_15rem)] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-card/70 px-3 py-1.5 text-[11px] text-muted-foreground opacity-80 tabular-nums"
+            className="map-kpi pointer-events-none absolute left-3 top-[4.75rem] z-[3] flex max-w-[calc(100%_-_1.5rem)] max-sm:top-[8.25rem] sm:max-w-[calc(100%_-_15rem)] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-card/70 px-3 py-1.5 text-[11px] text-muted-foreground opacity-80 tabular-nums"
             aria-label="Statistiky oblasti"
           >
             <span>
@@ -3337,7 +3348,7 @@ export default function MapPage({
             Valuo); сырые min/max остаются в KPI-полосе. */}
         {grad && (
           <div
-            className="map-grad-pill pointer-events-none absolute right-3 top-[8rem] z-[3] flex items-center gap-2 rounded-full border-0 bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums shadow-[0_4px_14px_rgba(0,0,0,0.12)]"
+            className="map-grad-pill pointer-events-none absolute right-3 top-[4.75rem] z-[3] flex items-center gap-2 rounded-full border-0 bg-card px-4 py-2 text-sm font-medium text-foreground tabular-nums shadow-[0_4px_14px_rgba(0,0,0,0.12)]"
             aria-label="Rozsah ceny za m²"
           >
             {/* PB-12 (пункт 3): endpoint-значения ПО ОБЕ СТОРОНЫ градиента
@@ -3369,7 +3380,7 @@ export default function MapPage({
         {zoneSel != null && (
           <aside
             className={
-              'map-sidebar pointer-events-auto absolute left-3 top-[8rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-4 overflow-auto rounded-xl p-4 max-sm:top-[11.5rem]' +
+              'map-sidebar pointer-events-auto absolute left-3 top-[4.75rem] z-[5] flex max-h-[calc(100%_-_14rem)] w-[416px] max-w-[calc(100%_-_1.5rem)] flex-col gap-4 overflow-auto rounded-xl p-4 max-sm:top-[8.25rem]' +
               // PB-60 D-08: при открытой колонке объекта (≥xl — единственное
               // место, где колонка fixed-слева 464px) сайдбар смещается
               // правее колонки + 24px зазор — оба видны, наложения нет.

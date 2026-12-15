@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '../lib/utils'
+import CookieConsent from '../components/blocks/CookieConsent'
 
 interface Props {
   // Раздел для подсветки вкладки: экран объекта относится к «Объектам»,
@@ -83,6 +84,10 @@ export default function AppShell({ section, mapMode, wideMode, hideTabbar, child
           ))}
         </nav>
       )}
+      {/* PB-61 ось 2: cookie-consent — дискретный баннер первого визита
+          (флаг в localStorage). Поднимается над tabbar на не-map экранах;
+          на карте (tabbar opt-in/скрыт) — у нижней кромки. */}
+      <CookieConsent aboveTabbar={!hideTabbar} />
     </>
   )
 }

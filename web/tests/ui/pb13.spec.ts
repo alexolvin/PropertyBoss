@@ -334,8 +334,10 @@ test('PB13-2: белая шапка — панель непрозрачна (bg-
   expect(near(bgCh.slice(0, 3), card, 0), `backgroundColor должен быть сплошным card-токеном ${styles.card}, получено ${styles.bg}`).toBe(true)
   expect(styles.blur === '' || styles.blur === 'none').toBe(true)
   // Функциональность шапки сохранена (до пиксель-проверки: она прячет
-  // панель через addStyleTag).
-  await expect(header.locator('text=propertyboss')).toBeVisible()
+  // панель через addStyleTag). Вордмарк — ≥md (на <md левая группа
+  // свёрнута, PB-61 ось 1).
+  const mq13 = await page.evaluate(() => window.matchMedia('(min-width: 768px)').matches)
+  if (mq13) await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
   await expect(header.locator('.map-heart')).toBeVisible()
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()

@@ -213,6 +213,12 @@ function mockPB46(page: Page) {
     const m = /^\/api\/objects\/(\d+)$/.exec(p)
     if (m) return json(makeObjItem(Number(m[1])))
     if (p.endsWith('/api/objects')) return json(makeObjs())
+    // Choropleth-geojson: без роута — 404 и error-оверлей «Zkusit
+    // znovu», который на 320 накрывает первый пин (клик по пину
+    // ловил intercept оверлея вместо pin'а).
+    if (p.includes('/api/zones/geojson')) {
+      return json({ type: 'FeatureCollection', features: [] })
+    }
     return route.fulfill({ status: 404, body: 'no' })
   })
 }

@@ -238,7 +238,12 @@ test('PB11-3: шапка opaque-white (Valuo), функциональность 
   expect(near(bgCh.slice(0, 3), card, 0), `backgroundColor должен быть сплошным card-токеном ${styles.card}, получено ${styles.bg}`).toBe(true)
   expect(styles.blur === '' || styles.blur === 'none').toBe(true)
   // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
-  await expect(header.locator('text=propertyboss')).toBeVisible()
+  // PB-61 ось 1: левая группа (вордмарк + сабтйтл) видна ≥md и
+  // свёрнута <md — единый ряд не душит поле поиска (тот же гейт,
+  // что pb12-2/pb13-1; <md-ветка усиливает инвариант hidden).
+  const mq11 = await page.evaluate(() => window.matchMedia('(min-width: 768px)').matches)
+  if (mq11) await expect(header.locator('text=propertyboss')).toBeVisible()
+  else await expect(header.locator('text=propertyboss')).toBeHidden()
   await expect(header.locator('.map-search input')).toBeVisible()
   // PB-35: Valuo-кластер — сегмент Koupě/Pronájem в шапке на ≥md;
   // на <md кластер скрыт (функционал сегмента утверждается в pb7-2/

@@ -448,5 +448,11 @@
     "yes": "yes",
     "no": "no",
     "offline": "No network. Check the connection."
+  },
+  "consent": {
+    "label": "Cookies",
+    "text": "This site uses cookies for a stable map session and saved favourite zones.",
+    "accept": "Accept",
+    "decline": "Necessary only"
   }
 }

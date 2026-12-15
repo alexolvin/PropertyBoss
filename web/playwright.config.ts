@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-10
+// Last modified: 2026-12-15
 // TZ UI v5 §10 (U41/U42) — инвариантный слой над живой раздачей.
 //
 // 3 вьюпорта (320×568 / 390×844 / 430×932) × 2 цветовые схемы ×
@@ -36,9 +36,20 @@ export default defineConfig({
     // инвариантный слой работает в уже «видевшей» сессии (флаг пишется
     // при закрытии). Первый визит проверяет pb25.spec.ts своим
     // initScript (снимает флаг на чистом контексте).
+    // PB-61 ось 2: consent-баннер — chrome первого визита; инвариантный
+    // слой работает в уже «видевшей» сессии (прецедент onboarding-флага
+    // выше). Первый визит проверяет pb61.spec.ts своим removeItem.
     storageState: {
       cookies: [],
-      origins: [{ origin: BASE, localStorage: [{ name: 'pb.onboardingInzerat', value: '1' }] }],
+      origins: [
+        {
+          origin: BASE,
+          localStorage: [
+            { name: 'pb.onboardingInzerat', value: '1' },
+            { name: 'pb.cookieConsent', value: 'accepted' },
+          ],
+        },
+      ],
     },
     isMobile: true,
     hasTouch: true,

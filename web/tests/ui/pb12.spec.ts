@@ -209,8 +209,11 @@ test('PB12-2: белая шапка — bg-card + без blur, функцион�
   expect(bgCh.length, `backgroundColor должен быть rgb-кортином, получено ${styles.bg}`).toBeGreaterThanOrEqual(3)
   expect(near(bgCh.slice(0, 3), card, 0), `backgroundColor должен быть сплошным card-токеном ${styles.card}, получено ${styles.bg}`).toBe(true)
   expect(styles.blur === '' || styles.blur === 'none').toBe(true)
-  // Функциональность сохранена: вордмарк, поиск, heart, Filtrovat.
-  await expect(header.locator('text=propertyboss')).toBeVisible()
+  // Функциональность сохранена: вордмарк (≥md — на <md левая группа
+  // свёрнута, PB-61 ось 1: единый ряд не душит поиск), поиск, heart,
+  // Filtrovat.
+  const mq12 = await page.evaluate(() => window.matchMedia('(min-width: 768px)').matches)
+  if (mq12) await expect(header.locator('text=propertyboss')).toBeVisible()
   await expect(header.locator('.map-search input')).toBeVisible()
   await expect(header.locator('.map-heart')).toBeVisible()
   await expect(header.getByRole('button', { name: 'Filtrovat', exact: true })).toBeVisible()
