@@ -218,6 +218,8 @@
     "detail_valuation": "Оценка",
     "valuation_unavailable": "Недоступна",
     "detail_not_modeled": "Публикуемой оценки нет: у объекта нет уровня геокода — он структурно не моделируется (C25)",
+    "calc_odhad": "Рассчитать оценку",
+    "odhad_result_note": "Оценка (odhad): медиана зоны × площадь",
     "reason_no_area": "нет площади",
     "reason_no_price": "нет цены",
     "reason_no_currency": "нет валюты",

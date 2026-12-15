@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-08
+// Last modified: 2026-12-15
 // API-клиент. Деньги — целые минорные единицы + валюта (ТЗ §5):
 // в JS суммы передаются целым числом, не дробным number.
 
@@ -442,6 +442,10 @@ export interface MapObjectPoint {
   area_sqm?: number | null
   ppsm_minor?: number | null
   address?: string | null
+  // PB-62 (ось 3): наличие оценки модели — у объекта без цены листинга
+  // (price_minor = null) фронт рисует violet estimate-круг; опционально —
+  // старые мок-фикстуры и серверы до PB-62 его не содержат.
+  has_valuation?: boolean
 }
 
 export interface MapCell {
@@ -527,6 +531,10 @@ export interface MapResponse {
   // PB-23 (пункт 3): per-object-ряд close-zoom (пуст при zoom < 16);
   // опционально — старые мок-фикстуры остаются валидными.
   object_points?: MapObjectPoint[]
+  // PB-62 (ось 2): grey-ряд — объекты в bbox, не проходящие активные
+  // фильтры (пуст без фильтров и при zoom < 15); опционально — старые
+  // мок-фикстуры и серверы до PB-62 его не содержат.
+  filtered_points?: MapObjectPoint[]
   // PB-1: присутствует в ответах сервера с KPI области; опционально,
   // чтобы старые мок-фикстуры тестов оставались валидными.
   ppsm_stats?: PpsmStats | null
@@ -623,6 +631,10 @@ export interface ZoneCard {
   median_price_minor: number | null
   avg_price_minor: number | null
   avg_ppsm_minor: number | null
+  // PB-62 (ось 1): медиана цены за м² зоны — источник клиентского odhad
+  // («Spočítat odhad»: медиана зоны × площадь); опционально — старые
+  // мок-фикстуры и серверы до PB-62 его не содержат.
+  median_ppsm_minor?: number | null
   currency: string | null
   trend_down_share: number | null
   trend_reason: string | null

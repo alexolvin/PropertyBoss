@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-15
 
 package api_test
 
@@ -245,14 +245,15 @@ type mapAreaT struct {
 // mapObjectPointT — PB-23: per-object-ряд close-zoom (зеркало
 // api.mapObjectPoint; price/area/ppsm/address — для object-карточки).
 type mapObjectPointT struct {
-	ID         int64    `json:"id"`
-	Lat        float64  `json:"lat"`
-	Lng        float64  `json:"lng"`
-	PriceMinor *int64   `json:"price_minor"`
-	Currency   *string  `json:"currency"`
-	AreaSqM    *float64 `json:"area_sqm"`
-	PpsmMinor  *int64   `json:"ppsm_minor"`
-	Address    *string  `json:"address"`
+	ID           int64    `json:"id"`
+	Lat          float64  `json:"lat"`
+	Lng          float64  `json:"lng"`
+	PriceMinor   *int64   `json:"price_minor"`
+	Currency     *string  `json:"currency"`
+	AreaSqM      *float64 `json:"area_sqm"`
+	PpsmMinor    *int64   `json:"ppsm_minor"`
+	Address      *string  `json:"address"`
+	HasValuation bool     `json:"has_valuation"` // PB-62 (ось 3)
 }
 
 type mapRespT struct {
@@ -263,6 +264,9 @@ type mapRespT struct {
 	Areas  []mapAreaT  `json:"areas"`
 	// PB-23 (пункт 3): additive-ряд object_points (пуст при zoom < 15; PB-29).
 	ObjectPoints []mapObjectPointT `json:"object_points"`
+	// PB-62 (ось 2): grey-ряд filtered_points — объекты в bbox без
+	// прохождения активных фильтров (пуст без фильтров; при zoom < 15).
+	FilteredPoints []mapObjectPointT `json:"filtered_points"`
 	// PB-30: кросс-проверка nationwide-статистики (n из ppsm_stats).
 	PpsmStats *mapPpsmStatsT `json:"ppsm_stats"`
 }
@@ -654,6 +658,41 @@ func TestWave3Live(t *testing.T) {
 			op1.PpsmMinor == nil || *op1.PpsmMinor != 200 ||
 			op1.Address == nil || *op1.Address != "Special Street 1" {
 			t.Errorf("object_points id=1: %+v — цена/площадь/ppsm/адрес не совпадают", op1)
+		}
+
+		// PB-62 (ось 3): has_valuation — объект 1 несёт оценку (фикстура
+		// valuations), объект 8 — нет.
+		if op1, ok := opByID[1]; !ok || !op1.HasValuation {
+			t.Errorf("object_points id=1: has_valuation не true (%+v)", op1)
+		}
+		if op8, ok := opByID[8]; !ok || op8.HasValuation {
+			t.Errorf("object_points id=8: has_valuation не false (%+v)", op8)
+		}
+
+		// PB-62 (ось 2): filtered_points — price_min=40000: объекты с
+		// ценами 10000/20000/30000/5000 (id 1,2,3,10) фильтр не проходят —
+		// в gray-ряду; 4,5,6,8,9 проходят (в ряду нет); delisted 30001 и
+		// area 11 отсутствуют (status/geo-условия ряда).
+		code, mr, body = getMap(t, "bbox=14.2,49.9,14.6,50.3&zoom=16&price_min=40000")
+		if code != 200 {
+			t.Fatalf("filtered_points: %d: %s", code, body)
+		}
+		fpByID := map[int64]mapObjectPointT{}
+		for _, fp := range mr.FilteredPoints {
+			fpByID[fp.ID] = fp
+		}
+		if len(mr.FilteredPoints) != 4 {
+			t.Errorf("filtered_points=%d, ждём 4", len(mr.FilteredPoints))
+		}
+		for _, id := range []int64{1, 2, 3, 10} {
+			if _, ok := fpByID[id]; !ok {
+				t.Errorf("filtered_points: нет id %d", id)
+			}
+		}
+		for _, id := range []int64{4, 5, 6, 8, 9, 11, 30001} {
+			if _, ok := fpByID[id]; ok {
+				t.Errorf("filtered_points: лишний id %d", id)
+			}
 		}
 
 		// cells: 5000 bulk в bbox (total = 5000 > 500).

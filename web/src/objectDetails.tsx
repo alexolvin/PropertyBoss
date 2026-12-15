@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-14
+// Last modified: 2026-12-15
 //
 // PB-58 (директива владельца 14.12): свойства объекта/зоны выводятся
 // ПОЛНОСТЬЮ в боковых панелях карты (колонка/сайдбар/шторка), без
@@ -8,9 +8,9 @@
 // источник правды для экрана объекта и панелей карты): разметка и
 // правила оформления (skipExtra/area-исключение/disposition/D9) —
 // один код на два поверхных потребителя.
-import { Fragment, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type ObjectItem, type Photo } from './api'
+import { getZone, type ObjectItem, type Photo } from './api'
 import { formatDate, formatMoney, formatPercent, formatPricePerSqm } from './format'
 
 // Хост ссылки на объявление (макет Этапа 2: в кнопке — домен площадки).
@@ -125,6 +125,34 @@ export function ValuationSection({ o, expOf }: SectionProps) {
     v.price_deviation != null &&
     v.interval_low_minor != null &&
     v.interval_high_minor != null
+  // PB-62 (ось 1): клиентский odhad — у объекта без публикуемой оценки
+  // кнопка «Spočítat odhad»: медиана цены за м² зоны (median_ppsm_minor
+  // карточки зоны, robust-оценка) × площадь объекта. Результат — в этот
+  // же блок «Оценка», с попометкой «odhad» (расчёт модели зоны, а не
+  // published-оценка объекта). Блок бэкенд-гейта: зона без объектов с
+  // площадью → median_ppsm_minor = null → результата нет.
+  const [odhadMinor, setOdhadMinor] = useState<number | null>(null)
+  const [odhadBusy, setOdhadBusy] = useState(false)
+  // Смена объекта (React переиспользует инстанс секции) — результат
+  // предыдущего расчёта не показываем.
+  useEffect(() => {
+    setOdhadMinor(null)
+    setOdhadBusy(false)
+  }, [o.id])
+  const canOdhad =
+    o.zone_id != null && o.area_sqm != null && o.area_sqm > 0 && o.currency != null
+  const calcOdhad = () => {
+    const zoneId = o.zone_id
+    const area = o.area_sqm
+    if (zoneId == null || area == null || area <= 0) return
+    setOdhadBusy(true)
+    void getZone(zoneId)
+      .then((zc) => {
+        const median = zc.median_ppsm_minor
+        if (median != null && median > 0) setOdhadMinor(Math.round(median * area))
+      })
+      .finally(() => setOdhadBusy(false))
+  }
   return (
     <section className="block border-b border-border py-4 last:border-b-0">
       <h2 className="text-[15px] font-semibold mb-2">{t('objects.detail_valuation')}</h2>
@@ -191,6 +219,29 @@ export function ValuationSection({ o, expOf }: SectionProps) {
               })}
             </p>
           )}
+          {/* PB-62 (ось 1): «Spočítat odhad» — объект без публикуемой
+              оценки; после расчёта результат в тот же блок (значение +
+              попометка «odhad»), кнопка скрыта. */}
+          {canOdhad &&
+            (odhadMinor != null ? (
+              <>
+                <div className="odhad-result mt-2.5 text-2xl font-bold leading-[1.15] tabular-nums">
+                  {priceOf(odhadMinor, o.currency)}
+                </div>
+                <p className="odhad-note mt-1 text-[15px] text-muted-foreground">
+                  {t('objects.odhad_result_note')}
+                </p>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="odhad-calc mt-2.5 min-h-touch cursor-pointer rounded-[10px] border border-border bg-card px-[18px] py-2 text-sm font-medium text-foreground disabled:opacity-50"
+                disabled={odhadBusy}
+                onClick={calcOdhad}
+              >
+                {t('objects.calc_odhad')}
+              </button>
+            ))}
         </>
       )}
     </section>

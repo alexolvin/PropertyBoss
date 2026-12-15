@@ -698,6 +698,19 @@
     background: var(--valuo-yellow-light); /* yellow-light */
     color: var(--valuo-yellow-dark); /* глиф yellow-dark */
   }
+  /* PB-62 (ось 3): estimate-круг per-object := Valuo js-pin-estimate
+     (violet-light + глиф violet-dark) — объект с модельной оценкой без
+     цены листинга. PB-62 (ось 2): grey-круг := Valuo js-pin-no-match
+     (grey-light + глиф grey-green-light, PB-40) — объект, не
+     удовлетворяющий активным фильтрам (тултип «Neodpovídá filtru»). */
+  .map-pin-round-estimate .map-pin-round-inner {
+    background: var(--valuo-violet-light); /* violet-light */
+    color: var(--valuo-violet); /* глиф violet-dark */
+  }
+  .map-pin-round-grey .map-pin-round-inner {
+    background: var(--valuo-grey-light); /* grey-light */
+    color: var(--valuo-grey-green-light); /* PB-40: глиф grey-green-light */
+  }
   .map-pin-round .map-pin-round-inner svg {
     width: 20px; /* Valuo: w-5 */
     height: 20px; /* Valuo: h-5 */

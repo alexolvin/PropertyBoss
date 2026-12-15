@@ -538,6 +538,11 @@ const PIN_ICON_SEAL_DOT =
 // оконной сеткой (пиксельный разбор probe6); stroke currentColor.
 const PIN_ICON_BUILDING =
   '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3.5" y="2.5" width="13" height="15" rx="1.5"/><path d="M8.2 2.5v15M11.8 2.5v15M3.5 10h13"/></svg>'
+
+// PB-62 (ось 2): тултип grey-пина := Valuo legend «Neodpovídá filtru»
+// (pb39-отчёт §1: grey = «Neodpovídá filtru»). Лексика пинов карты
+// фиксирована вне локали — прецедент PB-8/PB-36 (count-пины «N prodejů»).
+const PIN_NO_MATCH_TIP = 'Neodpovídá filtru'
 // PB-39: estimate-чип glyph := Valuo js-pin-estimate — house svg363,
 // тот же глиф, что у sale/active-чипов (probe 13.12: одинаковый
 // svg-путь у всех трёх палитр) → PIN_ICON_BUILDING. Star-иконка PB-25
@@ -2402,9 +2407,13 @@ export default function MapPage({
   // (PB-29: порог OBJECT_PIN_MIN_ZOOM = ZONE_PIN_MIN_ZOOM = 15 —
   // Valuo показывает per-object пины уже на z15). Valuo: круглый
   // маркер — white-кольцо
-  // + цветной круг с house-иконкой; только active — решение владельца
-  // 10.12. Additive к пирам зон: отдельный ref/классы. Ряд object_points
-  // API (active building/street с ценой и площадью; пуст при z < 15 — PB-29).
+  // + цветной круг с house-иконкой. Additive к пирам зон: отдельный
+  // ref/классы. Ряды API: object_points (объекты с ценой или оценкой
+  // модели; пуст при z < 15 — PB-29) и filtered_points (PB-62 ось 2:
+  // объекты в bbox, НЕ прошедшие активные фильтры; пуст без фильтров).
+  // Палитры кругов PB-62: с ценой — red (active), без цены но с оценкой
+  // модели — violet (estimate), без цены и оценки — yellow (sold);
+  // не-матч фильтру — grey с тултипом «Neodpovídá filtru».
   // Клик — полная карточка объекта (SheetCard) в средней шторке: точный
   // адрес + цена.
   useEffect(() => {
@@ -2413,12 +2422,30 @@ export default function MapPage({
     for (const m of objectPointMarkersRef.current) m.remove()
     objectPointMarkersRef.current = []
     if (mapZoom < OBJECT_PIN_MIN_ZOOM) return
-    const ops = data?.object_points
-    if (!ops || ops.length === 0) return
     const countryCur = stateRef.current.country
       ? meta.market_currencies[stateRef.current.country]
       : null
-    for (const op of ops) {
+    // PB-62: клик по кругу — полная карточка объекта; общий обработчик
+    // для активного/estimate/sold-ряда и grey-ряда filtered_points.
+    const openObject = (id: number) => {
+      void getObject(id).then((o) => {
+        setSelected(o)
+        // PB-46 (решение владельца 13.12): на desktop пин открывает
+        // модель Valuo — колонку 464px; шторка остаётся списком.
+        // PB-58 (директива 14.12): модал поверх scrim закрыт — карта
+        // видна и интерактивна справа от колонки. Ниже xl — прежняя
+        // модель: пин раскрывает opt-in шторку (PB-23: PB-10, дефолт
+        // ВЫКЛ; клик по пину — явное действие пользователя) с панелью
+        // полных свойств объекта (.map-sheet-obj).
+        if (xlRef.current) {
+          openObjLayers()
+        } else {
+          setSheet('mid')
+          setSheetOn(true)
+        }
+      })
+    }
+    for (const op of data?.object_points ?? []) {
       const cur = op.currency ?? countryCur
       const priceTxt =
         op.price_minor != null && cur
@@ -2436,12 +2463,21 @@ export default function MapPage({
       // нет (Valuo: circle без лейбла — цена в aria-label и в карточке
       // по клику). Пары палитры — Valuo bundle (getColorClass/
       // getPinTypeClass): с ценой (активный листинг) — red-light inner +
-      // глиф red-dark (.map-pin-round-active); без цены — yellow-light +
+      // глиф red-dark (.map-pin-round-active); без цены но с оценкой
+      // модели — violet-light + глиф violet-dark (PB-62 ось 3:
+      // .map-pin-round-estimate); без цены и оценки — yellow-light +
       // глиф yellow-dark (.map-pin-round-sold).
       const hasPrice = op.price_minor != null && cur != null
+      // PB-62 (ось 3): estimate-класс — объект с published-оценкой
+      // модели без цены листинга (бэкенд: has_valuation из LATERAL
+      // valuation-join); у старого сервера/мока поле отсутствует →
+      // прежнее поведение (sold).
+      const hasValuation = op.has_valuation === true
       el.className = hasPrice
         ? 'map-pin-round map-pin-round-active'
-        : 'map-pin-round map-pin-round-sold'
+        : hasValuation
+          ? 'map-pin-round map-pin-round-estimate'
+          : 'map-pin-round map-pin-round-sold'
       el.setAttribute('aria-label', aria)
       const inner = document.createElement('span')
       inner.className = 'map-pin-round-inner'
@@ -2450,22 +2486,30 @@ export default function MapPage({
       el.append(inner)
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
-        void getObject(op.id).then((o) => {
-          setSelected(o)
-          // PB-46 (решение владельца 13.12): на desktop пин открывает
-          // модель Valuo — колонку 464px; шторка остаётся списком.
-          // PB-58 (директива 14.12): модал поверх scrim закрыт — карта
-          // видна и интерактивна справа от колонки. Ниже xl — прежняя
-          // модель: пин раскрывает opt-in шторку (PB-23: PB-10, дефолт
-          // ВЫКЛ; клик по пину — явное действие пользователя) с панелью
-          // полных свойств объекта (.map-sheet-obj).
-          if (xlRef.current) {
-            openObjLayers()
-          } else {
-            setSheet('mid')
-            setSheetOn(true)
-          }
-        })
+        openObject(op.id)
+      })
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([op.lng, op.lat]).addTo(map)
+      objectPointMarkersRef.current.push(mk)
+    }
+    // PB-62 (ось 2): grey-ряд — объекты в bbox, не прошедшие активные
+    // фильтры (Valuo: pb39-отчёт §7.3 — PB фильтровал на сервере и пины
+    // исчезали; теперь бэкенд отдаёт complement-ряд filtered_points при
+    // активных фильтрах). Серый круг + тултип «Neodpovídá filtru»;
+    // клик — та же карточка объекта (openObject).
+    for (const op of data?.filtered_points ?? []) {
+      const el = document.createElement('button')
+      el.type = 'button'
+      el.className = 'map-pin-round map-pin-round-grey'
+      el.title = PIN_NO_MATCH_TIP
+      el.setAttribute('aria-label', PIN_NO_MATCH_TIP)
+      const inner = document.createElement('span')
+      inner.className = 'map-pin-round-inner'
+      inner.setAttribute('aria-hidden', 'true')
+      inner.innerHTML = PIN_ICON_SEAL_CHECK
+      el.append(inner)
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        openObject(op.id)
       })
       const mk = new maplibregl.Marker({ element: el }).setLngLat([op.lng, op.lat]).addTo(map)
       objectPointMarkersRef.current.push(mk)

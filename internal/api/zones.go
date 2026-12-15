@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-06
+// Last modified: 2026-12-15
 
 package api
 
@@ -177,20 +177,24 @@ WHERE z.id = $1`, id).Scan(&z.ID, &z.Country, &z.Level, &z.Name, &z.ExternalCode
 	// к municipality). Для municipality-зоны дочерних нет — поведение
 	// прежнее (additive-расширение).
 	var n int
-	var median, avg, ppsm *int64
+	var median, avg, ppsm, medianPpsm *int64
 	var currency *string
+	// PB-62 (ось 1): median_ppsm_minor — медиана цены за м² зоны (robust-
+	// оценка для клиентского odhad «медиана зоны × площадь»; avg_ppsm —
+	// средневзвешенная, единичный выброс сдвигает её).
 	err = s.Pool.QueryRow(ctx, `
 SELECT count(*)::int,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY current_price_minor)::bigint,
        (sum(current_price_minor) / NULLIF(count(*), 0))::bigint,
        (sum(current_price_minor) FILTER (WHERE area_sqm > 0)
           / NULLIF(sum(area_sqm) FILTER (WHERE area_sqm > 0), 0))::bigint,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY current_price_minor::numeric / NULLIF(area_sqm, 0))::bigint,
        min(currency)
 FROM objects o
 WHERE (o.zone_id = $1
        OR o.zone_id IN (SELECT id FROM zones zc WHERE zc.parent_id = $1))
   AND o.status = 'active'`, id).
-		Scan(&n, &median, &avg, &ppsm, &currency)
+		Scan(&n, &median, &avg, &ppsm, &medianPpsm, &currency)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -229,11 +233,14 @@ FROM (
 		"median_price_minor": median,
 		"avg_price_minor":    avg,
 		"avg_ppsm_minor":     ppsm,
-		"currency":           currency,
-		"trend_down_share":   trend,
-		"trend_reason":       trendReason,
-		"trend_n":            nHist,
-		"zone_color_min_n":   minN,
+		// PB-62 (ось 1): медиана цены за м² — источник клиентского
+		// odhad в блоке «Оценка» (кнопка «Spočítat odhad»).
+		"median_ppsm_minor": medianPpsm,
+		"currency":          currency,
+		"trend_down_share":  trend,
+		"trend_reason":      trendReason,
+		"trend_n":           nHist,
+		"zone_color_min_n":  minN,
 	})
 }
 

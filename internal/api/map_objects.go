@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-08
+// Last modified: 2026-12-15
 
 package api
 
@@ -46,6 +46,10 @@ type mapObjectPoint struct {
 	AreaSqM    *float64 `json:"area_sqm"`
 	PpsmMinor  *int64   `json:"ppsm_minor"`
 	Address    *string  `json:"address"`
+	// PB-62 (ось 3): наличие оценки модели — фронт рисует estimate-круг
+	// violet-палитры у объекта без цены листинга (has_valuation=true,
+	// price_minor=null).
+	HasValuation bool `json:"has_valuation"`
 }
 
 // mapCell — агрегированная ячейка point-объектов (ST_SnapToGrid), режим cells.
@@ -129,8 +133,11 @@ const mapDevCase = `CASE
 	END`
 
 // mapLatestValuation — последняя оценка (тот же LATERAL-джойн, что в списке).
+// PB-62 (ось 3): v2.object_id — признак наличия оценки для per-object-ряда
+// (has_valuation); джойн общий, добавочная колонка остальные запросы не
+// затрагивает (выбирают по имени).
 const mapLatestValuation = `LEFT JOIN LATERAL (
-		SELECT v2.model_version, v2.price_deviation FROM valuations v2
+		SELECT v2.object_id, v2.model_version, v2.price_deviation FROM valuations v2
 		WHERE v2.object_id = objects.id
 		ORDER BY v2.computed_at DESC, v2.id DESC
 		LIMIT 1
@@ -769,6 +776,10 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 	// при zoom ≥ 16; только активные (решение владельца 10.12: delisted
 	// не пилим). Additive-ряд рядом с points/cells/areas — режимы не
 	// тронуты; потолок objectPointsMax, как у points-режима.
+	// PB-62 (ось 3): к priced-множеству добавляется estimate-класс —
+	// объект без цены листинга, но с оценкой модели (has_valuation):
+	// фронт рисует его violet-кругом; цена/фильтры — как у priced-ветки
+	// (фильтр цены объект без цены не проходит).
 	objectPoints := []mapObjectPoint{}
 	if zoom >= objectPointsMinZoom {
 		opArgs := append(append([]any{}, args...), objectPointsMax)
@@ -776,11 +787,13 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 			"SELECT objects.id, ST_Y(objects.geom::geometry), ST_X(objects.geom::geometry),"+
 				" objects.current_price_minor, objects.currency, objects.area_sqm,"+
 				" round(objects.current_price_minor::numeric / NULLIF(objects.area_sqm, 0))::bigint,"+
-				" objects.address"+
+				" objects.address,"+
+				" v.object_id IS NOT NULL"+
 				mapBaseFrom+where+
 				" AND objects.geo_confidence IN ('building', 'street')"+
 				" AND objects.status = 'active'"+
-				" AND objects.current_price_minor IS NOT NULL AND objects.area_sqm > 0"+
+				" AND objects.area_sqm > 0"+
+				" AND (objects.current_price_minor IS NOT NULL OR v.object_id IS NOT NULL)"+
 				" ORDER BY objects.id LIMIT $"+strconv.Itoa(len(opArgs)),
 			opArgs...)
 		if err != nil {
@@ -791,7 +804,8 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		for rowsOP.Next() {
 			var p mapObjectPoint
 			if err := rowsOP.Scan(&p.ID, &p.Lat, &p.Lng,
-				&p.PriceMinor, &p.Currency, &p.AreaSqM, &p.PpsmMinor, &p.Address); err != nil {
+				&p.PriceMinor, &p.Currency, &p.AreaSqM, &p.PpsmMinor, &p.Address,
+				&p.HasValuation); err != nil {
 				writeErr(w, err)
 				return
 			}
@@ -800,6 +814,75 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		if err := rowsOP.Err(); err != nil {
 			writeErr(w, err)
 			return
+		}
+	}
+
+	// PB-62 (ось 2): grey-ряд filtered_points — объекты в bbox, достаточные
+	// для пина (building/street, active, цена, площадь), но НЕ проходящие
+	// активные фильтры: раньше скрывались молча, теперь рисуются серым
+	// кругом с тултипом «Neodpovídá filtru» (консистентно с pin-палитрой
+	// PB-39/40). Зеркало object_points: тот же bbox, фильтры инвертированы;
+	// estimate-класс (без цены) сюда не входит — он виден violet-кругом.
+	// Без фильтров ряд пуст (всему множеству соответствует). Потолок и
+	// zoom-порог — как у object_points.
+	//
+	// Нюанс трёхзначной логики: условие с NULL-атрибутом (например
+	// rooms/condition у объекта не заполнены) даёт NULL — объект не
+	// проходит ни фильтры, ни их инверсию и в ряда не попадает (в обоих
+	// рядах); задокументировано в отчёте PB-62.
+	filteredPoints := []mapObjectPoint{}
+	if zoom >= objectPointsMinZoom {
+		// Фильтры без bbox — отдельный проход listFilters (bbox уже
+		// разобран; дублирующий bbox-конд listFilters инверсию бы сломал).
+		u := r.URL.Query()
+		u.Del("bbox")
+		r.URL.RawQuery = u.Encode()
+		var fConds []string
+		var fArgs []any
+		if err := listFilters(r, &fConds, &fArgs); err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(fConds) > 0 {
+			// fConds пронумерованы от fArgs — в cArgs fArgs идут первыми,
+			// позиции не сдвигаются; bbox и LIMIT — следом.
+			cArgs := append(append([]any{}, fArgs...),
+				bbox.minLng, bbox.minLat, bbox.maxLng, bbox.maxLat, objectPointsMax)
+			nB := len(fArgs)
+			notFilters := " AND NOT (" + strings.Join(fConds, " AND ") + ")"
+			rowsFP, err := s.Pool.Query(ctx,
+				"SELECT objects.id, ST_Y(objects.geom::geometry), ST_X(objects.geom::geometry),"+
+					" objects.current_price_minor, objects.currency, objects.area_sqm,"+
+					" round(objects.current_price_minor::numeric / NULLIF(objects.area_sqm, 0))::bigint,"+
+					" objects.address,"+
+					" v.object_id IS NOT NULL"+
+					mapBaseFrom+
+					" WHERE objects.geom && ST_MakeEnvelope($"+strconv.Itoa(nB+1)+"::float8, $"+strconv.Itoa(nB+2)+"::float8, $"+strconv.Itoa(nB+3)+"::float8, $"+strconv.Itoa(nB+4)+"::float8, 0)::geography"+
+					" AND objects.geo_confidence IN ('building', 'street')"+
+					" AND objects.status = 'active'"+
+					" AND objects.current_price_minor IS NOT NULL AND objects.area_sqm > 0"+
+					notFilters+
+					" ORDER BY objects.id LIMIT $"+strconv.Itoa(len(cArgs)),
+				cArgs...)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			defer rowsFP.Close()
+			for rowsFP.Next() {
+				var p mapObjectPoint
+				if err := rowsFP.Scan(&p.ID, &p.Lat, &p.Lng,
+					&p.PriceMinor, &p.Currency, &p.AreaSqM, &p.PpsmMinor, &p.Address,
+					&p.HasValuation); err != nil {
+					writeErr(w, err)
+					return
+				}
+				filteredPoints = append(filteredPoints, p)
+			}
+			if err := rowsFP.Err(); err != nil {
+				writeErr(w, err)
+				return
+			}
 		}
 	}
 
@@ -828,6 +911,10 @@ func (s *Server) handleMapObjects(w http.ResponseWriter, r *http.Request) {
 		// PB-23 (пункт 3): per-object-ряд close-zoom (additive-поле;
 		// пуст при zoom < 16 — фронт не рисует объектные пины).
 		"object_points": objectPoints,
+		// PB-62 (ось 2): grey-ряд — объекты в bbox без прохождения
+		// активных фильтров (additive-поле; пуст без фильтров и при
+		// zoom < 15 — фронт не рисует grey-пины).
+		"filtered_points": filteredPoints,
 		"ppsm_stats": map[string]any{
 			"n":              stN,
 			"avg_minor":      stAvg,

@@ -218,6 +218,8 @@
     "detail_valuation": "Valuation",
     "valuation_unavailable": "Unavailable",
     "detail_not_modeled": "No published valuation: object has no geocode level — structurally not modeled (C25)",
+    "calc_odhad": "Calculate estimate",
+    "odhad_result_note": "Estimate (odhad): zone median × area",
     "reason_no_area": "no area",
     "reason_no_price": "no price",
     "reason_no_currency": "no currency",
