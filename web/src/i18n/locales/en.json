@@ -430,7 +430,8 @@
     "trend_down": "{{pct}} of {{n}} with history",
     "trend_insufficient_history": "not enough price history",
     "trend_missing": "no trend",
-    "insufficient": "Too few objects for colouring ({{have}} of {{n}} required) — neutral fill, no interpolation"
+    "insufficient": "Too few objects for colouring ({{have}} of {{n}} required) — neutral fill, no interpolation",
+    "objects_empty": "No objects in this zone yet"
   },
   "common": {
     "error": "Error: {{message}}",

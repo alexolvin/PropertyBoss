@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-15
+// Last modified: 2026-12-16
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as maplibregl from 'maplibre-gl'
@@ -36,7 +36,7 @@ import {
 } from '../format'
 import { DEV_SIGN } from '../map-legend'
 import Dialog from '../blocks/Dialog'
-import { ObjectDetailSections } from '../objectDetails'
+import { dispositionKkText, ObjectDetailSections, photoSrcOf } from '../objectDetails'
 import { cn } from '../lib/utils'
 import {
   BarChart3,
@@ -47,6 +47,7 @@ import {
   Heart,
   History,
   Home,
+  Image as ImageIcon,
   Info,
   Layers,
   Locate,
@@ -1277,6 +1278,9 @@ export default function MapPage({
   // PB-22 §3: список объектов зоны — «Počet aktivních nabídek» (счёт
   // active) и таблица свойств (первый объект); сброс при смене зоны.
   const [zoneObjList, setZoneObjList] = useState<ObjectItem[] | null>(null)
+  // PB-63: полный ряд объектов зоны для списка в панели (сортировка
+  // server-side ppsm_asc; null — загрузка или ошибка выборки).
+  const [zoneObjects, setZoneObjects] = useState<ObjectItem[] | null>(null)
   // PB-21: версия areaGjRef — пины зон перерисовываются после загрузки
   // municipal-геометрии (центриды); ref маркеров пинов зон (отдельно от
   // markersRef — PB-11-маркеры не трогаем).
@@ -1369,6 +1373,25 @@ export default function MapPage({
     objColRef.current = false
     setObjColOpen(false)
   }, [])
+  // PB-63: общий обработчик клика по объекту — пер-объектные круги
+  // (эффект ниже) и строки списка объектов зоны в панели района
+  // (прецедент PB-62: клик — та же карточка). Desktop ≥xl — колонка
+  // Valuo (PB-46); ниже xl — opt-in шторка (PB-23: дефолт ВЫКЛ, клик
+  // по пину — явное действие пользователя).
+  const openObject = useCallback(
+    (id: number) => {
+      void getObject(id).then((o) => {
+        setSelected(o)
+        if (xlRef.current) {
+          openObjLayers()
+        } else {
+          setSheet('mid')
+          setSheetOn(true)
+        }
+      })
+    },
+    [openObjLayers],
+  )
   const xl = useXl()
   const [list, setList] = useState<ObjectItem[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -2425,26 +2448,9 @@ export default function MapPage({
     const countryCur = stateRef.current.country
       ? meta.market_currencies[stateRef.current.country]
       : null
-    // PB-62: клик по кругу — полная карточка объекта; общий обработчик
-    // для активного/estimate/sold-ряда и grey-ряда filtered_points.
-    const openObject = (id: number) => {
-      void getObject(id).then((o) => {
-        setSelected(o)
-        // PB-46 (решение владельца 13.12): на desktop пин открывает
-        // модель Valuo — колонку 464px; шторка остаётся списком.
-        // PB-58 (директива 14.12): модал поверх scrim закрыт — карта
-        // видна и интерактивна справа от колонки. Ниже xl — прежняя
-        // модель: пин раскрывает opt-in шторку (PB-23: PB-10, дефолт
-        // ВЫКЛ; клик по пину — явное действие пользователя) с панелью
-        // полных свойств объекта (.map-sheet-obj).
-        if (xlRef.current) {
-          openObjLayers()
-        } else {
-          setSheet('mid')
-          setSheetOn(true)
-        }
-      })
-    }
+    // PB-62: клик по кругу — полная карточка объекта; общий
+    // обработчик openObject (component scope — PB-63: тот же
+    // обработчик у строк списка объектов зоны в панели района).
     for (const op of data?.object_points ?? []) {
       const cur = op.currency ?? countryCur
       const priceTxt =
@@ -2602,6 +2608,7 @@ export default function MapPage({
       setZoneCard(null)
       setZoneObj(null)
       setZoneObjList(null)
+      setZoneObjects(null)
       return
     }
     let cancelled = false
@@ -2625,6 +2632,25 @@ export default function MapPage({
           setZoneObjList(null)
         }
       })
+    // PB-63: полный ряд объектов зоны (без капа): страницы ≤200 (кап
+    // backend — queryInt per_page 200) в порядке ppsm_asc (NULLS LAST,
+    // id DESC); ошибка выборки — список скрыт (additive-слой, не
+    // критичный путь, прецедент PB-21).
+    void (async () => {
+      const acc: ObjectItem[] = []
+      let ok = true
+      for (let page = 1; page <= 10; page++) {
+        try {
+          const p = await listObjects({ zone_id: zoneSel, per_page: 200, page, sort: 'ppsm_asc' })
+          acc.push(...p.objects)
+          if (acc.length >= p.total || p.objects.length === 0) break
+        } catch {
+          ok = false
+          break
+        }
+      }
+      if (!cancelled) setZoneObjects(ok ? acc : null)
+    })()
     return () => {
       cancelled = true
     }
@@ -2999,6 +3025,36 @@ export default function MapPage({
       activeCount: zoneObjList
         ? zoneObjList.filter((o) => o.status === 'active').length
         : 0,
+      // PB-63: список объектов зоны (секция «в» под «Počet aktivních
+      // nabídek»): строка = микрофото + адрес + kk-нотация + площадь +
+      // цена за м²; порядок — server-side ppsm_asc (сортировка
+      // listObjects, NULLS LAST); null — ряд загружается или ошибка
+      // выборки (секция скрыта, не пустое состояние).
+      zoneRows:
+        zoneObjects == null
+          ? null
+          : zoneObjects.map((o) => ({
+              id: o.id,
+              thumb: o.cover_photo ? photoSrcOf(o.cover_photo) : null,
+              address: cleanAddress(o.address),
+              kk:
+                typeof o.attributes?.disposition === 'string'
+                  ? dispositionKkText(o.attributes.disposition as string, t)
+                  : '',
+              area:
+                o.area_sqm != null ? `${o.area_sqm.toLocaleString(locale)} ${t('search.sqm')}` : '—',
+              ppsm:
+                o.price_minor != null && o.area_sqm != null && o.area_sqm > 0
+                  ? formatPricePerSqm(
+                      o.price_minor,
+                      o.currency ?? cur,
+                      exp,
+                      locale,
+                      o.area_sqm,
+                      t('search.sqm'),
+                    )
+                  : '—',
+            })),
       attrRows: (() => {
         if (!obj) return [] as Array<[string, string]>
         const attrs: Record<string, unknown> = {
@@ -3511,6 +3567,56 @@ export default function MapPage({
                       Počet aktivních nabídek: {pb21.activeCount}
                     </h5>
                   </div>
+                  {/* PB-63: список объектов зоны — строка микрофото +
+                      адрес + kk-нотация + площадь + цена за м²; порядок
+                      = цена за м² по возрастанию (server ppsm_asc);
+                      клик по строке = колонка объекта (openObject,
+                      PB-58/62); список скроллится внутри панели (панель
+                      overflow-auto), без капа; пустая зона — empty-state. */}
+                  {pb21.zoneRows != null &&
+                    (pb21.zoneRows.length === 0 ? (
+                      <div className="map-zone-objects-empty map-sidebar-card map-sidebar-card--grey map-sidebar-empty mt-2 flex items-center justify-center gap-2">
+                        <FileSearch className="size-6 shrink-0" aria-hidden="true" />
+                        <span>
+                          {t('zones.objects_empty', { defaultValue: 'V zóně zatím nejsou žádné objekty' })}
+                        </span>
+                      </div>
+                    ) : (
+                      <ul className="map-zone-objects mt-2">
+                        {pb21.zoneRows.map((r) => (
+                          <li key={r.id}>
+                            <button
+                              type="button"
+                              className="map-zone-object-row"
+                              onClick={() => openObject(r.id)}
+                            >
+                              {r.thumb ? (
+                                <img
+                                  className="map-zone-object-thumb"
+                                  src={r.thumb}
+                                  alt=""
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <span className="map-zone-object-thumb map-zone-object-thumb--empty">
+                                  <ImageIcon className="size-4" aria-hidden="true" />
+                                </span>
+                              )}
+                              <span className="map-zone-object-main">
+                                <span className="map-zone-object-address">
+                                  {r.address || t('objects.untitled', { id: r.id })}
+                                </span>
+                                <span className="map-zone-object-facts tabular-nums">
+                                  {r.kk && <span>{r.kk}</span>}
+                                  <span>{r.area}</span>
+                                </span>
+                              </span>
+                              <span className="map-zone-object-ppsm tabular-nums">{r.ppsm}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ))}
                 </section>
                 {/* г — история продаж (Valuo: yellow chip; в PB данных нет
                     — empty-state: иконка + текст «Nebyly nalezeny žádné

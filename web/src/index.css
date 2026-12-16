@@ -1,5 +1,5 @@
 /* Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-   Last modified: 2026-12-15 */
+   Last modified: 2026-12-16 */
 
 /* Дизайн-система (DESIGN.md §1, §3): Tailwind v4 + семантические токены
    shadcn/ui. Палитра — утверждённая макетами TZ_UI v3/v5 (та же, что была
@@ -837,6 +837,80 @@
     font-size: 14px;
     color: var(--valuo-dark-teal);
   }
+  /* PB-63: список объектов зоны в панели района (секция «в» под
+     «Počet aktivních nabídek»): строка = микрофото + адрес +
+     kk-нотация + площадь + цена за м²; клик — колонка объекта.
+     Компактная модель — mobile-first (панель узка во всех гейт-
+     вьюпортах): thumbnail 32px, адрес ellipsis, цена за м² справа,
+     tap-цель ≥44px. ≥40rem (широкая панель) — thumbnail 40px и
+     адрес полной строкой (правило ниже, вне слоёв — PB-60 D-07).
+     Скролл — внутри панели (.map-sidebar overflow-auto): список
+     без капа, все объекты зоны. */
+  .map-zone-objects {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .map-zone-object-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px; /* tap-цель ≥44px */
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--valuo-grey-light); /* card grey-light (Valuo) */
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .map-zone-object-thumb {
+    flex: none;
+    width: 32px; /* mobile: ≤32px */
+    height: 32px;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+  .map-zone-object-thumb--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--valuo-white);
+    color: var(--valuo-grey-green-light); /* neutral-заглушка */
+  }
+  .map-zone-object-main {
+    display: flex;
+    flex: 1;
+    min-width: 0; /* ellipsis-адрес внутри flex */
+    flex-direction: column;
+    gap: 2px;
+  }
+  .map-zone-object-address {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.25;
+    color: var(--valuo-ink);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis; /* mobile: адрес ellipsis */
+  }
+  .map-zone-object-facts {
+    display: flex;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--valuo-grey-green); /* метаданные — grey-green (Valuo) */
+  }
+  .map-zone-object-ppsm {
+    flex: none;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--valuo-ink);
+    text-align: right; /* цена за м² — справа */
+  }
   .map-sidebar-k {
     font-size: 14px;
     color: var(--valuo-dark-teal); /* dark-teal — labels */
@@ -1129,6 +1203,21 @@
   .map-ctrl:hover,
   .map-ctrl:active {
     background-color: var(--accent);
+  }
+  /* PB-63: широкая панель — hover/active-фидбек строк списка зоны и
+     десктопная модель строки (thumbnail 40–48px, адрес полной
+     строкой без ellipsis — ТЗ: «Адрес — полная строка»). */
+  .map-zone-object-row:hover,
+  .map-zone-object-row:active {
+    filter: brightness(0.97);
+  }
+  .map-zone-object-thumb {
+    width: 40px;
+    height: 40px;
+  }
+  .map-zone-object-address {
+    overflow: visible;
+    white-space: normal;
   }
 }
 

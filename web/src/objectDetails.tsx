@@ -1,5 +1,5 @@
 // Copyright 2026 Alex Olvin. SPDX-License-Identifier: MIT
-// Last modified: 2026-12-15
+// Last modified: 2026-12-16
 //
 // PB-58 (директива владельца 14.12): свойства объекта/зоны выводятся
 // ПОЛНОСТЬЮ в боковых панелях карты (колонка/сайдбар/шторка), без
@@ -24,6 +24,40 @@ export function hostOf(url: string): string | null {
 
 export function photoSrcOf(p: Photo): string {
   return p.card_url ?? p.list_url ?? p.original_url
+}
+
+// C51.4/PB-63: kk-нотация — коды планировки площадки (twoPlusKk,
+// DISP_2_KK) переводятся в читаемый вид (2+kk); UNDEFINED — не
+// показывается. Module scope: единый источник для ObjectPage/колонки/
+// шторки и списка объектов зоны в панели карты (PB-63).
+const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }
+export function dispositionKkText(
+  raw: string,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  const v = raw.trim()
+  if (!v || v === 'UNDEFINED') return ''
+  // C53: каноническое значение — читаемый код проходит как есть;
+  // словесные каноны переводятся; «neuvedeno» не показывается
+  // (паритет C51.4: UNDEFINED — не показывается).
+  if (/^[1-7]\+(kk|1)$/.test(v)) return v
+  if (v === '0+kk') return t('objects.val_garsoniera')
+  if (v === '6+') return t('objects.val_sixAndMore')
+  if (v === 'ostatní') return t('objects.val_ostatni')
+  if (v === 'atypická') return t('objects.val_atypical')
+  if (v === 'neuvedeno') return ''
+  const disp = /^DISP_(\d+)_([A-Z0-9]+)$/.exec(v)
+  if (disp) return disp[2] === 'KK' ? `${disp[1]}+kk` : `${disp[1]}+1`
+  const words = /^(\w+)Plus(Kk|One)$/.exec(v)
+  if (words) {
+    const n = WORD_NUM[words[1].toLowerCase()]
+    if (n) return words[2] === 'Kk' ? `${n}+kk` : `${n}+1`
+  }
+  if (/^sixAndMore$/i.test(v)) return t('objects.val_sixAndMore')
+  if (/^garsoniera$/i.test(v)) return t('objects.val_garsoniera')
+  if (/^ostatni$/i.test(v)) return t('objects.val_ostatni')
+  if (/^atypical$/i.test(v)) return t('objects.val_atypical')
+  return v
 }
 
 // Краткая причина (в хвосте null_reason — параметры прогона).
@@ -531,34 +565,6 @@ function buildAttrRows(
     }
     return String(v)
   }
-  // C51.4: disposition — коды планировки площадки (twoPlusKk, DISP_2_KK)
-  // переводятся в читаемый вид (2+kk); UNDEFINED — не показывается.
-  const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }
-  const dispositionText = (raw: string): string => {
-    const v = raw.trim()
-    if (!v || v === 'UNDEFINED') return ''
-    // C53: каноническое значение — читаемый код проходит как есть;
-    // словесные каноны переводятся; «neuvedeno» не показывается
-    // (паритет C51.4: UNDEFINED — не показывается).
-    if (/^[1-7]\+(kk|1)$/.test(v)) return v
-    if (v === '0+kk') return t('objects.val_garsoniera')
-    if (v === '6+') return t('objects.val_sixAndMore')
-    if (v === 'ostatní') return t('objects.val_ostatni')
-    if (v === 'atypická') return t('objects.val_atypical')
-    if (v === 'neuvedeno') return ''
-    const disp = /^DISP_(\d+)_([A-Z0-9]+)$/.exec(v)
-    if (disp) return disp[2] === 'KK' ? `${disp[1]}+kk` : `${disp[1]}+1`
-    const words = /^(\w+)Plus(Kk|One)$/.exec(v)
-    if (words) {
-      const n = WORD_NUM[words[1].toLowerCase()]
-      if (n) return words[2] === 'Kk' ? `${n}+kk` : `${n}+1`
-    }
-    if (/^sixAndMore$/i.test(v)) return t('objects.val_sixAndMore')
-    if (/^garsoniera$/i.test(v)) return t('objects.val_garsoniera')
-    if (/^ostatni$/i.test(v)) return t('objects.val_ostatni')
-    if (/^atypical$/i.test(v)) return t('objects.val_atypical')
-    return v
-  }
   // Участок, вода, отопление — сразу после площади/комнат: иначе тонут
   // в хвосте unmapped и визуально «не указаны».
   pushExtra('plot_area', true)
@@ -578,7 +584,7 @@ function buildAttrRows(
     const label = t(`objects.attr_${k}`, {
       defaultValue: t(`objects.attr_${snake}`, { defaultValue: k }),
     })
-    const text = k === 'disposition' ? dispositionText(String(shown)) : fmtExtra(shown)
+    const text = k === 'disposition' ? dispositionKkText(String(shown), t) : fmtExtra(shown)
     if (!text) continue
     attrPresent.push([label, text])
   }
